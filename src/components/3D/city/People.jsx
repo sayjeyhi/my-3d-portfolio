@@ -1,20 +1,21 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
+  CatmullRomCurve3,
   Color,
   CylinderGeometry,
   Float32BufferAttribute,
   InstancedBufferAttribute,
+  MathUtils,
   MeshDepthMaterial,
   MeshStandardMaterial,
   Object3D,
-  Quaternion,
   RGBADepthPacking,
   SphereGeometry,
   Vector3
 } from 'three'
 import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { angleAt, bend, heightAt } from '../ride/map'
+import { angleAt, bend, heightAt, unbend } from '../ride/map'
 import { bike as rider, shared } from '../ride/journey'
 import { buildStreetBike } from '../Bicycle'
 import { createRandom } from './random'
@@ -36,113 +37,247 @@ const TROUSERS = ['#1d2430', '#2c3a52', '#3a3632', '#15171a', '#5b5346']
 const SKIN = ['#e2b594', '#c98f68', '#8a5a3c', '#f0c9ad', '#5e3b28']
 const HAIR = ['#2a1d14', '#5b3b20', '#111111', '#a67c45', '#8a8782', '#6e2f1b']
 const COLORS = [COATS, TROUSERS, SKIN, HAIR]
-const [COAT, LEG, SKIN_PART, HAIR_PART] = [0, 1, 2, 3]
+const [COAT, LEG, SKIN_PART, HAIR_PART, SHOE] = [0, 1, 2, 3, 4]
+
+// Heights of the joints of a person who stands straight
+const JOINTS = { hip: 0.9, knee: 0.48, ankle: 0.08, shoulder: 1.42, elbow: 1.14, wrist: 0.9 }
+const SIDES = 12
 
 /**
- * Person of 1.75 m that looks along +z. `part` picks the colour, `limb` moves the vertex while walking:
- * 1 left leg, 2 right leg, 3 left arm, 4 right arm.
+ * Person of 1.78 m that stands straight and looks along +z. `part` picks the colour, `limb` tells the shader
+ * which joints move the vertex: 1 left leg, 2 right leg, 3 left arm, 4 right arm, 0 the rest.
  */
-function buildPerson(isRiding) {
+function buildPerson() {
   const parts = []
   const add = (geometry, part, limb = 0) => {
     const { count } = geometry.attributes.position
     geometry.setAttribute('part', new Float32BufferAttribute(new Float32Array(count).fill(part), 1))
     geometry.setAttribute('limb', new Float32BufferAttribute(new Float32Array(count).fill(limb), 1))
-    parts.push(geometry.toNonIndexed())
+    geometry.deleteAttribute('uv')
+    parts.push(geometry)
   }
   const ball = ([x, y, z], [a, b, c], part, limb) =>
-    add(new SphereGeometry(1, 14, 10).scale(a, b, c).translate(x, y, z), part, limb)
-  const bar = (from, to, r0, r1, part, limb) => {
-    const [start, end] = [new Vector3(...from), new Vector3(...to)]
-    const along = end.clone().sub(start)
-    const turn = new Quaternion().setFromUnitVectors(
-      new Vector3(0, 1, 0),
-      along.clone().normalize()
-    )
-    const middle = start.clone().add(end).multiplyScalar(0.5)
-    add(
-      new CylinderGeometry(r1, r0, along.length(), 10).applyQuaternion(turn).translate(...middle),
-      part,
-      limb
-    )
-    ball(to, [r1, r1, r1], part, limb)
+    add(new SphereGeometry(1, 8, 6).scale(a, b, c).translate(x, y, z), part, limb)
+  /** Smooth skin through oval rings [y, half width, half depth, x, z], from the bottom to the top. */
+  const skin = (rings, part, limb) => {
+    const curve = new CatmullRomCurve3(rings.map(([y, , , x = 0, z = 0]) => new Vector3(x, y, z)))
+    const sizes = new CatmullRomCurve3(rings.map(([, w, d]) => new Vector3(w, d, 0)))
+    const steps = rings.length * 2
+    const geometry = new CylinderGeometry(1, 1, 1, SIDES, steps, false)
+    const { position } = geometry.attributes
+    const [middle, size] = [new Vector3(), new Vector3()]
+    for (let i = 0; i < position.count; i++) {
+      const t = MathUtils.clamp(position.getY(i) + 0.5, 0, 1)
+      curve.getPoint(t, middle)
+      sizes.getPoint(t, size)
+      position.setXYZ(
+        i,
+        middle.x + position.getX(i) * size.x,
+        middle.y,
+        middle.z + position.getZ(i) * size.y
+      )
+    }
+    geometry.computeVertexNormals()
+    add(geometry, part, limb)
   }
-  const hip = isRiding ? 1.0 : 0.92
-  const lean = isRiding ? 0.12 : 0
-  const back = isRiding ? -0.22 : 0
-  const at = (x, y, z) => [x, y, z + back]
-  // Body, neck, head and hair
-  add(
-    new CylinderGeometry(0.19, 0.2, 0.52, 14)
-      .scale(1, 1, 0.66)
-      .translate(...at(0, hip + 0.3, lean * 0.4)),
+
+  // Coat from the hem to the collar
+  skin(
+    [
+      [0.8, 0.185, 0.135],
+      [0.92, 0.178, 0.132],
+      [1.08, 0.158, 0.118],
+      [1.24, 0.178, 0.13, 0, 0.008],
+      [1.38, 0.19, 0.122],
+      [1.46, 0.14, 0.095],
+      [1.51, 0.066, 0.066]
+    ],
     COAT
   )
-  ball(at(0, hip + 0.55, lean * 0.8), [0.21, 0.09, 0.13], COAT)
-  ball(at(0, hip + 0.02, 0), [0.2, 0.12, 0.145], isRiding ? LEG : COAT)
-  bar(at(0, hip + 0.56, lean), at(0, hip + 0.66, lean), 0.055, 0.05, SKIN_PART)
-  ball(at(0, hip + 0.74, lean + 0.02), [0.085, 0.115, 0.1], SKIN_PART)
-  ball(at(0, hip + 0.78, lean - 0.01), [0.095, 0.105, 0.105], HAIR_PART)
+  skin(
+    [
+      [1.46, 0.052, 0.054],
+      [1.58, 0.047, 0.05, 0, 0.012]
+    ],
+    SKIN_PART
+  )
+  // Head with jaw, nose, ears and eyes
+  skin(
+    [
+      [1.545, 0.03, 0.035, 0, 0.045],
+      [1.575, 0.056, 0.07, 0, 0.026],
+      [1.64, 0.072, 0.092, 0, 0.014],
+      [1.71, 0.076, 0.098, 0, 0.006],
+      [1.765, 0.05, 0.066],
+      [1.785, 0.012, 0.016]
+    ],
+    SKIN_PART
+  )
+  ball([0, 1.645, 0.108], [0.012, 0.02, 0.018], SKIN_PART)
+  for (const side of [-1, 1]) {
+    ball([side * 0.075, 1.65, 0.005], [0.012, 0.028, 0.018], SKIN_PART)
+    ball([side * 0.029, 1.672, 0.092], [0.0095, 0.008, 0.008], HAIR_PART)
+  }
+  add(
+    new SphereGeometry(1, SIDES, 10, 0, Math.PI * 2, 0, 1.75)
+      .scale(0.086, 0.105, 0.112)
+      .rotateX(-0.42)
+      .translate(0, 1.7, -0.012),
+    HAIR_PART
+  )
+
+  const { hip, knee, ankle, shoulder, elbow, wrist } = JOINTS
   for (const [side, leg, arm] of [
     [1, 1, 3],
     [-1, 2, 4]
   ]) {
-    const x = side * 0.09
-    if (isRiding) {
-      const knee = side > 0 ? [0.62, 0.32] : [0.86, 0.36]
-      const foot = side > 0 ? [0.2, 0.2] : [0.46, 0.16]
-      bar(at(x, hip, 0), at(x * 1.2, knee[0], knee[1]), 0.085, 0.06, LEG)
-      bar(at(x * 1.2, knee[0], knee[1]), at(x * 1.2, foot[0], foot[1]), 0.06, 0.042, LEG)
-      ball(at(x * 1.2, foot[0] - 0.04, foot[1] + 0.06), [0.045, 0.045, 0.13], HAIR_PART)
-      bar(at(side * 0.22, hip + 0.52, lean), at(side * 0.29, hip + 0.28, 0.24), 0.055, 0.045, COAT)
-      bar(at(side * 0.29, hip + 0.28, 0.24), at(side * 0.27, hip + 0.12, 0.46), 0.045, 0.036, COAT)
-      ball(at(side * 0.27, hip + 0.12, 0.5), [0.04, 0.035, 0.055], SKIN_PART)
-    } else {
-      bar([x, 0.92, 0], [x, 0.5, 0.01], 0.088, 0.062, LEG, leg)
-      bar([x, 0.5, 0.01], [x, 0.09, 0], 0.062, 0.045, LEG, leg)
-      ball([x, 0.045, 0.05], [0.048, 0.05, 0.135], HAIR_PART, leg)
-      bar([side * 0.225, 1.43, 0], [side * 0.26, 1.15, 0], 0.056, 0.047, COAT, arm)
-      bar([side * 0.26, 1.15, 0], [side * 0.26, 0.9, 0.05], 0.047, 0.037, COAT, arm)
-      ball([side * 0.26, 0.85, 0.06], [0.035, 0.055, 0.045], SKIN_PART, arm)
-    }
+    const x = side * 0.092
+    skin(
+      [
+        [ankle - 0.02, 0.05, 0.056, x],
+        [0.2, 0.052, 0.058, x],
+        [0.36, 0.06, 0.068, x, -0.012],
+        [knee, 0.061, 0.066, x],
+        [0.66, 0.074, 0.08, x],
+        [hip, 0.078, 0.086, x]
+      ],
+      LEG,
+      leg
+    )
+    // Shoe
+    ball([x, 0.045, -0.02], [0.042, 0.05, 0.055], SHOE, leg)
+    ball([x, 0.035, 0.07], [0.044, 0.036, 0.1], SHOE, leg)
+    const reach = side * 0.215
+    skin(
+      [
+        [wrist, 0.034, 0.036, reach],
+        [1.02, 0.041, 0.044, reach],
+        [elbow, 0.045, 0.047, reach],
+        [1.28, 0.052, 0.056, reach],
+        [shoulder - 0.02, 0.056, 0.064, side * 0.2],
+        [shoulder + 0.035, 0.02, 0.03, side * 0.17]
+      ],
+      COAT,
+      arm
+    )
+    ball([reach, wrist - 0.05, 0.008], [0.022, 0.058, 0.036], SKIN_PART, arm)
+    ball([reach, wrist - 0.04, 0.045], [0.012, 0.03, 0.014], SKIN_PART, arm)
   }
   return mergeBufferGeometries(parts)
 }
 
-const WALK = `
-  float swing = sin(aPhase);
-  if (limb > 0.5) {
-    bool isLeg = limb < 2.5;
-    float side = (limb < 1.5 || limb > 3.5) ? 1.0 : -1.0;
-    float turn = side * swing * (isLeg ? 0.5 : 0.42);
-    if (isLeg && transformed.y < 0.5) {
-      // The knee bends while the leg moves to the front
-      float knee = 0.75 * max(0.0, side * cos(aPhase)) + 0.08;
-      vec2 low = transformed.yz - vec2(0.5, 0.0);
-      transformed.yz = vec2(0.5, 0.0) + mat2(cos(knee), -sin(knee), sin(knee), cos(knee)) * low;
-    }
-    float pivot = isLeg ? 0.92 : 1.43;
-    vec2 limbPoint = transformed.yz - vec2(pivot, 0.0);
-    transformed.yz = vec2(pivot, 0.0) + mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * limbPoint;
+// Joint angles are positive when the limb moves to the front (+z). The saddle and the pedals fit the street bike.
+const POSE = `
+  const float HIP = ${JOINTS.hip}, KNEE = ${JOINTS.knee}, ANKLE = ${JOINTS.ankle.toFixed(2)};
+  const float SHOULDER = ${JOINTS.shoulder}, ELBOW = ${JOINTS.elbow}, WRIST = ${JOINTS.wrist};
+
+  void bendAt(inout vec3 p, inout vec3 n, float y, float z, float angle) {
+    float c = cos(angle), s = sin(angle);
+    vec2 q = p.yz - vec2(y, z);
+    p.yz = vec2(y, z) + vec2(q.x * c + q.y * s, q.y * c - q.x * s);
+    n.yz = vec2(n.y * c + n.z * s, n.z * c - n.y * s);
   }
-  transformed.y += 0.025 * abs(cos(aPhase)) - 0.02;
+  float bump(float phase, float middle, float width) {
+    float d = mod(phase - middle + 3.14159, 6.28318) - 3.14159;
+    return exp(-d * d / (width * width));
+  }
+  /** Hip, knee and foot angles of a step. The heel lands at phase 0, the leg swings from 3.8 to 6.3. */
+  vec3 stepAngles(float phase) {
+    float hip = 0.06 + 0.4 * cos(phase);
+    float knee = 0.06 + 0.2 * bump(phase, 0.8, 0.55) + 1.02 * bump(phase, 4.55, 0.8);
+    float foot = 0.25 * bump(phase, 6.1, 0.5) - 0.5 * bump(phase, 3.75, 0.6);
+    return vec3(hip, knee, foot);
+  }
+  /** Lowest point of a leg below the hip. The body goes up and down so that this point is on the ground. */
+  float reachOf(vec3 a) {
+    float shin = a.x - a.y, sole = shin + a.z;
+    float ankle = (HIP - KNEE) * cos(a.x) + (KNEE - ANKLE) * cos(shin);
+    return ankle + max(ANKLE * cos(sole) - 0.15 * sin(sole), ANKLE * cos(sole) + 0.06 * sin(sole));
+  }
+  /** Angles of the two bones that bring the end of a limb to a point [y, z] below its first joint. */
+  vec2 reachFor(vec2 goal, float upper, float lower, float side) {
+    float d = min(length(goal), upper + lower - 0.002);
+    float direction = atan(goal.y, -goal.x);
+    float a = acos(clamp((upper * upper + d * d - lower * lower) / (2.0 * upper * d), -1.0, 1.0));
+    float b = acos(clamp((upper * upper + lower * lower - d * d) / (2.0 * upper * lower), -1.0, 1.0));
+    return vec2(direction + side * a, side * (3.14159 - b));
+  }
+  void pose(inout vec3 p, inout vec3 n) {
+    bool isLeg = limb > 0.5 && limb < 2.5, isArm = limb > 2.5;
+    float turn = (limb > 1.5 && limb < 2.5) || (limb > 2.5 && limb < 3.5) ? 3.14159 : 0.0;
+    #ifdef RIDING
+      const float LEAN = 0.24;
+      const vec2 SEAT = vec2(0.1, -0.24);
+      if (isLeg) {
+        vec2 pedal = vec2(0.34, -0.02) + 0.15 * vec2(cos(aPhase + turn), sin(aPhase + turn));
+        vec2 angles = reachFor(pedal + vec2(ANKLE, -0.02) - vec2(HIP, 0.0) - SEAT, HIP - KNEE, KNEE - ANKLE, 1.0);
+        float foot = angles.y - angles.x - 0.12;
+        bendAt(p, n, ANKLE, 0.0, foot * smoothstep(ANKLE + 0.05, ANKLE - 0.02, p.y));
+        bendAt(p, n, KNEE, 0.0, -angles.y * smoothstep(KNEE + 0.07, KNEE - 0.07, p.y));
+        bendAt(p, n, HIP, 0.0, angles.x);
+      } else {
+        if (isArm) {
+          vec2 shoulder = vec2(HIP + (SHOULDER - HIP) * cos(LEAN), (SHOULDER - HIP) * sin(LEAN)) + SEAT;
+          vec2 angles = reachFor(vec2(1.13, 0.27) - shoulder, SHOULDER - ELBOW, ELBOW - WRIST + 0.04, -1.0);
+          bendAt(p, n, ELBOW, 0.0, -angles.y * smoothstep(ELBOW + 0.06, ELBOW - 0.06, p.y));
+          bendAt(p, n, SHOULDER, 0.0, (angles.x + LEAN) * smoothstep(SHOULDER + 0.03, SHOULDER - 0.08, p.y));
+        }
+        // The head stays upright
+        bendAt(p, n, 1.52, 0.0, LEAN * 0.8 * smoothstep(1.5, 1.56, p.y));
+        bendAt(p, n, HIP, 0.0, -LEAN * smoothstep(HIP - 0.06, HIP + 0.12, p.y));
+      }
+      p.yz += SEAT;
+    #else
+      vec3 left = stepAngles(aPhase), right = stepAngles(aPhase + 3.14159);
+      if (isLeg) {
+        vec3 a = turn > 0.0 ? right : left;
+        bendAt(p, n, ANKLE, 0.0, a.z * smoothstep(ANKLE + 0.05, ANKLE - 0.02, p.y));
+        bendAt(p, n, KNEE, 0.0, -a.y * smoothstep(KNEE + 0.07, KNEE - 0.07, p.y));
+        bendAt(p, n, HIP, 0.0, a.x);
+      } else {
+        if (isArm) {
+          float swing = -cos(aPhase + 3.14159 - turn);
+          bendAt(p, n, ELBOW, 0.0, (0.38 + 0.2 * swing) * smoothstep(ELBOW + 0.06, ELBOW - 0.06, p.y));
+          bendAt(p, n, SHOULDER, 0.0, (0.04 + 0.36 * swing) * smoothstep(SHOULDER + 0.03, SHOULDER - 0.08, p.y));
+        }
+        // The shoulders turn against the hips
+        float twist = 0.11 * cos(aPhase) * smoothstep(0.95, 1.4, p.y) * smoothstep(1.62, 1.5, p.y);
+        p.xz += twist * vec2(p.z, -p.x);
+        bendAt(p, n, HIP, 0.0, -0.045);
+        // The hem of the coat follows the legs
+        p.z *= 1.0 + 0.45 * abs(cos(aPhase)) * smoothstep(0.98, 0.8, p.y) * (isArm ? 0.0 : 1.0);
+      }
+      p.y += max(reachOf(left), reachOf(right)) - HIP;
+    #endif
+  }
 `
 
-function createPersonMaterials(walks) {
+function createPersonMaterials(isRiding) {
   const patch = hasColor => shader => {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
+        ${isRiding ? '#define RIDING' : ''}
         attribute float part, limb, aPhase;
         attribute vec3 aCoat, aLeg, aSkin, aHair;
-        varying vec3 vPart;`
+        varying vec3 vPart;
+        ${POSE}`
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        vec3 posed = position;
+        pose(posed, objectNormal);`
       )
       .replace(
         '#include <begin_vertex>',
-        `#include <begin_vertex>
-        ${walks ? WALK : ''}
-        vPart = part < 0.5 ? aCoat : part < 1.5 ? aLeg : part < 2.5 ? aSkin : aHair;`
+        `${
+          hasColor
+            ? 'vec3 transformed = posed;'
+            : 'vec3 transformed = position; vec3 unused = vec3(0.0); pose(transformed, unused);'
+        }
+        vPart = part < 0.5 ? aCoat : part < 1.5 ? aLeg : part < 2.5 ? aSkin : part < 3.5 ? aHair : vec3(0.02);`
       )
     if (!hasColor) return
     shader.fragmentShader = shader.fragmentShader
@@ -151,10 +286,10 @@ function createPersonMaterials(walks) {
   }
   const material = new MeshStandardMaterial({ roughness: 0.85 })
   material.onBeforeCompile = patch(true)
-  material.customProgramCacheKey = () => `person-${walks}`
+  material.customProgramCacheKey = () => `person-${isRiding}`
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking })
   depth.onBeforeCompile = patch(false)
-  depth.customProgramCacheKey = () => `person-depth-${walks}`
+  depth.customProgramCacheKey = () => `person-depth-${isRiding}`
   return [material, depth]
 }
 
@@ -200,6 +335,9 @@ function createCrowd(count, lanes, speeds, seed) {
 }
 
 const dummy = new Object3D()
+const INSTANCED = ['aPhase', 'aCoat', 'aLeg', 'aSkin', 'aHair']
+/** Distance in metres where people disappear in the haze. */
+const SIGHT = 75
 
 /** Cyclists of one lane keep a distance. Returns the share of the own speed that is possible. */
 function gapSpeed(people, person, isRiding) {
@@ -217,14 +355,17 @@ function Crowd({ people, isRiding, children }) {
   const mesh = useRef()
   const extra = useRef()
   const [geometry, [material, depth]] = useMemo(() => {
-    const person = buildPerson(isRiding)
+    const person = buildPerson()
     const color = new Color()
     ;['aCoat', 'aLeg', 'aSkin', 'aHair'].forEach((name, part) => {
-      const values = people.flatMap(({ colors }) => color.set(colors[part]).toArray())
-      person.setAttribute(name, new InstancedBufferAttribute(new Float32Array(values), 3))
+      person.setAttribute(
+        name,
+        new InstancedBufferAttribute(new Float32Array(people.length * 3), 3)
+      )
+      for (const item of people) item[name] = color.set(item.colors[part]).toArray()
     })
     person.setAttribute('aPhase', new InstancedBufferAttribute(new Float32Array(people.length), 1))
-    return [person, createPersonMaterials(!isRiding)]
+    return [person, createPersonMaterials(isRiding)]
   }, [])
   useLayoutEffect(() => {
     extra.current = mesh.current.parent.children.find(
@@ -232,10 +373,15 @@ function Crowd({ people, isRiding, children }) {
     )
   }, [])
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const step = shared.isStill ? 0 : Math.min(delta, 0.1)
-    const { aPhase } = geometry.attributes
-    people.forEach((person, i) => {
+    const { aPhase, ...tints } = Object.fromEntries(
+      INSTANCED.map(name => [name, geometry.attributes[name]])
+    )
+    const [eyeU, eyeV] = unbend(camera.position.x, camera.position.z)
+    // The haze hides people who are far away. They walk on, but nobody draws them.
+    let i = 0
+    people.forEach(person => {
       const { direction, v } = person
       const ahead = (rider.u - person.u) * direction
       const beside = rider.v - v
@@ -254,8 +400,10 @@ function Crowd({ people, isRiding, children }) {
       const move = person.pace * person.speed * step
       person.u += move * direction
       if (person.u * direction > VIEW_END) person.u = -VIEW_END * direction
-      person.phase += move * 4.3
+      // One turn of the phase is two steps, or one turn of the pedals
+      person.phase = (person.phase + move * (isRiding ? 1.25 : 4.2)) % (Math.PI * 2)
       const lane = v + person.aside
+      if (Math.abs(person.u - eyeU) > SIGHT || Math.abs(lane - eyeV) > SIGHT) return
       const [x, z] = bend(person.u, lane)
       const onPavement = !isRiding && (lane < 1.7 || lane > 27.3) && (lane < 52.6 || lane > 61.4)
       dummy.position.set(x, heightAt(person.u, lane) + (onPavement ? 0.08 : 0), z)
@@ -265,8 +413,12 @@ function Crowd({ people, isRiding, children }) {
       mesh.current.setMatrixAt(i, dummy.matrix)
       extra.current?.setMatrixAt(i, dummy.matrix)
       aPhase.array[i] = person.phase
+      for (const [name, tint] of Object.entries(tints)) tint.array.set(person[name], i * 3)
+      i++
     })
-    aPhase.needsUpdate = true
+    for (const name of INSTANCED) geometry.attributes[name].needsUpdate = true
+    mesh.current.count = i
+    if (extra.current) extra.current.count = i
     mesh.current.instanceMatrix.needsUpdate = true
     if (extra.current) extra.current.instanceMatrix.needsUpdate = true
   })

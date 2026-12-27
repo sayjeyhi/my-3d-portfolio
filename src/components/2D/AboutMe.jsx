@@ -1,4 +1,3 @@
-import { useCursorHandlers } from './Cursor'
 import { Section } from './Section'
 import { AnimatePresence } from 'framer-motion'
 import { useAtomValue, useSetAtom } from 'jotai'
@@ -9,7 +8,6 @@ import NameWithRandomDarkColors from '@/components/2D/NameWithRandomColors'
 export const AboutMeSection = props => {
   const section = useAtomValue(currentSectionAtom)
   const menuOpened = useAtomValue(isSidebarOpenedAtom)
-  const cursorHandlers = useCursorHandlers()
   const setShowFullInformation = useSetAtom(showFullInformationAtom)
 
   return (
@@ -29,13 +27,11 @@ export const AboutMeSection = props => {
               <br />
             </h1>
             <p className="text-xs bg-white sm:text-base md:text-lg lg:text-lg text-gray-700 mt-6 pl-2 border-l-8 border-gray-300 border-opacity-50">
-              <span {...cursorHandlers}>A published author with 15+ years in the field,</span>
+              <span>A published author with 15+ years in the field,</span>
               <br />
-              <span {...cursorHandlers} className="bg-white">
-                dedicated to learning, sharing insights,
-              </span>
+              <span className="bg-white">dedicated to learning, sharing insights,</span>
               <br />
-              <span {...cursorHandlers}>and building impactful solutions across borders. </span>
+              <span>and building impactful solutions across borders. </span>
               <br />
             </p>
 
@@ -46,7 +42,6 @@ export const AboutMeSection = props => {
                 startWalk()
               }}
               className="inline-flex generic-squircle transform px-2 py-3 font-bold lg:px-6 lg:py-4 mt-5 text-black text-base md:text-lg lg:text-xl active:scale-95 transition-transform"
-              {...cursorHandlers}
             >
               Up for a magical twist?
               <div id="mouse-scroll">

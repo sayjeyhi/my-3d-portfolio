@@ -1,13 +1,13 @@
-import { memo, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { memo, useMemo } from 'react'
 import { MeshStandardMaterial } from 'three'
 import { buildStreetBike } from '../Bicycle'
-import { journey } from '../ride/journey'
 import { Boats } from './Boats'
+import { FarCity } from './FarCity'
 import { Instances } from './Instances'
 import { useCityMaterials } from './materials'
 import { People } from './People'
 import { Props } from './Props'
+import { Shops } from './Shops'
 import { Skyline } from './Skyline'
 import { buildBlocks, placeObjects } from './streets'
 import { Trams } from './Tram'
@@ -27,14 +27,9 @@ export const City = memo(function City({ mirror }) {
     ],
     []
   )
-  // From space only the globe is visible. The change happens behind clouds.
-  const group = useRef()
-  useFrame(() => {
-    group.current.visible = journey.altitude === 0
-  })
 
   return (
-    <group ref={group}>
+    <>
       {blocks.flatMap((parts, i) =>
         Object.entries(parts).map(([name, geometry]) => (
           <mesh
@@ -47,7 +42,9 @@ export const City = memo(function City({ mirror }) {
         ))
       )}
       <Water mirror={mirror} />
+      <Shops />
       <Skyline />
+      <FarCity />
       <Trees places={places.trees} />
       <Props places={places} />
       <Instances
@@ -59,6 +56,6 @@ export const City = memo(function City({ mirror }) {
       <Boats />
       <Trams />
       <People />
-    </group>
+    </>
   )
 })

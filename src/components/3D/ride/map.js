@@ -39,9 +39,9 @@ const FREE = [
 export const START = { u: 2.7, v: 4.4, turn: Math.PI / 2 }
 /** Places with content. The menu puts the bike some metres before the shop, so its sign is in view. */
 export const STOPS = {
-  projects: { label: 'Projects', shop: 46, u: 38, v: 26, turn: Math.PI / 2 },
-  talks: { label: 'Talks', shop: -22, u: -14, v: 53.8, turn: -Math.PI / 2 },
-  contact: { label: 'Contact', shop: -40, u: -32, v: 4.8, turn: -Math.PI / 2 }
+  projects: { label: 'Projects', color: '#12a66a', shop: 46, u: 38, v: 26, turn: Math.PI / 2 },
+  talks: { label: 'Talks', color: '#f07818', shop: -22, u: -14, v: 53.8, turn: -Math.PI / 2 },
+  contact: { label: 'Contact', color: '#2468e8', shop: -40, u: -32, v: 4.8, turn: -Math.PI / 2 }
 }
 const STOP_REACH = 10
 
@@ -85,6 +85,28 @@ export function stopAt(u, v) {
     ([, stop]) => Math.abs(u - stop.shop) < STOP_REACH && Math.abs(v - stop.v) < 4
   )
   return found ? found[0] : null
+}
+
+/** Way over the streets from a point of the plan to a stop, as a list of [u, v]. */
+export function routeTo(name, u, v) {
+  const { shop, v: goal } = STOPS[name]
+  const street = Object.values(STREETS).find(([from, to]) => v >= from && v <= to)
+  if (street && goal >= street[0] && goal <= street[1])
+    return [
+      [u, v],
+      [shop, goal]
+    ]
+  // Another street: over the crossing that makes the way short. Between the streets the bike is on one already.
+  const length = crossing => Math.abs(u - crossing) + Math.abs(shop - crossing)
+  const crossing = street
+    ? [...CROSSINGS].sort((a, b) => length(a) - length(b))[0]
+    : CROSSINGS.find(c => Math.abs(u - c) <= CROSSING_HALF)
+  return [
+    [u, v],
+    [crossing, v],
+    [crossing, goal],
+    [shop, goal]
+  ].filter(([a, b], i, all) => i === 0 || Math.hypot(a - all[i - 1][0], b - all[i - 1][1]) > 0.5)
 }
 
 /** Angle between -PI and PI. */

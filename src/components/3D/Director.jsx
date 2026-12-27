@@ -69,6 +69,7 @@ export function Director() {
   const panel = useAtomValue(panelAtom)
   const isBlocked = Boolean(isMenuOpen || isInformationOpen || panel)
   const controls = useControls(isBlocked)
+  journey.isBlocked = isBlocked
 
   const state = useMemo(
     () => ({
@@ -149,12 +150,9 @@ export function Director() {
 
     const height = camera.position.y
     journey.altitude =
-      height > 1500 ? smoothstep(Math.log(height), Math.log(1500), Math.log(9000)) + 0.001 : 0
-    journey.cloud =
-      smoothstep(Math.log(height), Math.log(620), Math.log(1250)) *
-      (1 - smoothstep(Math.log(height), Math.log(1900), Math.log(3800)))
+      height > 1500 ? smoothstep(Math.log(height), Math.log(1500), Math.log(9000)) : 0
     camera.near = Math.max(0.05, height * 0.02)
-    camera.far = Math.max(700, height * 4)
+    camera.far = height > 14 ? height * 4 + 3500 : 700
     camera.fov = DESK_FOV
     camera.updateProjectionMatrix()
     if (progress === 1) journey.phase = 'walk'
@@ -240,7 +238,7 @@ export function Director() {
     const [behind] = isRiding ? [0] : sampleWalk('behind', progress)
     const [pitch] = isRiding ? [-0.24] : sampleWalk('pitch', progress)
     journey.isFirstPerson = followed === 1 && behind < 0.3
-    journey.altitude = journey.cloud = 0
+    journey.altitude = 0
 
     // The mouse turns the head
     const { mouse } = controls

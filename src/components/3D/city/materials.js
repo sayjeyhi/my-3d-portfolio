@@ -9,6 +9,7 @@ import {
   sRGBEncoding,
   Vector3
 } from 'three'
+import { STOPS } from '../ride/map'
 
 /** Poly Haven textures: [file, size in metres, mean colour, share of its own hue, roughness, normal scale]. */
 const TEXTURED = {
@@ -43,10 +44,9 @@ function tintByVertex(material, mean, hue) {
   material.customProgramCacheKey = () => 'tint-by-vertex'
 }
 
+/** The first signs belong to the stops, in the same order. */
 export const SIGNS = [
-  'PROJECTS',
-  'TALKS',
-  'CONTACT',
+  ...Object.values(STOPS).map(({ label }) => label.toUpperCase()),
   'Bakkerij Jansen',
   'De Kaaskamer',
   'Fietsenmaker',
@@ -69,13 +69,14 @@ function createSigns() {
   const context = canvas.getContext('2d')
   const colors = ['#1d4b3c', '#7a1f1f', '#1f2f4d', '#2b2b2b', '#5b3a1e', '#24483a']
   SIGNS.forEach((name, i) => {
-    context.fillStyle = i < 3 ? '#0f3d33' : colors[i % colors.length]
+    const stop = Object.values(STOPS)[i]
+    context.fillStyle = stop ? stop.color : colors[i % colors.length]
     context.fillRect(0, i * 128, 1024, 128)
-    context.strokeStyle = '#d8b56a'
+    context.strokeStyle = stop ? '#ffffff' : '#d8b56a'
     context.lineWidth = 4
     context.strokeRect(14, i * 128 + 14, 996, 100)
-    context.fillStyle = '#f4e3b5'
-    context.font = `600 ${i < 3 ? 78 : 70}px Georgia, serif`
+    context.fillStyle = stop ? '#ffffff' : '#f4e3b5'
+    context.font = stop ? '800 88px Inter, Arial, sans-serif' : '600 70px Georgia, serif'
     context.textAlign = 'center'
     context.textBaseline = 'middle'
     context.fillText(name, 512, i * 128 + 67)
@@ -127,6 +128,7 @@ export function useCityMaterials() {
     })
     const plain = options =>
       new MeshStandardMaterial({ vertexColors: true, envMapIntensity: SKYLIGHT, ...options })
+    const signs = createSigns()
     Object.assign(materials, {
       paint: plain({ roughness: 0.55 }),
       stone: plain({ roughness: 0.85 }),
@@ -135,10 +137,11 @@ export function useCityMaterials() {
       grass: plain({ roughness: 1 }),
       cloth: plain({ roughness: 0.95, side: DoubleSide }),
       sign: new MeshStandardMaterial({
-        map: createSigns(),
+        map: signs,
+        emissiveMap: signs,
         roughness: 0.6,
         emissive: new Color('#ffffff'),
-        emissiveIntensity: 0.12
+        emissiveIntensity: 0.4
       })
     })
     return materials

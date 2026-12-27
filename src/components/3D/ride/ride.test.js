@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bend, CROSSINGS, heightAt, isFree, START, stopAt, STOPS, unbend } from './map.js'
+import { bend, CROSSINGS, heightAt, isFree, routeTo, START, stopAt, STOPS, unbend } from './map.js'
 import { createBike, MAX_SPEED, moveBike } from './physics.js'
 
 const near = (a, b, distance = 1e-6) => assert.ok(Math.abs(a - b) < distance, `${a} is not ${b}`)
@@ -76,5 +76,25 @@ test('all stops are on a street and a bike there finds them', () => {
   for (const [name, { u, v }] of Object.entries(STOPS)) {
     assert.ok(isFree(u, v), name)
     assert.equal(stopAt(u, v), name)
+  }
+})
+
+test('a route stays on the streets and ends at the shop', () => {
+  for (const name of Object.keys(STOPS)) {
+    for (const [u, v] of [
+      [2.7, 4.4],
+      [-95, 25],
+      [60, 57],
+      [22, 14.5],
+      [-40, -26]
+    ]) {
+      const route = routeTo(name, u, v)
+      assert.deepEqual(route.at(-1), [STOPS[name].shop, STOPS[name].v])
+      for (let i = 1; i < route.length; i++) {
+        const [[u0, v0], [u1, v1]] = [route[i - 1], route[i]]
+        for (let t = 0; t <= 1; t += 0.02)
+          assert.ok(isFree(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t), `${name} from ${u}, ${v}`)
+      }
+    }
   }
 })

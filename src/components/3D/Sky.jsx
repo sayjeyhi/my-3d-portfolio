@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEnvironment, useTexture } from '@react-three/drei'
-import { BackSide, FogExp2, Object3D, sRGBEncoding, Vector3 } from 'three'
+import { BackSide, FogExp2, MathUtils, Object3D, sRGBEncoding, Vector3 } from 'three'
 import { createMaterial } from './material'
 import { journey, shared } from './ride/journey'
 
@@ -16,7 +16,6 @@ export function Sky({ quality }) {
   const { scene } = useThree()
   const sun = useRef()
   const dome = useRef()
-  const veil = useRef()
   const photo = useTexture('/textures/sky.jpg')
   const light = useEnvironment({ files: '/textures/sky_1k.hdr' })
   const uniforms = useMemo(() => {
@@ -24,8 +23,6 @@ export function Sky({ quality }) {
     photo.needsUpdate = true
     return { uPhoto: { value: photo }, uAltitude: { value: 0 }, uTime: shared.uTime }
   }, [photo])
-
-  const cloud = useMemo(() => ({ uAmount: { value: 0 } }), [])
 
   useLayoutEffect(() => {
     scene.fog = new FogExp2(HAZE, 0.005)
@@ -43,13 +40,17 @@ export function Sky({ quality }) {
     dome.current.scale.setScalar(camera.far * 0.9)
     // Haze lies on the ground. A camera above it looks through less of it.
     scene.fog.density = 0.0052 / (1 + Math.max(0, camera.position.y - 6) / 14)
-    // White clouds hide the change from the globe to the city
-    cloud.uAmount.value = journey.cloud
-    veil.current.visible = journey.cloud > 0.001
-
     // The shadows go with the camera. Steps of one texel keep their edges still.
     camera.getWorldDirection(forward)
-    const texel = (2 * AREA) / sun.current.shadow.mapSize.x
+    // From the air the shadows cover a larger area
+    const wide = 2 ** Math.round(MathUtils.clamp(Math.log2(camera.position.y / 45), 0, 3))
+    const { camera: view, mapSize } = sun.current.shadow
+    if (view.right !== AREA * wide) {
+      Object.assign(view, { left: -AREA * wide, right: AREA * wide, top: AREA * wide })
+      Object.assign(view, { bottom: -AREA * wide, far: 190 * wide })
+      view.updateProjectionMatrix()
+    }
+    const texel = (2 * AREA * wide) / mapSize.x
     center
       .copy(camera.position)
       .addScaledVector(forward, AREA * 0.62)
@@ -58,7 +59,7 @@ export function Sky({ quality }) {
     center.x = Math.round(center.x / texel) * texel
     center.z = Math.round(center.z / texel) * texel
     sun.current.target.position.copy(center)
-    sun.current.position.copy(center).addScaledVector(SUN, 90)
+    sun.current.position.copy(center).addScaledVector(SUN, 90 * wide)
     sun.current.target.updateMatrixWorld()
   })
 
@@ -97,17 +98,6 @@ export function Sky({ quality }) {
               #include <encodings_fragment>
             }
           `}
-        />
-      </mesh>
-      <mesh ref={veil} renderOrder={1000} frustumCulled={false}>
-        <planeGeometry args={[2, 2]} />
-        <shaderMaterial
-          transparent
-          depthTest={false}
-          depthWrite={false}
-          uniforms={cloud}
-          vertexShader="void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }"
-          fragmentShader="uniform float uAmount; void main() { gl_FragColor = vec4(0.93, 0.95, 0.97, uAmount); }"
         />
       </mesh>
       <directionalLight

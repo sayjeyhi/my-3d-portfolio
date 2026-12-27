@@ -1,4 +1,3 @@
-import { useCursorHandlers } from '@/components/2D/Cursor.jsx'
 
 export const icons = {
   game: (
@@ -116,7 +115,6 @@ export function HorizontalItem({
   btn,
   defaultIcon = icons.default
 }) {
-  const cursorHandlers = useCursorHandlers()
 
   return (
     <li className={`relative sm:mb-0 shrink-0 w-64 sm:w-80 lg:w-96`}>
@@ -133,7 +131,7 @@ export function HorizontalItem({
       </div>
       <div className="mt-3 pr-4 sm:pr-8 ">
         <div>
-          <a href={link} target="_blank" rel="noopener noreferrer" {...cursorHandlers}>
+          <a href={link} target="_blank" rel="noopener noreferrer">
             <h3 className="text-lg font-semibold text-gray-900 ">{title}</h3>
             <h4 className="mb-2 text-xs text-gray-600">{subtitle}</h4>
           </a>
@@ -149,7 +147,7 @@ export function HorizontalItem({
         </div>
         <div>
           {!!image && (
-            <a href={link} target="_blank" rel="noopener noreferrer" {...cursorHandlers}>
+            <a href={link} target="_blank" rel="noopener noreferrer">
               <div
                 className={`w-full my-2 overflow-hidden rounded-lg border-2 border-gray-200 flex items-center justify-center ${
                   smallImage ? 'h-32' : 'h-48'
@@ -162,7 +160,6 @@ export function HorizontalItem({
           <div className="flex flex-wrap mt-2 gap-1">
             {tags.map(skill => (
               <span
-                {...cursorHandlers}
                 key={skill}
                 className="bg-gray-400 text-white text-xs px-2.5 py-0.5 rounded inter hover:bg-gray-600 transition-all">
                 {skill}

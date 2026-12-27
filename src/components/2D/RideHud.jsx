@@ -6,7 +6,6 @@ import { isAtDeskAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
 import { bike, journey, shared, skipDive } from '@/components/3D/ride/journey'
 import { angleAt, STOPS } from '@/components/3D/ride/map'
 import { ContactLinks } from './Contact'
-import { useCursorHandlers } from './Cursor'
 import { Projects } from './Resume/Projects'
 import { Talks } from './Resume/Talks'
 
@@ -29,7 +28,6 @@ export function RideHud() {
   const [panel, setPanel] = useAtom(panelAtom)
   const isMenuOpen = useAtomValue(isSidebarOpenedAtom)
   const isInformationOpen = useAtomValue(showFullInformationAtom)
-  const cursorHandlers = useCursorHandlers()
   const isCovered = panel || isMenuOpen || isInformationOpen
 
   // Enter opens the stop, Escape closes the panel
@@ -51,7 +49,6 @@ export function RideHud() {
       <Veil />
       {phase === 'dive' && !shared.isStill && (
         <button
-          {...cursorHandlers}
           onClick={skipDive}
           className={`${BADGE} skip-squircle fixed bottom-6 right-6 z-10 px-5 py-3 text-base font-semibold`}
         >
@@ -65,7 +62,6 @@ export function RideHud() {
           <Signpost />
           {nearStop && (
             <button
-              {...cursorHandlers}
               onClick={() => setPanel(nearStop)}
               className="skip-squircle fixed bottom-24 left-1/2 z-10 -translate-x-1/2 rounded-2xl bg-white px-6 py-4 text-lg font-bold text-gray-900 shadow-2xl"
             >
@@ -133,7 +129,7 @@ function Signpost() {
   }, [])
   return (
     <ul className={`${BADGE} pointer-events-none fixed left-4 top-4 z-10 px-4 py-3 text-sm`}>
-      {Object.entries(STOPS).map(([name, { label }]) => (
+      {Object.entries(STOPS).map(([name, { label, color }]) => (
         <li
           key={name}
           className="flex items-center gap-3 py-0.5"
@@ -141,8 +137,9 @@ function Signpost() {
             if (item) rows.current[name] = { arrow: item.children[0], text: item.children[2] }
           }}
         >
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-            <path d="M7 1l5 11-5-3-5 3z" fill="#7fe0b4" />
+          <svg width="18" height="18" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="7" cy="7" r="7" fill={color} />
+            <path d="M7 1.5l3.6 8.6L7 8.2l-3.6 1.9z" fill="#fff" />
           </svg>
           <span className="w-16 font-semibold">{label}</span>
           <span className="w-12 text-right tabular-nums" />
@@ -154,7 +151,6 @@ function Signpost() {
 
 function Panel({ name, onClose }) {
   const { title, text, Content } = PANELS[name]
-  const cursorHandlers = useCursorHandlers()
   const close = useRef()
   useEffect(() => close.current.focus(), [])
   return (
@@ -171,7 +167,6 @@ function Panel({ name, onClose }) {
     >
       <div className="relative max-h-[86vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl lg:p-8">
         <button
-          {...cursorHandlers}
           ref={close}
           onClick={onClose}
           className="skip-squircle absolute right-4 top-4 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-semibold text-gray-800"

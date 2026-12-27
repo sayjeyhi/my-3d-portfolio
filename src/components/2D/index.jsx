@@ -3,7 +3,6 @@ import { showFullInformationAtom } from '@/atoms/menu.js'
 import { phaseAtom } from '@/atoms/ride'
 import { AboutMeSection } from '@/components/2D/AboutMe'
 import { FullInfo } from '@/components/2D/FullInfo.jsx'
-import { Cursor } from './Cursor'
 import { Menu } from './Menu'
 import { RideHud } from './RideHud'
 
@@ -22,7 +21,6 @@ export const TwoD = () => {
           <FullInfo setShowFullInformation={setShowFullInformation} />
         </div>
       )}
-      <Cursor />
     </div>
   )
 }

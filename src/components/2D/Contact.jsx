@@ -1,5 +1,4 @@
 import { Section } from './Section'
-import { useCursorHandlers } from './Cursor'
 
 const POLY_HAVEN_AUTHORS = [
   'Rob Tuytel',
@@ -105,8 +104,6 @@ export const ContactLinks = () => {
 }
 
 const SocialButton = props => {
-  const cursorHandlers = useCursorHandlers()
-
   return (
     <a
       role="button"
@@ -115,7 +112,6 @@ const SocialButton = props => {
       target="_blank"
       className="skip-squircle"
       rel="noreferrer"
-      {...cursorHandlers}
     >
       <button className="px-3 skip-squircle py-3 rounded-2xl bg-primary shadow-2xl scale-[0.80] ring-primary shadow-primary text-xl text-white outline-none focus:ring-4 transform transition-transform hover:scale-95">
         {props.children}

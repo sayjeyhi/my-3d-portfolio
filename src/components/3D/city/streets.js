@@ -7,6 +7,8 @@ import { createRandom } from './random'
 export const VIEW_END = 168
 /** Width of the house with the office, in metres. */
 export const HOME_WIDTH = 5.4
+/** Width of the shops with the content. */
+export const STOP_WIDTH = 8
 
 const STREET = '#6d4a3d'
 const PAVEMENT = '#8b8780'
@@ -23,7 +25,7 @@ const SEGMENTS = [
 ].reduce((pairs, u, i, all) => (i % 2 ? [...pairs, [all[i - 1], u]] : pairs), [])
 
 /** Rows of houses: [front v, turn, stop in this row]. */
-const ROWS = [
+export const ROWS = [
   [0, 0, 'contact'],
   [-22, Math.PI, null],
   [-30, 0, null],
@@ -353,18 +355,30 @@ export function buildBlocks() {
             ]
           : [[from, to]]
       const mesher = createMesher()
+      const stop = STOPS[stopName]
+      if (stop && stop.shop > from && stop.shop < to) {
+        const index = parts.findIndex(([start, end]) => stop.shop > start && stop.shop < end)
+        const [start, end] = parts[index]
+        const [left, right] = [stop.shop - STOP_WIDTH / 2, stop.shop + STOP_WIDTH / 2]
+        parts.splice(index, 1, [start, left], [right, end])
+        addHouse(mesher.standing(stop.shop, front, turn), random, {
+          width: (STOP_WIDTH * (RADIUS + front)) / RADIUS - 0.03,
+          ground: 'shop',
+          sign: stop.label.toUpperCase(),
+          brand: stop.color,
+          floors: 3,
+          gable: 'bell'
+        })
+      }
       for (const [start, end] of parts) {
         splitRow(random, start, end).forEach(({ u, width }) => {
-          const stop = stopName && STOPS[stopName]
-          const isStop = stop && Math.abs(stop.shop - u) <= width / 2
           const isCorner = CROSSINGS.some(
             c => Math.abs(Math.abs(u - c) - width / 2 - CROSSING_HALF) < 0.1
           )
           const shops = row >= 4 ? 0.75 : row === 3 ? 0.35 : 0.14
           addHouse(mesher.standing(u, front, turn, random.between(-0.02, 0)), random, {
             width: (width * (RADIUS + front)) / RADIUS - 0.03,
-            ground: isStop || random.chance(shops) ? 'shop' : 'house',
-            sign: isStop ? stopName.toUpperCase() : undefined,
+            ground: random.chance(shops) ? 'shop' : 'house',
             corner: isCorner
           })
         })
@@ -408,8 +422,9 @@ export function buildBlocks() {
   const isNearCrossing = u => CROSSINGS.some(crossing => Math.abs(u - crossing) < 5)
   for (let u = -END; u <= END; u += 2.6) {
     if (isNearCrossing(u)) continue
-    if (Math.abs(u) > 3) post(u, 1.5)
-    post(u, 27.5)
+    const isFree = ({ shop }) => Math.abs(shop - u) > STOP_WIDTH / 2
+    if (Math.abs(u) > 3 && isFree(STOPS.contact)) post(u, 1.5)
+    if (isFree(STOPS.projects)) post(u, 27.5)
   }
   for (const u of [-END + 2.6, END - 2.6]) {
     for (const [from, to] of [
@@ -450,8 +465,10 @@ export function placeObjects() {
   ]) {
     let i = 0
     for (let u = -VIEW_END + 4; u < VIEW_END - 4; u += 3.1, i++) {
-      if (isBlocked(u) || (v < 10 && Math.abs(u) < 2)) continue
+      if (isBlocked(u) || (v < 10 ? Math.abs(u) < 2 : Math.abs(u - 3) < 6)) continue
+      const shop = v < 10 ? STOPS.contact.shop : STOPS.projects.shop
       const slot = i % 6
+      if (Math.abs(u - shop) < 8 && slot !== 5) continue
       if (slot === 0 || slot === 3)
         places.trees.push([u, v, random.between(0, 6), random.between(0.85, 1.2)])
       else if (slot === 5) places.lamps.push([u, v, water > 0 ? Math.PI : 0, 1])
@@ -483,6 +500,7 @@ export function placeObjects() {
   }
   for (let u = -END; u < END; u += 4.2) {
     if (isBlocked(u) || Math.abs(u) < 5) continue
+    if (Object.values(STOPS).some(({ shop }) => Math.abs(shop - u) < STOP_WIDTH / 2 + 1)) continue
     for (const [v, turn] of [
       [0.35, 0],
       [28.65, Math.PI],
@@ -503,6 +521,6 @@ export function placeObjects() {
     if (isBlocked(u)) continue
     places.lamps.push([u, 52.45, 0, 1], [u + 8, 61.55, Math.PI, 1])
   }
-  places.carts.push([38.5, 28.1, Math.PI, 1], [-29, 51.9, 0, 1])
+  places.carts.push([52.5, 28.1, Math.PI, 1], [-29, 51.9, 0, 1])
   return places
 }

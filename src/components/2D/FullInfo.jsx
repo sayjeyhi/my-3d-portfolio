@@ -4,10 +4,8 @@ import { Projects } from '@/components/2D/Resume/Projects.jsx'
 import { Certifications } from '@/components/2D/Resume/Certifications.jsx'
 import { Talks } from '@/components/2D/Resume/Talks.jsx'
 import { Experience } from '@/components/2D/Resume/Experience.jsx'
-import { useCursorHandlers } from '@/components/2D/Cursor.jsx'
 
 export const FullInfo = ({ before, setShowFullInformation, after }) => {
-  const cursorHandlers = useCursorHandlers()
 
   return (
     <Section key="placeholder" className="fixed bg-white z-20 !py-0">
@@ -16,7 +14,6 @@ export const FullInfo = ({ before, setShowFullInformation, after }) => {
 
         {setShowFullInformation && (
           <button
-            {...cursorHandlers}
             onClick={e => {
               e.stopPropagation()
               setShowFullInformation(false)

@@ -1,8 +1,9 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { CircleGeometry, MeshStandardMaterial } from 'three'
+import { MeshStandardMaterial } from 'three'
 import { angleAt, bend, RADIUS } from '../ride/map'
 import { shared } from '../ride/journey'
+import { isRiver } from './FarCity'
 import { Instances } from './Instances'
 import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
@@ -14,13 +15,12 @@ const ROWS = [-52, -94, -136, 87, 129, 171, 213, 255].flatMap(v => [
   [v, 0],
   [v + 2, Math.PI]
 ])
-const FAR_CANALS = [-73, -157, 108, 192]
 const MILL = [96, 86]
 
 function buildSimpleHouse() {
   const mesher = createMesher()
   const { box, quad, face, panel } = mesher.world
-  box('stone', [-3.2, 0, -9], [3.2, 11, 0], '#ffffff', 'tb')
+  box('stone', [-3.2, -2, -9], [3.2, 11, 0], '#ffffff', 'tb')
   face(
     'stone',
     [
@@ -62,8 +62,12 @@ function buildSimpleHouse() {
     ],
     '#b8a49a'
   )
+  const back = mesher.world.at(0, 0, -9, Math.PI)
   for (const y of [1, 4.4, 7.6])
-    for (const x of [-2, 0, 2]) panel('stone', [x - 0.55, x + 0.55, y, y + 1.9], 0.03, '#3b4046')
+    for (const x of [-2, 0, 2]) {
+      panel('stone', [x - 0.55, x + 0.55, y, y + 1.9], 0.03, '#3b4046')
+      back.panel('stone', [x - 0.55, x + 0.55, y, y + 1.9], 0.03, '#3b4046')
+    }
   return mesher.build().stone
 }
 
@@ -204,7 +208,7 @@ function buildSails() {
 export function Skyline() {
   const materials = useCityMaterials()
   const sails = useRef()
-  const { house, places, solid, mill, disc, land, wall } = useMemo(() => {
+  const { house, places, solid, mill, wall } = useMemo(() => {
     const random = createRandom(61)
     const found = []
     for (const [v, turn] of ROWS) {
@@ -212,33 +216,18 @@ export function Skyline() {
         // Keep a street open now and then
         if (Math.abs((u + 1000) % 92) < 8) continue
         const [x, z] = bend(u, v)
-        if (Math.hypot(x, z) < 430) found.push([u, v, turn, random.between(0.85, 1.12)])
+        if (Math.hypot(x, z) < 430 && !isRiver(x, z))
+          found.push([u, v, turn, random.between(0.85, 1.12)])
       }
     }
     const mesher = createMesher()
     addTower(mesher.standing(-34, -74))
     addMill(mesher.standing(...MILL, Math.PI + 0.6))
-    for (const v of FAR_CANALS) {
-      for (let u = -320; u < 320; u += 10) {
-        mesher.plan.quad(
-          'metal',
-          [
-            [u, -1.2, v + 7],
-            [u + 10, -1.2, v + 7],
-            [u + 10, -1.2, v - 7],
-            [u, -1.2, v - 7]
-          ],
-          '#4a6570'
-        )
-      }
-    }
     return {
       house: buildSimpleHouse(),
       places: found,
       solid: mesher.build(),
       mill: buildSails(),
-      disc: new CircleGeometry(900, 64).rotateX(-Math.PI / 2),
-      land: new MeshStandardMaterial({ color: '#6d7a55', roughness: 1 }),
       wall: new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
     }
   }, [])
@@ -248,7 +237,6 @@ export function Skyline() {
   const [x, z] = bend(...MILL)
   return (
     <>
-      <mesh geometry={disc} material={land} position-y={-1.8} />
       <Instances
         places={places}
         geometry={house}

@@ -78,11 +78,17 @@ export function Water({ mirror }) {
     const mirrorImage = mirrorSampler.value
     const sky = new DataTexture(new Uint8Array([92, 104, 118, 255]), 1, 1)
     sky.needsUpdate = true
+    // The first mirror image prepares the materials. In the middle of the dive that would stop the picture.
+    let isPrepared = false
     mesh.onBeforeRender = (gl, scene, camera) => {
       // A slow computer, or a camera high above the city, gets the colour of the sky
-      const isMirror = mesh.userData.mirror && eye.setFromMatrixPosition(camera.matrixWorld).y < 60
+      const isLow = eye.setFromMatrixPosition(camera.matrixWorld).y < 60
+      const isMirror = mesh.userData.mirror && (isLow || !isPrepared)
       mirrorSampler.value = isMirror ? mirrorImage : sky
-      if (isMirror) render(gl, scene, camera)
+      if (isMirror) {
+        render(gl, scene, camera)
+        isPrepared = true
+      }
     }
     mesh.material.fragmentShader = mesh.material.fragmentShader
       .replace('vec3( 0.1 ) +', 'vec3( 0.01 ) +')

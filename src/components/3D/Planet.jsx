@@ -66,9 +66,9 @@ export function Planet() {
   const landmarks = useMemo(buildLandmarks, [])
   const globe = useRef()
 
-  // The globe turns to its place at the start of the dive, and disappears behind the clouds
-  useFrame(() => {
-    globe.current.visible = journey.altitude > 0
+  // The globe turns to its place at the start of the dive. Between the houses nobody can see it.
+  useFrame(({ camera }) => {
+    globe.current.visible = journey.phase === 'dive' && camera.position.y > 14
     globe.current.rotation.z = TURNS * (1 - MathUtils.smootherstep(journey.dive, 0, 0.34))
   })
   const { geometry, position, scale } = nodes.Planet

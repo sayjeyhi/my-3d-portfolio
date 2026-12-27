@@ -17,6 +17,8 @@ export const journey = {
   /** Speed that the scroll wheel adds in the next frame. */
   push: 0,
   speed: 0,
+  /** A panel or the menu is open. */
+  isBlocked: false,
   /** 0 next to the bike, 1 on it. */
   ride: 0,
   isFirstPerson: false,
@@ -27,8 +29,6 @@ export const journey = {
   handle: new Vector3(),
   /** 0 close to the ground, 1 in space. */
   altitude: 1,
-  /** White clouds in front of the camera, 0 to 1. */
-  cloud: 0,
   /** Black screen between two places, 0 to 1. */
   veil: 0,
   travel: null

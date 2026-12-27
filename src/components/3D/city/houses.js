@@ -286,17 +286,20 @@ function addStoop({ box, pipe }, x, height) {
 export function addHouse(
   tools,
   random,
-  { width, depth = 10, ground = 'house', sign, floors, gable, color, corner = false }
+  { width, depth = 10, ground = 'house', sign, brand, floors, gable, color, corner = false }
 ) {
   const { box, panel, quad, face, pipe } = tools
   const half = width / 2
-  const plaster = !color && random.chance(0.12)
+  const plaster = Boolean(brand) || (!color && random.chance(0.12))
   const wall = plaster ? 'stone' : 'brick'
-  const tint = color ?? random.pick(plaster ? PLASTER : BRICKS)
+  const tint = brand ?? color ?? random.pick(plaster ? PLASTER : BRICKS)
   const roof = random.pick(ROOFS)
   const type = gable ?? random.pick(GABLES)
   const count = floors ?? random.pick([2, 3, 3, 3])
-  const groundHeight = 3.4 + (typeof ground === 'function' ? 0 : random.between(-0.1, 0.5))
+  // The shop of a stop has room for a larger sign
+  const groundHeight = brand
+    ? 4.35
+    : 3.4 + (typeof ground === 'function' ? 0 : random.between(-0.1, 0.5))
   const columns = width > 6.4 ? 4 : width > 4.6 ? 3 : 2
   const holes = []
 
@@ -304,7 +307,7 @@ export function addHouse(
   if (typeof ground === 'function') ground(tools, { half, height: groundHeight, tint })
   else if (ground === 'shop') {
     const door = half - 0.95
-    const paint = random.pick(DOORS)
+    const paint = brand ? '#f4f1e8' : random.pick(DOORS)
     const window = [-half + 0.35, door - 0.7, 0.55, 2.7]
     addWall(
       tools,
@@ -355,16 +358,23 @@ export function addHouse(
         'Kapper',
         'Haring & Zo'
       ])
-    const wide = Math.min(half - 0.15, 2.4)
-    const y = groundHeight - 0.32
-    box('paint', [-wide - 0.05, y - 0.32, 0], [wide + 0.05, y + 0.32, 0.1], '#20241f', 'f')
+    const wide = brand ? half - 0.25 : Math.min(half - 0.15, 2.4)
+    const tall = brand ? 0.5 : 0.28
+    const y = groundHeight - (brand ? 0.62 : 0.32)
+    box(
+      'paint',
+      [-wide - 0.05, y - tall - 0.04, 0],
+      [wide + 0.05, y + tall + 0.04, 0.1],
+      '#20241f',
+      'f'
+    )
     quad(
       'sign',
       [
-        [-wide, y - 0.28, 0.105],
-        [wide, y - 0.28, 0.105],
-        [wide, y + 0.28, 0.105],
-        [-wide, y + 0.28, 0.105]
+        [-wide, y - tall, 0.105],
+        [wide, y - tall, 0.105],
+        [wide, y + tall, 0.105],
+        [-wide, y + tall, 0.105]
       ],
       '#ffffff',
       signUvs(text)
@@ -400,7 +410,7 @@ export function addHouse(
       }
     }
     if (sign || random.chance(0.6)) {
-      const awning = random.pick(AWNINGS)
+      const awning = brand ?? random.pick(AWNINGS)
       const stripes = 10
       for (let i = 0; i < stripes; i++) {
         const [a, b] = [i, i + 1].map(k => left + ((right - left) * k) / stripes)

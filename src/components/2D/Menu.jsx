@@ -1,21 +1,20 @@
-import { isMusicEnabledAtom } from '@/atoms/audio'
-import { useAtom, useSetAtom } from 'jotai'
-import { useCursorHandlers } from './Cursor'
+import { useEffect } from 'react'
+import { useAtom } from 'jotai'
 import { goHome, goToStop } from '@/components/3D/ride/journey'
 import { STOPS } from '@/components/3D/ride/map'
-import { isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu.js'
+import { isSidebarOpenedAtom } from '@/atoms/menu.js'
 
-export const Menu = props => {
+export const Menu = () => {
   const [menuOpened, setMenuOpened] = useAtom(isSidebarOpenedAtom)
-  const setShowFullInformation = useSetAtom(showFullInformationAtom)
 
-  const [isMusicEnabled, setIsMusicEnabled] = useAtom(isMusicEnabledAtom)
-  const cursorHandlers = useCursorHandlers()
+  // A click anywhere else closes the menu. The bike cannot move while it is open.
+  useEffect(() => {
+    if (!menuOpened) return
+    const close = () => setMenuOpened(false)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [menuOpened])
 
-  const handleAudioMute = e => {
-    e.stopPropagation()
-    setIsMusicEnabled(a => !a)
-  }
   return (
     <>
       <button
@@ -29,7 +28,6 @@ export const Menu = props => {
             ? 'scale-75 outline-squircle right-[330px] [&>*]:bg-primary'
             : 'bg-primary right-4'
         }`}
-        {...cursorHandlers}
       >
         <div
           className={`bg-white h-0.5 rounded-md w-full transition-all ${
@@ -43,45 +41,12 @@ export const Menu = props => {
           }`}
         />
       </button>
-      <button
-        onClick={handleAudioMute}
-        className="z-10 fixed text-white focus:outline-lime-700 top-4 right-16 mr-2 p-3 bg-primary w-12 h-12 rounded-2xl"
-        {...cursorHandlers}
-      >
-        {!isMusicEnabled ? (
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-            <g fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M7.016 17.042C6.768 17 6.512 17 6 17c-1.374 0-2.06 0-2.66-.277a3.215 3.215 0 0 1-1.381-1.3c-.314-.582-.35-1.186-.424-2.395A17.127 17.127 0 0 1 1.5 12c0-.323.013-.671.035-1.029c.073-1.208.11-1.813.424-2.394a3.215 3.215 0 0 1 1.38-1.3C3.94 7 4.627 7 6 7c.512 0 .768 0 1.016-.042a3 3 0 0 0 .712-.214c.23-.101.444-.242.871-.524l.22-.144C11.36 4.399 12.632 3.56 13.7 3.925c.205.07.403.17.58.295c.835.587.972 1.879 1.094 4.357" />
-              <path
-                d="M15.5 8.5V12c0 .532-.035 1.488-.087 2.605c-.14 3.018-.21 4.526-1.133 5.175a2.317 2.317 0 0 1-.58.295c-.967.33-2.102-.328-4.2-1.702C8.833 17.915 7.4 17 7 17"
-                opacity=".5"
-                className=""
-              />
-              <path
-                strokeLinecap="round"
-                d="M20 18s1.5-1.8 1.5-6c0-2.433-.503-4.061-.927-5M18 15s.5-.9.5-3c0-.862-.084-1.522-.183-2"
-                opacity=".5"
-              />
-              <path strokeLinecap="round" d="M22 2L2 22" />
-            </g>
-          </svg>
-        ) : (
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-            <g fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M1.535 10.971c.073-1.208.11-1.813.424-2.394a3.215 3.215 0 0 1 1.38-1.3C3.94 7 4.627 7 6 7c.512 0 .768 0 1.016-.042a3 3 0 0 0 .712-.214c.23-.101.444-.242.871-.524l.22-.144C11.36 4.399 12.632 3.56 13.7 3.925c.205.07.403.17.58.295c.922.648.993 2.157 1.133 5.174A68.21 68.21 0 0 1 15.5 12c0 .532-.035 1.488-.087 2.605c-.14 3.018-.21 4.526-1.133 5.175a2.314 2.314 0 0 1-.58.295c-1.067.364-2.339-.474-4.882-2.151L8.6 17.78c-.427-.282-.64-.423-.871-.525a3 3 0 0 0-.712-.213C6.768 17 6.512 17 6 17c-1.374 0-2.06 0-2.66-.277a3.215 3.215 0 0 1-1.381-1.3c-.314-.582-.35-1.186-.424-2.395A17.127 17.127 0 0 1 1.5 12c0-.323.013-.671.035-1.029Z" />
-              <path strokeLinecap="round" d="M20 6s1.5 1.8 1.5 6s-1.5 6-1.5 6" opacity=".4" />
-              <path strokeLinecap="round" d="M18 9s.5.9.5 3s-.5 3-.5 3" opacity=".7" />
-            </g>
-          </svg>
-        )}
-      </button>
       <div
         className={`z-10 pointer-events-auto fixed top-0 right-0 bottom-0 max-h-[100vh] bg-gray-50 rounded-none transition-all overflow-hidden flex flex-col justify-between
       ${menuOpened ? 'w-full md:w-80' : 'w-0'}`}
       >
         <div className="mt-10 mb-10 flex align-center justify-center">
           <svg
-            {...cursorHandlers}
             className="w-48 [&:hover]:scale-110 transition-all [&:hover]:grayscale"
             viewBox="0 0 200 200"
           >
@@ -110,21 +75,12 @@ export const Menu = props => {
               }}
             />
           ))}
-
-          <button
-            {...cursorHandlers}
-            onClick={() => setShowFullInformation(true)}
-            className="outline-squircle w-full justify-center px-2 py-3 mt-12 block text-md font-bold text-primary border-primary rounded text-xl text-center transition-all"
-          >
-            Quick look
-          </button>
         </div>
 
         <div className="flex items-center justify-center flex-row gap-4 p-8">
           <a
             href="https://www.linkedin.com/in/jafar-rezaei/"
             target="_blank"
-            {...cursorHandlers}
             title="LinkedIn"
             rel="noreferrer"
             className="text-white cursor-pointer"
@@ -146,7 +102,6 @@ export const Menu = props => {
           <a
             href="https://github.com/sayjeyhi"
             target="_blank"
-            {...cursorHandlers}
             rel="noreferrer"
             title="GitHub"
             className="text-white cursor-pointer"
@@ -168,7 +123,6 @@ export const Menu = props => {
           <a
             href="https://x.com/sayjeyhi"
             target="_blank"
-            {...cursorHandlers}
             rel="noreferrer"
             title="X (twitter)"
             className="text-white cursor-pointer"
@@ -190,7 +144,6 @@ export const Menu = props => {
           <a
             href="https://stackoverflow.com/users/4718253/sayjeyhi"
             target="_blank"
-            {...cursorHandlers}
             rel="noreferrer"
             title="Stack Overflow"
             className="text-white cursor-pointer"
@@ -218,13 +171,11 @@ export const Menu = props => {
 
 export const MenuButton = props => {
   const { label, onClick, className, children } = props
-  const cursorHandlers = useCursorHandlers()
 
   return (
     <button
       onClick={onClick}
       className={`text-xl text-black cursor-pointer transition-colors ${className}`}
-      {...cursorHandlers}
     >
       {children || label}
     </button>

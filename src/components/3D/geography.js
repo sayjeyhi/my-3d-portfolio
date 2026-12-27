@@ -6,7 +6,7 @@ import { MathUtils, Matrix4, Vector3 } from 'three'
  */
 export const PLANET_RADIUS = 1000
 const CENTER = [4.9, 52.37]
-const NORTH = new Vector3(-0.5, 0, -0.866)
+export const NORTH = new Vector3(-0.5, 0, -0.866)
 const EAST = new Vector3(0.866, 0, -0.5)
 
 /** Real angle to Amsterdam in degrees -> angle on the planet in degrees. */

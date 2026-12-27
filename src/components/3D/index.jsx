@@ -1,8 +1,11 @@
 import { useState } from 'react'
 import { PerformanceMonitor } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
+import { useAtomValue } from 'jotai'
+import { phaseAtom } from '@/atoms/ride'
 import { City } from './city/City'
 import { Director } from './Director'
+import { Guide } from './Guide'
 import { Home } from './Home'
 import { Planet } from './Planet'
 import { Sky } from './Sky'
@@ -12,6 +15,7 @@ const DPR = [0.8, 1, 1.5]
 
 export const ThreeD = () => {
   const [quality, setQuality] = useState(2)
+  const phase = useAtomValue(phaseAtom)
   const setDpr = useThree(({ setDpr }) => setDpr)
   const lower = () => {
     const next = Math.max(0, quality - 1)
@@ -21,11 +25,13 @@ export const ThreeD = () => {
 
   return (
     <>
-      <PerformanceMonitor bounds={() => [38, 200]} onDecline={lower} />
+      {/* Loading makes the first frames slow, and a change of quality stops the picture for a moment */}
+      {phase !== 'dive' && <PerformanceMonitor bounds={() => [38, 200]} onDecline={lower} />}
       <Director />
       <Sky quality={quality} />
       <Home />
       <City mirror={quality > 1} />
+      <Guide />
       <Planet />
     </>
   )
