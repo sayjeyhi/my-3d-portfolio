@@ -1,9 +1,9 @@
 import { Section } from '@/components/2D/Section.jsx'
-import { GameEducation } from '@/components/2D/Game/Prizes/Education.jsx'
-import { GameProjects } from '@/components/2D/Game/Prizes/Projects.jsx'
-import { GameCertifications } from '@/components/2D/Game/Prizes/Certifications.jsx'
-import { GameTalks } from '@/components/2D/Game/Prizes/Talks.jsx'
-import { GameExperience } from '@/components/2D/Game/Prizes/Experience.jsx'
+import { Education } from '@/components/2D/Resume/Education.jsx'
+import { Projects } from '@/components/2D/Resume/Projects.jsx'
+import { Certifications } from '@/components/2D/Resume/Certifications.jsx'
+import { Talks } from '@/components/2D/Resume/Talks.jsx'
+import { Experience } from '@/components/2D/Resume/Experience.jsx'
 import { useCursorHandlers } from '@/components/2D/Cursor.jsx'
 
 export const FullInfo = ({ before, setShowFullInformation, after }) => {
@@ -37,24 +37,24 @@ export const FullInfo = ({ before, setShowFullInformation, after }) => {
           title="Work experience"
           subTitle="List of the companies I worked for (scroll horizontally)"
         />
-        <GameExperience />
+        <Experience />
         <br />
         <br />
         <br />
 
         <Title title="Talks" subTitle="The talks I gave here and there" />
-        <GameTalks />
+        <Talks />
         <br />
         <br />
         <br />
 
         <Title title="Certifications" subTitle="My certifications (scroll horizontally)" />
-        <GameCertifications />
+        <Certifications />
         <br />
         <br />
         <br />
         <Title title="Educations" subTitle="My academic background" />
-        <GameEducation />
+        <Education />
         <br />
         <br />
         <br />
@@ -62,7 +62,7 @@ export const FullInfo = ({ before, setShowFullInformation, after }) => {
           title="Projects"
           subTitle="The open source projects I worked on (scroll horizontally)"
         />
-        <GameProjects />
+        <Projects />
         <br />
         <br />
         <br />

@@ -1,156 +1,217 @@
-import { Scroll, Stage, useScroll } from '@react-three/drei'
-import { useFrame, useThree } from '@react-three/fiber'
-import { animate, useMotionValue } from 'framer-motion'
-import { useEffect, useState } from 'react'
-import { framerMotionConfig } from '@/config'
-import { Avatar } from './Avatar'
-import { Office } from './Office'
-import { Amsterdam } from './Amsterdam'
-import { useCurrentSheet } from '@theatre/r3f'
-import { val } from '@theatre/core'
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { gameIsStartedAtom, gamePauseAtom } from '@/atoms/game'
+import { useScroll } from '@react-three/drei'
+import { useFrame } from '@react-three/fiber'
+import { useAtom, useSetAtom } from 'jotai'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Euler, MathUtils, Quaternion, Spherical, Vector3 } from 'three'
 import { isSidebarOpenedAtom } from '@/atoms/menu.js'
-import { avatarCurrentAnimationAtom, isAmsterdamAtom } from '@/atoms/3d.js'
+import { avatarCurrentAnimationAtom } from '@/atoms/3d.js'
+import { Amsterdam } from './Amsterdam'
+import { Assendelft } from './Assendelft'
+import { Avatar } from './Avatar'
+import { AvatarEffects } from './AvatarEffects'
+import { Bicycle, ParkedBicycles } from './Bicycle'
+import { City } from './City'
+import { Planet } from './Planet'
+import { Sky } from './Sky'
+import {
+  ASSENDELFT_MATRIX,
+  CONTACT_PAGE,
+  FLIGHT,
+  isInAssendelft,
+  journey,
+  PARK_PAGE,
+  LAST_PAGE,
+  sample,
+  shared,
+  STREET_Y
+} from './timeline'
+
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// Move of the camera and of its target while the menu is open in the office
+const MENU_CAMERA = new Vector3(-5.202, 0.492, -0.762)
+const MENU_TARGET = new Vector3(14.657, -2.866, 0.72)
+
+// Size of the avatar and the bike in Amsterdam
+const BIKE_SCALE = 0.5
+
+const HOME_TURN = new Quaternion().setFromRotationMatrix(ASSENDELFT_MATRIX)
+const HOME_UP = new Vector3(0, 1, 0).applyQuaternion(HOME_TURN)
+const WORLD_UP = new Vector3(0, 1, 0)
+
+// View from the highest point: what the camera looks at, and [distance, angle from straight down, turn]
+const TOP_TARGET = new Vector3(25, 0, 43)
+const TOP_VIEW = [800, 0.55, 0.5236]
+
+function getAnimation(page, speed) {
+  if (page < 0.25) return 'Typing'
+  if (page > CONTACT_PAGE - 0.03) return 'PhoneCall'
+  if (Math.abs(speed) < 0.12 || journey.ride > 0) return 'Idle'
+  return isInAssendelft(page) ? 'Running' : 'Walking'
+}
 
 export const ThreeD = () => {
-  const { camera } = useThree()
-  const data = useScroll()
-  const [isAmsterdam, setIsAmsterdam] = useAtom(isAmsterdamAtom)
-  const sheet = useCurrentSheet()
-  const [animation, setCharacterAnimation] = useAtom(avatarCurrentAnimationAtom)
-  const isStarted = useAtomValue(gameIsStartedAtom)
-  const [isPaused, setIsPaused] = useAtom(gamePauseAtom)
+  const scroll = useScroll()
+  const avatar = useRef()
+  const bike = useRef()
+  const [section, setSection] = useState(0)
+  const setAnimation = useSetAtom(avatarCurrentAnimationAtom)
   const [menuOpened, setMenuOpened] = useAtom(isSidebarOpenedAtom)
 
-  const [section, setSection] = useState(0)
-
-  const cameraPositionX = useMotionValue(camera.position.x)
-  const cameraPositionZ = useMotionValue()
-  const cameraLookAtX = useMotionValue()
-  const cameraLookAtY = useMotionValue()
-  const cameraLookAtZ = useMotionValue()
+  const state = useMemo(
+    () => ({
+      menu: 0,
+      turn: 0,
+      mouse: { x: 0, y: 0 },
+      values: [],
+      previous: new Vector3(),
+      offset: new Vector3(),
+      view: new Spherical(),
+      target: new Vector3(),
+      rotation: new Euler(0, 0, 0, 'YXZ')
+    }),
+    []
+  )
 
   useEffect(() => {
-    animate(cameraPositionX, menuOpened ? -2 : 1.2, {
-      ...framerMotionConfig
-    })
-    animate(cameraPositionZ, menuOpened ? 5 : 9.2, {
-      ...framerMotionConfig
-    })
-    animate(cameraLookAtX, menuOpened ? 10 : 0, {
-      ...framerMotionConfig
-    })
-    animate(cameraLookAtY, menuOpened ? -1 : 0.6, {
-      ...framerMotionConfig
-    })
-    animate(cameraLookAtZ, menuOpened ? 10 : -1, {
-      ...framerMotionConfig
-    })
-  }, [menuOpened])
-
-  /**
-   * Move camera based on mouse position
-   */
-  useEffect(() => {
-    let oldMouseX = 0
-    let oldMouseY = 0
-    window.onmousemove = e => {
-      if (animation !== 'PhoneCall') return
-      let xAxesMultiplier = 0.00005
-      let yAxesMultiplier = 0.00006
-      if (animation === 'PhoneCall') {
-        xAxesMultiplier = 0.00002
-        yAxesMultiplier = 0.00003
-      }
-      cameraPositionX.set(cameraPositionX.get() + (e.x - oldMouseX) * xAxesMultiplier)
-      camera.position.y -= (e.y - oldMouseY) * yAxesMultiplier
-      oldMouseX = e.x
-      oldMouseY = e.y
+    const handleMouseMove = event => {
+      state.mouse.x = event.clientX / window.innerWidth - 0.5
+      state.mouse.y = event.clientY / window.innerHeight - 0.5
     }
-  }, [animation, camera, menuOpened])
+    window.addEventListener('mousemove', handleMouseMove)
+    return () => window.removeEventListener('mousemove', handleMouseMove)
+  }, [])
 
-  useFrame(state => {
-    let curSection = Math.floor(data.scroll.current * data.pages + 0.23)
+  useFrame(({ camera, gl }, delta) => {
+    const step = Math.min(delta, 0.1)
+    const page = scroll.offset * LAST_PAGE
+    const isHome = isInAssendelft(page)
+    const { values, target, previous, offset, view } = state
 
-    if (curSection > 3) {
-      curSection = 3
+    if (!prefersReducedMotion) shared.uTime.value += step
+    shared.uPixelsPerUnit.value = (gl.domElement.height / 2) * camera.projectionMatrix.elements[5]
+
+    /**
+     * Avatar
+     */
+    previous.fromArray(journey.position)
+    const isSamePlace = isHome === isInAssendelft(journey.page)
+    const direction = Math.sign(page - journey.page)
+    journey.page = page
+
+    // The bike looks along its path
+    const [bikeX, bikeZ] = sample('bikePosition', page, values)
+    const [ahead, behind] = [0.02, -0.02].map(step =>
+      sample('bikePosition', MathUtils.clamp(page, 2.98, PARK_PAGE - 0.03) + step)
+    )
+    const heading = Math.atan2(ahead[0] - behind[0], ahead[1] - behind[1])
+    const [ride] = sample('ride', page, values)
+    journey.ride = isHome ? 0 : ride
+    const { position: bikePosition, rotation: bikeRotation } = bike.current
+    journey.ridden +=
+      (direction * Math.hypot(bikeX - bikePosition.x, bikeZ - bikePosition.z)) / BIKE_SCALE
+    bikePosition.set(bikeX, STREET_Y, bikeZ)
+    // The parked bike leans on its stand
+    bikeRotation.set(0, heading, 0.12 * (1 - ride))
+
+    avatar.current.position.fromArray(
+      sample(isHome ? 'homePosition' : 'avatarPosition', page, values)
+    )
+    if (isHome) avatar.current.position.applyMatrix4(ASSENDELFT_MATRIX)
+    else if (page < PARK_PAGE) avatar.current.position.copy(bikePosition)
+    avatar.current.position.toArray(journey.position)
+
+    // Speed along the path. It is negative when the visitor scrolls up.
+    const speed = isSamePlace
+      ? (direction * previous.distanceTo(avatar.current.position)) / step
+      : 0
+    journey.speed = MathUtils.damp(journey.speed, speed, 10, step)
+
+    // Walk or run back when the visitor scrolls up
+    const isOnFoot = isHome ? page > 0.25 : page > PARK_PAGE + 0.1 && page < CONTACT_PAGE - 0.03
+    if (isOnFoot && journey.speed < -0.12) state.turnTo = Math.PI
+    else if (!isOnFoot || journey.speed > 0.05) state.turnTo = 0
+    state.turn = MathUtils.damp(state.turn, state.turnTo ?? 0, 9, step)
+
+    const [lean, turn] = isHome ? sample('homeRotation', page, values) : [0, heading]
+    state.rotation.set(lean, turn + state.turn, 0)
+    avatar.current.quaternion.setFromEuler(state.rotation)
+    if (isHome) avatar.current.quaternion.premultiply(HOME_TURN)
+    avatar.current.scale.setScalar(isHome ? sample('homeScale', page, values)[0] : BIKE_SCALE)
+    setAnimation(getAnimation(page, journey.speed))
+
+    /**
+     * Camera
+     */
+    state.menu = MathUtils.damp(state.menu, menuOpened ? 1 : 0, 4, step)
+    camera.position.fromArray(sample(isHome ? 'homeCamera' : 'camera', page, values))
+    target.fromArray(sample(isHome ? 'homeTarget' : 'target', page, values))
+    camera.position.addScaledVector(MENU_CAMERA, state.menu)
+    target.addScaledVector(MENU_TARGET, state.menu)
+    if (isHome) {
+      camera.position.applyMatrix4(ASSENDELFT_MATRIX)
+      target.applyMatrix4(ASSENDELFT_MATRIX)
+    } else {
+      camera.position.add(avatar.current.position)
+      target.add(avatar.current.position)
+      // During the ride the camera waits at the corner, then it goes along
+      const wait = 1 - MathUtils.smoothstep(page, 3.55, 4)
+      camera.position.lerp(offset.fromArray(sample('rideCamera', page, values)), wait)
+      target.lerp(offset.fromArray(sample('rideTarget', page, values)), wait)
     }
 
-    if (curSection !== section) {
-      setSection(curSection)
+    // Between the towns, mix this view with the view from the highest point
+    const climb = isHome
+      ? MathUtils.smoothstep(page, FLIGHT.leave, FLIGHT.top)
+      : 1 - MathUtils.smoothstep(page, FLIGHT.top, FLIGHT.arrive)
+    view.setFromVector3(offset.subVectors(camera.position, target))
+    if (climb > 0) {
+      const [distance, tilt, turn] = TOP_VIEW
+      const start = view.radius
+      // Equal steps of the scroll change the distance by equal factors, so the zoom feels even
+      view.radius = start * (distance / start) ** climb
+      // Look down until the end of the dive, so the camera stays above the roofs
+      view.phi = MathUtils.lerp(view.phi, tilt, 1 - (1 - climb) ** 4)
+      view.theta = MathUtils.lerp(view.theta, turn, climb)
+      target.lerp(TOP_TARGET, (view.radius - start) / (distance - start))
+      camera.position.setFromSpherical(view).add(target)
     }
+    journey.distance = view.radius
+    journey.altitude = MathUtils.smoothstep(Math.log(view.radius), Math.log(40), Math.log(600))
+    camera.near = Math.max(0.05, view.radius * 0.02)
+    // The glow around the planet is far behind the horizon
+    camera.far = 200 + view.radius * 4 + 3000 * journey.altitude
+    camera.updateProjectionMatrix()
 
-    state.camera.position.x = cameraPositionX.get()
-    state.camera.position.z = cameraPositionZ.get()
-    state.camera.lookAt(cameraLookAtX.get(), cameraLookAtY.get(), cameraLookAtZ.get())
+    // The mouse moves the camera a little
+    const reach = Math.max(0.12, view.radius * 0.01)
+    camera.position.y -= state.mouse.y * reach * 0.67
+    camera.up.lerpVectors(WORLD_UP, HOME_UP, isHome ? 1 - climb : 0)
+    camera.lookAt(target)
+    camera.translateX(state.mouse.x * reach)
+
+    /**
+     * Page state
+     */
+    setSection(Math.min(Math.floor(page), 3))
+    if (menuOpened && page > 0.25 && page < 0.75) setMenuOpened(false)
   })
 
-  // our callback will run on every animation frame
-  useFrame(() => {
-    const sequenceLength = val(sheet.sequence.pointer.length)
-    sheet.sequence.position = data.offset * sequenceLength
-
-    if (sheet.sequence.position < 0.5) {
-      setCharacterAnimation('Typing')
-    } else if (sheet.sequence.position < 1.5 && sheet.sequence.position >= 0.5) {
-      if (menuOpened) setMenuOpened(false)
-      setCharacterAnimation('Falling')
-    } else if (sheet.sequence.position < 2.5 && sheet.sequence.position >= 1.5) {
-      setCharacterAnimation('ShowOff')
-    } else if (sheet.sequence.position < 3.7 && sheet.sequence.position >= 2.5) {
-      setCharacterAnimation('Running')
-    } else if (sheet.sequence.position < 4.03 && sheet.sequence.position >= 3.7) {
-      setCharacterAnimation('TellingASecret')
-    } else if (sheet.sequence.position < 10.08 && sheet.sequence.position >= 4.03) {
-      if (!isAmsterdam && sheet.sequence.position > 6.1) setIsAmsterdam(true)
-      else if (isAmsterdam && sheet.sequence.position <= 6.1) setIsAmsterdam(false)
-
-      if (!isPaused && sheet.sequence.position < 5.4) setIsPaused(true)
-
-      setCharacterAnimation('Running')
-    } else if (sheet.sequence.position > 10.08) {
-      setCharacterAnimation('PhoneCall')
-    }
-
-    if (sheet.sequence.position >= 7.5 && isStarted) {
-      if (isStarted) setIsPaused(true)
-    }
-  })
-
-  const isMobile = window.innerWidth < 1024 // 1024 is the breakpoint for mobile devices (LG tailwind)
-  const mobileScale = isMobile ? [0.0002, 0.0002, 0.0002] : 1
-  const scalingFactor = Math.min(Math.max(window.innerWidth / 1550, 0.8), 1)
-  const avatarScalingFactor = Math.min(Math.max(window.innerWidth / 1480, 0.8), 1)
-  const amsterdamScalingFactor = Math.min(Math.max(window.innerWidth / 1520, 0.8), 1)
-
-  const isMobileSkills = isMobile && section === 1
-  const getAvatarPositionY = () => {
-    if (window.innerWidth < 768) return 0.47
-    if (window.innerWidth < 1024) return 0.45
-  }
-  const getAvatarPositionX = () => {
-    if (window.innerWidth < 300) return -1.4
-    if (window.innerWidth < 400) return -1.2
-    if (window.innerWidth < 540) return -0.75
-    if (window.innerWidth < 640) return -0.7
-    if (window.innerWidth < 768) return -1.2
-    if (window.innerWidth < 1024) return -0.5
-  }
   return (
-    <Scroll>
-      <Stage shadows intensity={0.5} adjustCamera={false}>
-        <Avatar
-          position-y={isMobileSkills ? getAvatarPositionY() : 0}
-          position-x={isMobileSkills ? getAvatarPositionX() : 0}
-        />
-      </Stage>
-      <Stage shadows intensity={0.5} adjustCamera={false}>
-        <Office section={section} />
-      </Stage>
-      <Stage shadows intensity={0.5} adjustCamera={false}>
-        <Amsterdam theatreKey="Amsterdam" />
-      </Stage>
-    </Scroll>
+    <>
+      <Sky />
+      <group ref={avatar}>
+        <Avatar />
+      </group>
+      <group ref={bike} rotation-order="YXZ" scale={BIKE_SCALE}>
+        <Bicycle />
+      </group>
+      <ParkedBicycles />
+      <AvatarEffects />
+      <Assendelft section={section} />
+      <Planet />
+      <Amsterdam />
+      <City />
+    </>
   )
 }

@@ -462,39 +462,3 @@ export const EXPERIENCES = [
     country: 'Iran'
   }
 ]
-
-export const SECTION_ITEMS = {
-  Education: EDUCATIONS,
-  Certifications: CERTIFICATIONS,
-  Projects: PROJECTS,
-  Talks: TALKS,
-  Experiences: EXPERIENCES
-}
-
-export const CLOUDS = [
-  {
-    id: 'cloud-0',
-    x: '20vw',
-    y: 0
-  },
-  {
-    id: 'cloud-1',
-    x: '70vw',
-    y: 0
-  },
-  {
-    id: 'cloud-2',
-    x: '100vw',
-    y: 0
-  }
-]
-export const GROUNDS = [
-  {
-    id: 'ground-1',
-    x: '0'
-  },
-  {
-    id: 'ground-2',
-    x: '100%'
-  }
-]

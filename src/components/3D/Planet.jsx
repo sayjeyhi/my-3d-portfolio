@@ -1,0 +1,345 @@
+import { useMemo, useRef } from 'react'
+import { useGLTF } from '@react-three/drei'
+import { useFrame } from '@react-three/fiber'
+import {
+  AdditiveBlending,
+  BackSide,
+  CanvasTexture,
+  Color,
+  MathUtils,
+  Matrix4,
+  sRGBEncoding,
+  Vector3
+} from 'three'
+import { createBlocks } from './blocks'
+import { onPlanet, PLANET_RADIUS, standOnPlanet, toMap } from './geography'
+import { Clouds } from './Sky'
+import { ASSENDELFT, envelope, journey } from './timeline'
+import { createToonMaterial } from './toon'
+
+const WHITE = '#fffaf0'
+const STEEL = '#8fa3b5'
+const STONE = '#e6cfa2'
+
+/**
+ * [longitude, latitude, turn, lean, size, builder]
+ * Landmarks close to the camera lean to the north, so it sees their side and not only their top.
+ */
+const LANDMARKS = [
+  [-0.9, 51.9, 0.5, 0.35, 1.3, bigBen],
+  [2.35, 48.3, 0.5, 0.85, 1.4, eiffelTower],
+  [4.6, 50.45, 0.5, 0.5, 1, atomium],
+  [13.2, 52.3, 0.4, 0.35, 1.3, brandenburgGate],
+  [38, 56, 0.2, 0, 1.9, cathedral],
+  [15, 60, 0.5, 0, 1.6, dalaHorse],
+  [2.5, 57.2, 0.6, 0.1, 1.4, vikingShip],
+  [-6, 63, -0.4, 0, 1.5, sailingShip]
+]
+// Turning around this axis moves the top of a landmark to the north
+const LEAN_AXIS = new Vector3(-0.866, 0, 0.5)
+
+/** [longitude, latitude, size] of the large clouds. The sky above the Netherlands stays clear. */
+const CLOUDS = [
+  [-12, 57, 22],
+  [-9, 47.5, 20],
+  [24, 63, 26],
+  [28, 50, 22],
+  [-24, 69, 30],
+  [16, 72, 28],
+  [48, 62, 30],
+  [15, 47, 17]
+].map(([longitude, latitude, size]) => [
+  ...onPlanet(toMap(longitude, latitude), 95).toArray(),
+  size
+])
+
+const PINS = [
+  { name: 'Assendelft', position: onPlanet(ASSENDELFT, 14), color: '#1f62ae', side: 1 },
+  { name: 'Amsterdam', position: onPlanet([0, 0], 14), color: '#e2632f', side: 0 }
+]
+
+/** The low-poly planet that carries both towns, with landmarks, clouds and a rim of air. */
+export function Planet() {
+  const { nodes } = useGLTF('models/planet.glb')
+  const material = useMemo(() => createToonMaterial({ vertexColors: true }), [])
+  const landmarks = useMemo(buildLandmarks, [])
+  const landmarkMesh = useRef()
+  const landmarkMaterial = useMemo(
+    () => createToonMaterial({ vertexColors: true, transparent: true }),
+    []
+  )
+
+  // The landmarks are as large as mountains. Hide them while the camera is in a town.
+  useFrame(() => {
+    landmarkMaterial.opacity = MathUtils.smoothstep(journey.altitude, 0.2, 0.6)
+    landmarkMesh.current.visible = landmarkMaterial.opacity > 0
+  })
+  const { geometry, position, scale } = nodes.Planet
+  // The triangles share no corners, so this gives each one a flat side
+  useMemo(() => geometry.computeVertexNormals(), [geometry])
+
+  return (
+    <>
+      <mesh
+        geometry={geometry}
+        position={position}
+        scale={scale}
+        material={material}
+        receiveShadow
+      />
+      <mesh ref={landmarkMesh} geometry={landmarks} material={landmarkMaterial} />
+      <Clouds places={CLOUDS} />
+      {PINS.map(pin => (
+        <Pin key={pin.name} {...pin} />
+      ))}
+      <Atmosphere />
+    </>
+  )
+}
+
+useGLTF.preload('models/planet.glb')
+
+function buildLandmarks() {
+  const blocks = createBlocks()
+  LANDMARKS.forEach(([longitude, latitude, turn, lean, size, build]) => {
+    const matrix = standOnPlanet(toMap(longitude, latitude), 1)
+      .multiply(new Matrix4().makeRotationAxis(LEAN_AXIS, lean))
+      .multiply(new Matrix4().makeRotationY(turn))
+      .multiply(new Matrix4().makeScale(size, size, size))
+    build(blocks.on(matrix))
+  })
+  const geometry = blocks.merge()
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function bigBen({ box, tube }) {
+  box([34, 5, 34], [0, 2, 0], '#cfd4d2')
+  box([18, 62, 18], [0, 33, 0], STONE)
+  for (const x of [-9, 9]) for (const z of [-9, 9]) box([3, 66, 3], [x, 34, z], '#c9a873')
+  box([24, 22, 24], [0, 74, 0], STONE)
+  box([17, 17, 25], [0, 74, 0], WHITE)
+  box([25, 17, 17], [0, 74, 0], WHITE)
+  box([1.6, 7, 26], [0, 77, 0], '#38506b')
+  box([6, 1.6, 26], [2.4, 74, 0], '#38506b')
+  box([26, 7, 1.6], [0, 77, 0], '#38506b')
+  box([26, 3, 26], [0, 86.5, 0], '#c9a873')
+  tube(5, 16, 14, [0, 88, 0], '#5d8fa3', 4)
+  tube(0.3, 5, 18, [0, 102, 0], '#5d8fa3', 4)
+}
+
+function eiffelTower({ box, tube }) {
+  // Four legs that lean to the middle, two platforms and the spire
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const spread = 21 - i * 3 + i * i * 0.1
+        box([8 - i * 0.6, 7, 8 - i * 0.6], [x * spread, 3.5 + i * 6.4, z * spread], STEEL)
+      }
+    }
+  }
+  box([32, 4, 32], [0, 33, 0], '#73889c')
+  tube(6.5, 13, 28, [0, 35, 0], STEEL, 4)
+  box([15, 3.5, 15], [0, 63, 0], '#73889c')
+  tube(1.6, 6.5, 44, [0, 64, 0], STEEL, 4)
+  box([6, 3, 6], [0, 106, 0], '#73889c')
+  tube(0.2, 1.4, 14, [0, 107, 0], STEEL, 4)
+}
+
+function atomium({ ball, rod }) {
+  const corners = [
+    [0, 16, 0],
+    [24, 34, 0],
+    [-12, 34, 21],
+    [-12, 34, -21],
+    [12, 58, 21],
+    [12, 58, -21],
+    [-24, 58, 0],
+    [0, 78, 0]
+  ]
+  const links = [
+    [0, 1],
+    [0, 2],
+    [0, 3],
+    [1, 4],
+    [1, 5],
+    [2, 4],
+    [2, 6],
+    [3, 5],
+    [3, 6],
+    [4, 7],
+    [5, 7],
+    [6, 7]
+  ]
+  links.forEach(([a, b]) => rod(1.6, corners[a], corners[b], STEEL))
+  rod(2, [0, 0, 0], [0, 78, 0], STEEL)
+  corners.concat([[0, 46, 0]]).forEach(corner => ball(8, corner, '#d5dfe8'))
+}
+
+function brandenburgGate({ box, tube, ball }) {
+  box([78, 5, 24], [0, 2, 0], '#d9c7a0')
+  for (let i = 0; i < 6; i++) {
+    for (const z of [-7, 7]) tube(2.8, 3.3, 32, [-33 + i * 13.2, 4, z], STONE)
+  }
+  box([78, 9, 23], [0, 40, 0], STONE)
+  box([50, 6, 19], [0, 47, 0], '#d9c7a0')
+  // Chariot
+  for (const x of [-6, -2, 2, 6]) box([2.4, 5, 8], [x, 53, 3], '#5fa08c')
+  box([7, 5, 6], [0, 53, -5], '#5fa08c')
+  box([2.4, 11, 2.4], [0, 57, -5], '#5fa08c')
+  ball(2, [0, 64, -5], '#5fa08c')
+}
+
+function cathedral({ box, tube, ball }) {
+  const GOLD = '#f2c14e'
+  const tower = (x, z, height, color) => {
+    tube(7, 8, height, [x, 6, z], '#d98263')
+    tube(8.6, 8.6, 3, [x, 6 + height * 0.62, z], WHITE)
+    ball(9.4, [x, height + 11, z], color)
+    tube(0.3, 5.5, 12, [x, height + 17, z], color)
+    ball(1.8, [x, height + 30, z], GOLD)
+  }
+  box([52, 8, 52], [0, 3, 0], '#f0ddc4')
+  tube(9, 12, 46, [0, 6, 0], '#d98263')
+  tube(2, 10, 26, [0, 52, 0], '#f0ddc4')
+  ball(4.4, [0, 80, 0], GOLD)
+  tower(-17, 15, 28, '#6fb3d8')
+  tower(17, 15, 32, '#f0a35e')
+  tower(-17, -15, 36, '#c58be0')
+  tower(17, -15, 38, '#59b5a8')
+}
+
+function dalaHorse({ box, tube }) {
+  const body = '#e8743c'
+  for (const x of [-13, 13]) for (const z of [-5, 5]) tube(3.6, 4.4, 20, [x, 0, z], body)
+  box([40, 18, 17], [0, 27, 0], body)
+  box([13, 26, 13], [16, 42, 0], body, -0.3)
+  box([20, 11, 11], [25, 52, 0], body, -0.35)
+  box([5, 24, 5], [10, 46, 0], '#ffd34d', -0.3)
+  box([13, 20, 18], [-2, 28, 0], '#5a9fd4')
+  box([4, 20, 18.6], [-2, 28, 0], '#ffd34d')
+  box([4, 16, 5], [-21, 28, 0], '#ffd34d', -0.2)
+}
+
+function vikingShip({ box, tube, ball }) {
+  const wood = '#a9744c'
+  box([52, 9, 17], [0, 4, 0], wood)
+  box([14, 9, 11], [29, 8, 0], wood, 0.55)
+  box([14, 9, 11], [-29, 8, 0], wood, -0.55)
+  box([4, 20, 4], [37, 20, 0], wood)
+  box([10, 5, 5], [40, 30, 0], '#f2c14e')
+  tube(1.2, 1.4, 48, [0, 6, 0], '#7d5638')
+  for (let i = 0; i < 5; i++) {
+    box([1.6, 27, 7], [2, 34, -14 + i * 7], i % 2 ? WHITE : '#e8743c')
+  }
+  for (let i = 0; i < 5; i++) {
+    for (const z of [-9, 9]) ball(3.2, [-20 + i * 10, 9, z], i % 2 ? '#ffd34d' : '#5a9fd4')
+  }
+}
+
+function sailingShip({ box, tube }) {
+  box([46, 10, 15], [0, 4, 0], '#3f7f8c')
+  box([48, 2, 16], [0, 9.5, 0], WHITE)
+  for (const [x, height] of [
+    [-13, 34],
+    [2, 42],
+    [15, 32]
+  ]) {
+    tube(1, 1.2, height + 8, [x, 9, 0], '#a9825c')
+    box([1.4, height * 0.45, 24], [x + 2, 16 + height * 0.25, 0], WHITE)
+    box([1.4, height * 0.36, 17], [x + 2, 18 + height * 0.7, 0], WHITE)
+  }
+}
+
+/** Name label that keeps its size on the screen. `side` 1 puts it on the left of its place. */
+function Pin({ name, position, color, side }) {
+  const material = useRef()
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 128
+    const context = canvas.getContext('2d')
+    context.fillStyle = color
+    context.beginPath()
+    context.roundRect(4, 8, 504, 112, 34)
+    context.fill()
+    context.fillStyle = '#ffffff'
+    context.font = '600 68px Inter, sans-serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText(name, 256, 68)
+    const label = new CanvasTexture(canvas)
+    label.encoding = sRGBEncoding
+    return label
+  }, [])
+
+  useFrame(() => {
+    material.current.opacity = envelope(journey.page, 1.7, 1.9, 2.3, 2.5)
+    material.current.visible = material.current.opacity > 0
+  })
+
+  return (
+    <sprite
+      position={position}
+      center={[side ? 1.15 : -0.15, 0.5]}
+      scale={[0.15, 0.0375, 1]}
+      renderOrder={10}
+    >
+      <spriteMaterial
+        ref={material}
+        map={texture}
+        transparent
+        depthTest={false}
+        depthWrite={false}
+        sizeAttenuation={false}
+        fog={false}
+      />
+    </sprite>
+  )
+}
+
+/** Light rim of air above the horizon. It appears when the camera leaves the ground. */
+function Atmosphere() {
+  const uniforms = useMemo(
+    () => ({ uColor: { value: new Color('#9fe6ff') }, uAmount: { value: 0 } }),
+    []
+  )
+  const mesh = useRef()
+  useFrame(() => {
+    uniforms.uAmount.value = journey.altitude
+    mesh.current.visible = journey.altitude > 0.01
+  })
+  return (
+    <mesh ref={mesh} position-y={-PLANET_RADIUS}>
+      <sphereGeometry args={[PLANET_RADIUS * 1.35, 96, 64]} />
+      <shaderMaterial
+        transparent
+        depthWrite={false}
+        side={BackSide}
+        blending={AdditiveBlending}
+        uniforms={uniforms}
+        vertexShader={`
+          varying vec3 vWorld;
+          void main() {
+            vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+            gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+          }
+        `}
+        fragmentShader={`
+          uniform vec3 uColor;
+          uniform float uAmount;
+          varying vec3 vWorld;
+          void main() {
+            // Lowest height of this line of sight above the ground, as a part of the radius
+            vec3 ray = normalize(vWorld - cameraPosition);
+            vec3 center = vec3(0.0, -${PLANET_RADIUS.toFixed(1)}, 0.0) - cameraPosition;
+            float height = length(cross(ray, center)) / ${PLANET_RADIUS.toFixed(1)} - 1.0;
+            float glow = exp(-max(height, 0.0) * 26.0) * 0.6 + exp(-max(height, 0.0) * 130.0) * 0.4;
+            gl_FragColor = vec4(uColor, glow * uAmount);
+            #include <encodings_fragment>
+          }
+        `}
+      />
+    </mesh>
+  )
+}

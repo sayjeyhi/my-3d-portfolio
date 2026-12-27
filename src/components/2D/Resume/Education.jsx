@@ -1,7 +1,7 @@
 import { VerticalItem } from './Items'
-import { EDUCATIONS } from '../constants.js'
+import { EDUCATIONS } from './constants.js'
 
-export function GameEducation() {
+export function Education() {
   return (
     <ol className="relative border-blue-50 border-l-4 pt-2 ml-1 lg:ml-7">
       {EDUCATIONS.map((education, index) => (

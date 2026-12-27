@@ -42,7 +42,7 @@ export const ContactSection = () => {
         </SocialButton>
       </div>
 
-      <div className="flex flex-col text-xs items-start text-gray-700 backdrop-blur-sm p-2 lg:p-5 rounded-lg ml-1">
+      <div className="flex flex-col text-xs items-start text-gray-800 bg-white/75 backdrop-blur-sm p-2 lg:p-5 rounded-lg ml-1">
         <div>
           3D Models: &nbsp;
           <a href="https://iconscout.com" target="_blank" rel="noreferrer">

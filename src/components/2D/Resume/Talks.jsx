@@ -1,5 +1,5 @@
 import { EmbedFrame } from './EmbedFrame.jsx'
 
-export function GameTalks() {
+export function Talks() {
   return <EmbedFrame src="https://talks.catshoulder.dev/" title="Talks by Jafar Rezaei" />
 }

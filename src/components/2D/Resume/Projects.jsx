@@ -1,7 +1,7 @@
 import { HorizontalItem } from './Items'
-import { PROJECTS } from '../constants.js'
+import { PROJECTS } from './constants.js'
 
-export function GameProjects() {
+export function Projects() {
   return (
     <ol className="items-start flex overflow-auto pb-4">
       {PROJECTS.map(project => (

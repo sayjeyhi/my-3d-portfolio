@@ -1,6 +1,7 @@
 import { isMusicEnabledAtom } from '@/atoms/audio'
 import { useAtom, useSetAtom } from 'jotai'
 import { useCursorHandlers } from './Cursor'
+import { LAST_PAGE } from '@/components/3D/timeline'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu.js'
 
 export const Menu = props => {
@@ -94,9 +95,7 @@ export const Menu = props => {
         </div>
         <div className="flex items-start justify-center flex-col gap-4 px-8 inter">
           <MenuButton label="About" onClick={() => setSection(0)} />
-          <MenuButton label="Skills" onClick={() => setSection(1)} />
-          <MenuButton label="Books" onClick={() => setSection(2)} />
-          <MenuButton label="Resume Game" onClick={() => setSection(3)} />
+          <MenuButton label="Contact" onClick={() => setSection(LAST_PAGE)} />
 
           <button
             {...cursorHandlers}

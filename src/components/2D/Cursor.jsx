@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import throttle from 'lodash-es/throttle'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { gameIsStartedAtom, gamePauseAtom } from '@/atoms/game'
 import { isMusicEnabledAtom } from '@/atoms/audio'
 import { isCursorActiveAtom } from '@/atoms/cursor.js'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu.js'
@@ -12,11 +11,9 @@ const isTouchDevice =
 
 const audioSection1 = new Audio('/audio/s1.mp3')
 const audioSection2 = new Audio('/audio/s2.mp3')
-const gameSection = new Audio('/audio/game.mp3')
 
 audioSection2.volume = 0
 audioSection1.volume = 0
-gameSection.volume = 0
 
 const useMousePosition = () => {
   const [position, setPosition] = useState({
@@ -47,9 +44,7 @@ const useMousePosition = () => {
 
 export const Cursor = () => {
   const section = useAtomValue(currentSectionAtom)
-  const isGameStarted = useAtomValue(gameIsStartedAtom)
   const isShowingFullInformationModal = useAtomValue(showFullInformationAtom)
-  const isGamePaused = useAtomValue(gamePauseAtom)
   const isMusicEnabled = useAtomValue(isMusicEnabledAtom)
   const [menuOpened, setMenuOpened] = useAtom(isSidebarOpenedAtom)
 
@@ -91,28 +86,18 @@ export const Cursor = () => {
     if (!isMusicEnabled) {
       audioSection1.pause()
       audioSection2.pause()
-      gameSection.pause()
       return
     } else {
       if (audioSection1.paused) audioSection1.play()
       if (audioSection2.paused) audioSection2.play()
-      if (gameSection.paused) gameSection.play()
     }
     audioSection1.loop = true
     audioSection2.loop = true
-    gameSection.loop = true
 
-    if (isGameStarted && !isGamePaused) {
-      gameSection.currentTime = 0
-      fadeInAudioVolume(gameSection, { key: 'game', to: 0.6, step: 0.09 })
-      fadeOutAudioVolume(audioSection1, { key: 'section1', to: 0, step: 0.1 })
-      fadeOutAudioVolume(audioSection2, { key: 'section2', to: 0, step: 0.09 })
-    } else if (section === 0) {
+    if (section === 0) {
       fadeInAudioVolume(audioSection1, { key: 'section1', to: 0.9, step: 0.1 })
       fadeOutAudioVolume(audioSection2, { key: 'section2', to: 0, step: 0.09 })
-      fadeOutAudioVolume(gameSection, { key: 'game', to: 0, step: 0.09 })
     } else {
-      fadeOutAudioVolume(gameSection, { key: 'game', to: 0, step: 0.05 })
       fadeOutAudioVolume(audioSection1, { key: 'section1', to: 0, step: 0.1 })
       fadeInAudioVolume(audioSection2, { key: 'section2', to: 0.5, step: 0.09 })
     }
@@ -125,13 +110,12 @@ export const Cursor = () => {
       // start all sounds
       audioSection1.play()
       audioSection2.play()
-      gameSection.play()
     }
     window.addEventListener('click', handleActivateAudio)
     return () => {
       window.removeEventListener('click', handleActivateAudio)
     }
-  }, [section, isMusicEnabled, isGameStarted, isGamePaused])
+  }, [section, isMusicEnabled])
 
   /**
    * Close menu on outside click
