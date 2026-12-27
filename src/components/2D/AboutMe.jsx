@@ -1,12 +1,13 @@
 import { useCursorHandlers } from './Cursor'
 import { Section } from './Section'
 import { AnimatePresence } from 'framer-motion'
-import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
+import { startWalk } from '@/components/3D/ride/journey'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu.js'
 import NameWithRandomDarkColors from '@/components/2D/NameWithRandomColors'
 
 export const AboutMeSection = props => {
-  const [section, setSection] = useAtom(currentSectionAtom)
+  const section = useAtomValue(currentSectionAtom)
   const menuOpened = useAtomValue(isSidebarOpenedAtom)
   const cursorHandlers = useCursorHandlers()
   const setShowFullInformation = useSetAtom(showFullInformationAtom)
@@ -42,10 +43,11 @@ export const AboutMeSection = props => {
               onClick={e => {
                 e.stopPropagation()
                 if (props.ignoreScroll) return
-                setSection(1)
+                startWalk()
               }}
               className="inline-flex generic-squircle transform px-2 py-3 font-bold lg:px-6 lg:py-4 mt-5 text-black text-base md:text-lg lg:text-xl active:scale-95 transition-transform"
-              {...cursorHandlers}>
+              {...cursorHandlers}
+            >
               Up for a magical twist?
               <div id="mouse-scroll">
                 <div className="mouse">

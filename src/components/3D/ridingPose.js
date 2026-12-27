@@ -44,6 +44,14 @@ function reach([upper, lower, tip], weight) {
   aim(lower, tip, goal, weight)
 }
 
+/** Puts the right hand at a point in the world, for example at a door handle. */
+export function reachWithHand(root, nodes, point, weight) {
+  root.updateWorldMatrix(true, true)
+  goal.copy(point)
+  bend.set(-0.5, -1, -0.2).transformDirection(root.matrixWorld)
+  reach([nodes.RightArm, nodes.RightForeArm, nodes.RightHand], weight)
+}
+
 /**
  * Puts the avatar on the bike, on top of the animation of this frame.
  * `root` is the group of the avatar: it has the same place, turn and size as the bike.

@@ -1,8 +1,8 @@
 import { MathUtils, Matrix4, Vector3 } from 'three'
 
 /**
- * Toy planet under both towns. Amsterdam stands on its top, at the origin of the world.
- * Places near Amsterdam are pulled apart, so the Netherlands is large enough for the towns.
+ * Toy planet. Amsterdam is on its top, at the origin.
+ * Places near Amsterdam are pulled apart, so the Netherlands is large enough to see.
  */
 export const PLANET_RADIUS = 1000
 const CENTER = [4.9, 52.37]

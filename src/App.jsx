@@ -1,12 +1,9 @@
 import { MotionConfig } from 'framer-motion'
 import { useState, useEffect, useRef } from 'react'
-import { ScrollControls } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
 import { TwoD } from './components/2D/index.jsx'
-import { ScrollManager } from './components/ScrollManager'
 import { framerMotionConfig } from './config'
 import { ThreeD } from '@/components/3D/index.jsx'
-import { LAST_PAGE } from '@/components/3D/timeline'
 import useDeviceType from '@/loading.jsx'
 import { FullInfo } from '@/components/2D/FullInfo.jsx'
 import { AboutMeSection } from '@/components/2D/AboutMe.jsx'
@@ -74,19 +71,15 @@ function App() {
       }}
     >
       <Canvas
-        flat
-        gl={{ preserveDrawingBuffer: true }}
         shadows
+        gl={{ toneMappingExposure: 1.12 }}
         dpr={[1, 1.5]}
-        camera={{ fov: 50.5, near: 0.05, far: 160 }}
+        camera={{ fov: 50.5, near: 0.05, far: 700 }}
       >
         {/*<Perf />*/}
-        <ScrollControls pages={LAST_PAGE + 1} damping={0.1}>
-          <ScrollManager />
-          <TwoD />
-          <ThreeD />
-        </ScrollControls>
+        <ThreeD />
       </Canvas>
+      <TwoD />
     </MotionConfig>
   )
 }

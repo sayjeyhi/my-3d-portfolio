@@ -6,7 +6,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useGLTF } from '@react-three/drei'
 import { animate, useMotionValue } from 'framer-motion'
 import { useFrame } from '@react-three/fiber'
-import { createToonMaterial, useToonMaterials } from './toon'
+import { createMaterial, useModelMaterials } from './material'
 import { OfficeRoom } from './OfficeRoom'
 
 const chickenAudio = new Audio('/audio/chicken.mp3')
@@ -33,11 +33,11 @@ export function Office(props) {
   const fanCube2Ref = useRef(null)
   const chickenY = useMotionValue(1.282)
   const { nodes, materials: sourceMaterials } = useGLTF('models/office-final.glb')
-  const materials = useToonMaterials(sourceMaterials)
+  const materials = useModelMaterials(sourceMaterials)
   const lampShade = useMemo(
     () => ({
-      on: createToonMaterial({ color: '#ffd45c', emissive: '#ff9a2e', emissiveIntensity: 0.6 }),
-      off: createToonMaterial({ color: '#f0a35e' })
+      on: createMaterial({ color: '#ffd45c', emissive: '#ff9a2e', emissiveIntensity: 0.6 }),
+      off: createMaterial({ color: '#f0a35e' })
     }),
     []
   )

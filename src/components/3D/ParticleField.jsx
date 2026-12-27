@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { AdditiveBlending, Color, NormalBlending } from 'three'
-import { shared } from './timeline'
+import { shared } from './ride/journey'
 
 const SHAPES = {
   glow: `float d = length(gl_PointCoord - 0.5) * 2.0;

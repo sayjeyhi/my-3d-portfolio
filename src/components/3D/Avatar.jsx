@@ -7,12 +7,37 @@ import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { useAtomValue } from 'jotai'
 import { avatarCurrentAnimationAtom } from '@/atoms/3d.js'
-import { applyRidingPose } from './ridingPose'
-import { journey } from './timeline'
-import { useToonMaterials } from './toon'
+import { applyRidingPose, reachWithHand } from './ridingPose'
+import { bike, journey } from './ride/journey'
+import { useModelMaterials } from './material'
 
 const FADE_SECONDS = 0.25
 const WALK = ['WalkStride', 'WalkCalm']
+/** Bones that the visitor sees in the view from the eyes. */
+const LIMBS = /ForeArm|Hand|UpLeg|Leg|Foot|Toe/
+
+/** Only the forearms, hands and legs of the avatar. The head and the chest would hide the view. */
+function pickLimbs(geometry, skeleton) {
+  const isLimb = skeleton.bones.map(({ name }) => LIMBS.test(name))
+  const { skinIndex, skinWeight, position } = geometry.attributes
+  const belongs = vertex => {
+    let weight = 0
+    for (const get of ['getX', 'getY', 'getZ', 'getW']) {
+      if (isLimb[skinIndex[get](vertex)]) weight += skinWeight[get](vertex)
+    }
+    return weight > 0.5
+  }
+  const source = geometry.index?.array ?? Array.from({ length: position.count }, (_, i) => i)
+  const index = []
+  for (let i = 0; i < source.length; i += 3) {
+    const corners = [source[i], source[i + 1], source[i + 2]]
+    if (corners.every(belongs)) index.push(...corners)
+  }
+  const limbs = geometry.clone()
+  limbs.morphAttributes = {}
+  limbs.setIndex(index)
+  return limbs
+}
 
 export function Avatar() {
   const animation = useAtomValue(avatarCurrentAnimationAtom)
@@ -22,7 +47,16 @@ export function Avatar() {
   const group = useRef()
   const skinnedMesh = useRef()
   const { nodes, materials: sourceMaterials } = useGLTF('models/avatar.glb')
-  const materials = useToonMaterials(sourceMaterials)
+  const materials = useModelMaterials(sourceMaterials)
+  const limbs = useRef()
+  const { geometry, skeleton } = nodes.Wolf3D_Avatar
+  const limbGeometry = useMemo(() => pickLimbs(geometry, skeleton), [geometry])
+  const [skin, shadowOnly, limbMaterial] = useMemo(() => {
+    const base = materials.Wolf3D_Avatar
+    const inside = base.clone()
+    inside.side = THREE.DoubleSide
+    return [base, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), inside]
+  }, [materials])
 
   const { animations: phoneCallAnimation } = useFBX('animations/phone-call.fbx')
   const { animations: runningAnimation } = useFBX('animations/running.fbx')
@@ -78,7 +112,12 @@ export function Avatar() {
   useFrame(() => {
     lerpMorphTarget('eyeBlinkLeft', blink ? 1 : 0, 0.5)
     lerpMorphTarget('eyeBlinkRight', blink ? 1 : 0, 0.5)
-    if (journey.ride > 0) applyRidingPose(group.current.parent, nodes, journey.ride, journey.ridden)
+    const root = group.current.parent
+    if (journey.ride > 0) applyRidingPose(root, nodes, journey.ride, bike.ridden)
+    if (journey.reach > 0) reachWithHand(root, nodes, journey.handle, journey.reach)
+    // In the view from the eyes the whole body still has a shadow
+    limbs.current.visible = journey.isFirstPerson
+    skinnedMesh.current.material = journey.isFirstPerson ? shadowOnly : skin
   })
 
   const lerpMorphTarget = (target, value, speed = 0.1) => {
@@ -119,11 +158,20 @@ export function Avatar() {
         receiveShadow
         ref={skinnedMesh}
         name="Wolf3D_Avatar"
-        geometry={nodes.Wolf3D_Avatar.geometry}
-        material={materials.Wolf3D_Avatar}
-        skeleton={nodes.Wolf3D_Avatar.skeleton}
+        frustumCulled={false}
+        geometry={geometry}
+        material={skin}
+        skeleton={skeleton}
         morphTargetDictionary={nodes.Wolf3D_Avatar.morphTargetDictionary}
         morphTargetInfluences={nodes.Wolf3D_Avatar.morphTargetInfluences}
+      />
+      <skinnedMesh
+        ref={limbs}
+        receiveShadow
+        frustumCulled={false}
+        geometry={limbGeometry}
+        material={limbMaterial}
+        skeleton={skeleton}
       />
       <primitive object={nodes.Hips} />
     </group>

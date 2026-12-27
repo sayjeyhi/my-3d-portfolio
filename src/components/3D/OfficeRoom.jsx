@@ -1,8 +1,8 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
-import { MathUtils, Vector3 } from 'three'
-import { createToonMaterial } from './toon'
+import { MathUtils } from 'three'
+import { createMaterial } from './material'
 import { ParticleField } from './ParticleField'
 
 /**
@@ -50,33 +50,20 @@ const BREEZE = `
 
 export function OfficeRoom({ isLampOn, isFanOn }) {
   const lampLight = useRef()
-  const sideWall = useRef()
-  const cameraInRoom = useMemo(() => new Vector3(), [])
   const lampAmount = useMemo(() => ({ value: 1 }), [])
   const breezeAmount = useMemo(() => ({ value: 0 }), [])
   const materials = useMemo(
     () =>
       Object.fromEntries(
-        Object.entries(COLORS).map(([name, color]) => [name, createToonMaterial({ color })])
+        Object.entries(COLORS).map(([name, color]) => [name, createMaterial({ color })])
       ),
     []
   )
 
-  useFrame(({ camera }, delta) => {
+  useFrame((_, delta) => {
     lampAmount.value = MathUtils.damp(lampAmount.value, isLampOn ? 1 : 0, 6, delta)
     breezeAmount.value = MathUtils.damp(breezeAmount.value, isFanOn ? 1 : 0, 3, delta)
     lampLight.current.intensity = 0.55 * lampAmount.value
-
-    // The menu moves the camera behind the side wall. Fold the wall down, so it does not hide the desk.
-    sideWall.current.parent.worldToLocal(cameraInRoom.copy(camera.position))
-    const isBehindWall = cameraInRoom.x < SIDE_WALL_X
-    sideWall.current.scale.y = MathUtils.damp(
-      sideWall.current.scale.y,
-      isBehindWall ? 0.001 : 1,
-      7,
-      delta
-    )
-    sideWall.current.visible = sideWall.current.scale.y > 0.01
   })
 
   return (
@@ -96,23 +83,21 @@ export function OfficeRoom({ isLampOn, isFanOn }) {
         <boxGeometry args={[3.25, 0.04, 0.03]} />
       </mesh>
 
-      {/* Side wall. The outer group sits on the floor, so the wall can fold down into it */}
-      <group ref={sideWall} position-y={FLOOR_Y}>
-        <group position-y={-FLOOR_Y}>
-          <RoundedBox
-            args={[0.08, 3, 2.35]}
-            radius={0.03}
-            position={[SIDE_WALL_X - 0.04, FLOOR_Y + 1.5, -0.015]}
-            material={materials.wall}
-          />
-          <mesh position={[SIDE_WALL_X + 0.01, FLOOR_Y + 0.42, 0.02]} material={materials.wainscot}>
-            <boxGeometry args={[0.02, 0.84, 2.26]} />
-          </mesh>
-          <mesh position={[SIDE_WALL_X + 0.015, FLOOR_Y + 0.86, 0.02]} material={materials.trim}>
-            <boxGeometry args={[0.03, 0.04, 2.26]} />
-          </mesh>
-          <CityWindow frame={materials.trim} />
-        </group>
+      {/* Side wall */}
+      <group>
+        <RoundedBox
+          args={[0.08, 3, 2.35]}
+          radius={0.03}
+          position={[SIDE_WALL_X - 0.04, FLOOR_Y + 1.5, -0.015]}
+          material={materials.wall}
+        />
+        <mesh position={[SIDE_WALL_X + 0.01, FLOOR_Y + 0.42, 0.02]} material={materials.wainscot}>
+          <boxGeometry args={[0.02, 0.84, 2.26]} />
+        </mesh>
+        <mesh position={[SIDE_WALL_X + 0.015, FLOOR_Y + 0.86, 0.02]} material={materials.trim}>
+          <boxGeometry args={[0.03, 0.04, 2.26]} />
+        </mesh>
+        <CityPainting frame={materials.trim} />
       </group>
 
       <Shelf materials={materials} />
@@ -188,16 +173,16 @@ function Floor({ material }) {
 
   return (
     <RoundedBox
-      args={[3.37, 0.16, 2.39]}
+      args={[7.6, 0.16, 6.2]}
       radius={0.05}
-      position={[-0.185, FLOOR_Y - 0.08, 0.005]}
+      position={[1.95, FLOOR_Y - 0.08, 1.92]}
       material={material}
     />
   )
 }
 
-/** Window with a painted view of the green houses of Assendelft. */
-function CityWindow({ frame }) {
+/** Painting of the green houses of Assendelft. */
+function CityPainting({ frame }) {
   return (
     <group position={ANCHORS.window} rotation-y={Math.PI / 2}>
       <mesh position-z={0.012}>

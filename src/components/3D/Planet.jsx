@@ -14,8 +14,8 @@ import {
 import { createBlocks } from './blocks'
 import { onPlanet, PLANET_RADIUS, standOnPlanet, toMap } from './geography'
 import { Clouds } from './Sky'
-import { ASSENDELFT, envelope, journey } from './timeline'
-import { createToonMaterial } from './toon'
+import { journey } from './ride/journey'
+import { createMaterial } from './material'
 
 const WHITE = '#fffaf0'
 const STEEL = '#8fa3b5'
@@ -53,47 +53,43 @@ const CLOUDS = [
   size
 ])
 
-const PINS = [
-  { name: 'Assendelft', position: onPlanet(ASSENDELFT, 14), color: '#1f62ae', side: 1 },
-  { name: 'Amsterdam', position: onPlanet([0, 0], 14), color: '#e2632f', side: 0 }
-]
+/** The planet is larger than its model, and lies a little below the streets. */
+const SCALE = 8
+const BELOW = -12
+const RADIUS = PLANET_RADIUS * SCALE
+const TURNS = 0.9
 
-/** The low-poly planet that carries both towns, with landmarks, clouds and a rim of air. */
+/** The low-poly planet that carries the city, with landmarks, clouds and a rim of air. */
 export function Planet() {
   const { nodes } = useGLTF('models/planet.glb')
-  const material = useMemo(() => createToonMaterial({ vertexColors: true }), [])
+  const material = useMemo(() => createMaterial({ vertexColors: true }), [])
   const landmarks = useMemo(buildLandmarks, [])
-  const landmarkMesh = useRef()
-  const landmarkMaterial = useMemo(
-    () => createToonMaterial({ vertexColors: true, transparent: true }),
-    []
-  )
+  const globe = useRef()
 
-  // The landmarks are as large as mountains. Hide them while the camera is in a town.
+  // The globe turns to its place at the start of the dive, and disappears behind the clouds
   useFrame(() => {
-    landmarkMaterial.opacity = MathUtils.smoothstep(journey.altitude, 0.2, 0.6)
-    landmarkMesh.current.visible = landmarkMaterial.opacity > 0
+    globe.current.visible = journey.altitude > 0
+    globe.current.rotation.z = TURNS * (1 - MathUtils.smootherstep(journey.dive, 0, 0.34))
   })
   const { geometry, position, scale } = nodes.Planet
   // The triangles share no corners, so this gives each one a flat side
   useMemo(() => geometry.computeVertexNormals(), [geometry])
 
   return (
-    <>
-      <mesh
-        geometry={geometry}
-        position={position}
-        scale={scale}
-        material={material}
-        receiveShadow
-      />
-      <mesh ref={landmarkMesh} geometry={landmarks} material={landmarkMaterial} />
-      <Clouds places={CLOUDS} />
-      {PINS.map(pin => (
-        <Pin key={pin.name} {...pin} />
-      ))}
+    <group ref={globe} position-y={BELOW - RADIUS} scale={SCALE}>
+      <group position-y={PLANET_RADIUS}>
+        <mesh geometry={geometry} position={position} scale={scale} material={material} />
+        <mesh geometry={landmarks} material={material} />
+        <Clouds places={CLOUDS} />
+        <Pin name="Amsterdam" position={onPlanet([0, 0], 14)} color="#c8402f" />
+        {/* The model is only the upper part of the globe */}
+        <mesh position-y={-PLANET_RADIUS}>
+          <sphereGeometry args={[PLANET_RADIUS * 0.99, 96, 64]} />
+          <meshStandardMaterial color="#2f77a8" roughness={0.6} />
+        </mesh>
+      </group>
       <Atmosphere />
-    </>
+    </group>
   )
 }
 
@@ -251,8 +247,8 @@ function sailingShip({ box, tube }) {
   }
 }
 
-/** Name label that keeps its size on the screen. `side` 1 puts it on the left of its place. */
-function Pin({ name, position, color, side }) {
+/** Name label that keeps its size on the screen. */
+function Pin({ name, position, color }) {
   const material = useRef()
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas')
@@ -274,15 +270,17 @@ function Pin({ name, position, color, side }) {
   }, [])
 
   useFrame(() => {
-    material.current.opacity = envelope(journey.page, 1.7, 1.9, 2.3, 2.5)
+    const { dive, altitude } = journey
+    material.current.opacity =
+      MathUtils.smoothstep(dive, 0.2, 0.3) * MathUtils.smoothstep(altitude, 0.15, 0.4)
     material.current.visible = material.current.opacity > 0
   })
 
   return (
     <sprite
       position={position}
-      center={[side ? 1.15 : -0.15, 0.5]}
-      scale={[0.15, 0.0375, 1]}
+      center={[-0.12, 0.5]}
+      scale={[0.15 / SCALE, 0.0375 / SCALE, 1]}
       renderOrder={10}
     >
       <spriteMaterial
@@ -310,7 +308,7 @@ function Atmosphere() {
     mesh.current.visible = journey.altitude > 0.01
   })
   return (
-    <mesh ref={mesh} position-y={-PLANET_RADIUS}>
+    <mesh ref={mesh}>
       <sphereGeometry args={[PLANET_RADIUS * 1.35, 96, 64]} />
       <shaderMaterial
         transparent
@@ -332,8 +330,8 @@ function Atmosphere() {
           void main() {
             // Lowest height of this line of sight above the ground, as a part of the radius
             vec3 ray = normalize(vWorld - cameraPosition);
-            vec3 center = vec3(0.0, -${PLANET_RADIUS.toFixed(1)}, 0.0) - cameraPosition;
-            float height = length(cross(ray, center)) / ${PLANET_RADIUS.toFixed(1)} - 1.0;
+            vec3 center = vec3(0.0, ${(BELOW - RADIUS).toFixed(1)}, 0.0) - cameraPosition;
+            float height = length(cross(ray, center)) / ${RADIUS.toFixed(1)} - 1.0;
             float glow = exp(-max(height, 0.0) * 26.0) * 0.6 + exp(-max(height, 0.0) * 130.0) * 0.4;
             gl_FragColor = vec4(uColor, glow * uAmount);
             #include <encodings_fragment>

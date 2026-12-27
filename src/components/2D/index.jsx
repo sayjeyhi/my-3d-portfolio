@@ -1,31 +1,28 @@
-import { Cursor } from './Cursor'
-import { AboutMeSection } from '@/components/2D/AboutMe'
-import { ContactSection } from '@/components/2D/Contact'
-
-import { Section } from './Section'
-import { Menu } from './Menu'
-import { Scroll } from '@react-three/drei'
+import { useAtom, useAtomValue } from 'jotai'
 import { showFullInformationAtom } from '@/atoms/menu.js'
-import { useAtom } from 'jotai'
+import { phaseAtom } from '@/atoms/ride'
+import { AboutMeSection } from '@/components/2D/AboutMe'
 import { FullInfo } from '@/components/2D/FullInfo.jsx'
+import { Cursor } from './Cursor'
+import { Menu } from './Menu'
+import { RideHud } from './RideHud'
 
+/** Page on top of the 3D scene. Only its buttons and windows catch the mouse. */
 export const TwoD = () => {
   const [showFullInformation, setShowFullInformation] = useAtom(showFullInformationAtom)
+  const phase = useAtomValue(phaseAtom)
 
   return (
-    <Scroll html>
+    <div className="pointer-events-none fixed inset-0 overflow-hidden [&_.window]:pointer-events-auto [&_[role=dialog]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+      {phase !== 'dive' && <AboutMeSection />}
+      <RideHud />
       <Menu />
-      {showFullInformation ? <FullInfo setShowFullInformation={setShowFullInformation} /> : null}
-      <div className="flex flex-col items-center w-screen">
-        <AboutMeSection />
-        {/* Free screens for the trip from Assendelft to Amsterdam */}
-        <Section />
-        <Section />
-        <Section />
-        <Section />
-        <ContactSection />
-        <Cursor />
-      </div>
-    </Scroll>
+      {showFullInformation && (
+        <div className="pointer-events-auto">
+          <FullInfo setShowFullInformation={setShowFullInformation} />
+        </div>
+      )}
+      <Cursor />
+    </div>
   )
 }
