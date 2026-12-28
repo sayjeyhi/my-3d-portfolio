@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { resetRide } from '@/components/3D/ride/journey'
 import { press } from '@/components/3D/useControls'
 
 const ROUND =
@@ -103,10 +104,21 @@ function SteeringBar() {
   )
 }
 
-/** Controls for two thumbs: the direction on the left, the pedals and the brake on the right. */
+/** Controls for two thumbs: the direction and the tricks on the left, the pedals and the brake on the right. */
 export const TouchControls = () => (
   <>
-    <div className="fixed bottom-24 left-4 z-10">
+    <div className="fixed bottom-24 left-4 z-10 flex flex-col gap-3">
+      <div className="flex gap-2">
+        <Hold name="wheelie" className="h-10 px-3 text-xs">
+          One wheel
+        </Hold>
+        <Hold name="noHands" className="h-10 px-3 text-xs">
+          No hands
+        </Hold>
+        <button className={`${ROUND} h-10 px-3 text-xs`} onClick={resetRide}>
+          Restart
+        </button>
+      </div>
       <SteeringBar />
     </div>
     <div className="fixed bottom-24 right-4 z-10 flex items-end gap-3">

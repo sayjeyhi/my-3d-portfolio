@@ -58,7 +58,7 @@ export function placeObjects(doors) {
     tables: [],
     carts: [],
     barrels: [],
-    /** People who stand and talk: [u, v, number of people, height above the street]. */
+    /** People who stand and talk: [u, v, number of people]. */
     talks: [],
     meters: [],
     signs: [],
@@ -100,7 +100,7 @@ export function placeObjects(doors) {
           1
         ])
       else if (slot === 2 && Math.abs(u) > 5 && random.chance(0.5))
-        places.talks.push([u, v - water * 0.12, random.pick([2, 2, 3, 1]), 0])
+        places.talks.push([u, v - water * 0.12, random.pick([2, 2, 3, 1])])
       else {
         // A group of parked bikes against the edge
         const count = Math.floor(random.between(1, 5))
@@ -220,7 +220,19 @@ export function placeObjects(doors) {
       places.lamps.push([free, front + (turn ? -out : out), turn, 1, PAVEMENT])
     }
   }
+  moveTalk(places.talks, [84.1, 6.58], IN_FRONT_OF_HOUSE)
+  moveTalk(places.talks, [9.6, 6.58], [84.1, 6.58])
   return { ...places, taken }
+}
+
+/** At the canal, opposite the front door and next to the parked bike. */
+export const IN_FRONT_OF_HOUSE = [0.3, 6.4]
+/** Puts the people closest to a place somewhere else. They stay the same people. */
+function moveTalk(talks, [u, v], [toU, toV]) {
+  const talk = talks.reduce((best, other) =>
+    Math.hypot(other[0] - u, other[1] - v) < Math.hypot(best[0] - u, best[1] - v) ? other : best
+  )
+  talk.splice(0, 2, toU, toV)
 }
 
 /** Space in metres between the middle of a walker and an object. */

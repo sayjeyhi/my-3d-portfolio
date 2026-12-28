@@ -114,10 +114,28 @@ const Hint = ({ children }) => (
 const KEYS = [
   ['W A S D', 'Ride'],
   ['Space', 'Brake'],
+  ['C', 'Camera'],
+  ['H', 'All controls']
+]
+/** All keys, for the list that opens with H. */
+const ALL_KEYS = [
+  ['W A S D', 'Ride and steer'],
+  ['Space', 'Brake'],
+  ['X', 'Hold to ride on one wheel'],
+  ['V', 'Hold to ride with no hands'],
   ['B', 'Bell'],
   ['C', 'Camera'],
-  ['Drag', 'Look around']
+  ['R', 'Back to the start'],
+  ['Drag', 'Look around'],
+  ['Enter', 'Open a shop'],
+  ['H', 'Show or hide this list']
 ]
+
+const Key = ({ children }) => (
+  <kbd className="rounded bg-white px-1.5 py-0.5 font-sans text-xs font-bold text-gray-900">
+    {children}
+  </kbd>
+)
 
 /** The keys. They go away after some metres or seconds. */
 function RideHint() {
@@ -133,29 +151,49 @@ function RideHint() {
   if (!isShown || isTouchDevice) return null
   return (
     <ul
-      className={`${BADGE} pointer-events-none fixed left-1/2 top-4 z-10 hidden -translate-x-1/2 gap-5 px-5 py-2.5 text-sm md:flex`}
+      className={`${BADGE} pointer-events-none fixed left-1/2 top-32 z-10 hidden -translate-x-1/2 gap-5 px-5 py-2.5 text-sm md:flex lg:top-4`}
     >
       {KEYS.map(([key, label]) => (
         <li key={key} className="whitespace-nowrap">
-          <kbd className="mr-2 rounded bg-white px-1.5 py-0.5 font-sans text-xs font-bold text-gray-900">
-            {key}
-          </kbd>
-          {label}
+          <Key>{key}</Key>
+          <span className="ml-2">{label}</span>
         </li>
       ))}
     </ul>
   )
 }
 
-/** What the people next to the bike say. */
+/** The list of all keys. The ride goes on while it is open. */
+const Controls = () => (
+  <section
+    id="controls"
+    aria-label="Controls"
+    className={`${BADGE} pointer-events-none fixed right-4 top-20 z-10 w-72 px-4 py-3 text-sm`}
+  >
+    <ul>
+      {ALL_KEYS.map(([key, label]) => (
+        <li key={key} className="flex items-center gap-3 py-1">
+          <span className="w-16 shrink-0 text-right">
+            <Key>{key}</Key>
+          </span>
+          {label}
+        </li>
+      ))}
+    </ul>
+  </section>
+)
+
+/** What the people next to the bike say. The meaning of Dutch words is on the second line. */
 function Caption() {
   const caption = useAtomValue(captionAtom)
   if (!caption) return null
+  const [words, meaning] = caption.split('\n')
   return (
     <p
-      className={`${BADGE} pointer-events-none fixed bottom-[21%] left-1/2 z-10 w-max max-w-[80vw] -translate-x-1/2 px-4 py-2 text-center text-base font-medium md:bottom-9`}
+      className={`${BADGE} pointer-events-none fixed bottom-[31%] left-1/2 z-10 w-max max-w-[80vw] -translate-x-1/2 px-4 py-2 text-center text-base font-medium md:bottom-9`}
     >
-      {caption}
+      {words}
+      {meaning && <span className="block text-sm font-normal text-white/75">{meaning}</span>}
     </p>
   )
 }
@@ -361,6 +399,16 @@ function Settings({ isRiding }) {
   const [isMuted, setIsMuted] = useAtom(isMutedAtom)
   // A phone has little space, so its buttons are behind one button
   const [isOpen, setIsOpen] = useState(!isTouchDevice)
+  const [isHelpOpen, setIsHelpOpen] = useState(false)
+  useEffect(() => {
+    const handleKeyDown = event => {
+      const isShortcut = event.metaKey || event.ctrlKey || event.altKey || event.repeat
+      if (event.code !== 'KeyH' || isShortcut || event.target.closest?.('input, textarea')) return
+      setIsHelpOpen(old => !old)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
   useEffect(() => muteSound(isMuted), [isMuted])
   // A button that keeps the focus would catch the space bar, and that is the brake
   const handle = action => event => {
@@ -402,6 +450,18 @@ function Settings({ isRiding }) {
           />
         </button>
       )}
+      {isRiding && !isTouchDevice && (
+        <button
+          className={ICON}
+          aria-expanded={isHelpOpen}
+          aria-controls="controls"
+          aria-label="Show all controls (H)"
+          onClick={handle(() => setIsHelpOpen(!isHelpOpen))}
+        >
+          <Icon path="M9 9.2a3 3 0 1 1 4.4 2.6c-.9.5-1.4 1.1-1.4 2.2M12 17.6h.01" />
+        </button>
+      )}
+      {isRiding && isHelpOpen && !isTouchDevice && <Controls />}
       {isTouchDevice && (
         <button
           className={ICON}

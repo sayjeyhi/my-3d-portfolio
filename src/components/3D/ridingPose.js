@@ -208,9 +208,10 @@ export function applyRidingPose(root, nodes, weight, bike) {
   for (const name of TORSO) nodes[name].quaternion.slerp(nodes[name].userData.rest, weight)
   Hips.updateWorldMatrix(false, true)
 
-  // Lean the back a little to the handlebar
+  // Lean the back a little to the handlebar. Without hands the rider sits up
+  const grip = 1 - bike.hands * bike.hands * (3 - 2 * bike.hands)
   Spine.getWorldPosition(start)
-  root.localToWorld(goal.set(0, 2, BIKE.saddle[2] + 0.22))
+  root.localToWorld(goal.set(0, 2, BIKE.saddle[2] + 0.02 + 0.2 * grip))
   aim(Spine, nodes.Neck, goal, weight)
 
   const crank = bike.crank
@@ -230,6 +231,7 @@ export function applyRidingPose(root, nodes, weight, bike) {
     root.localToWorld(goal.set(x * 1.05, y + 0.02, z + 0.06).lerp(onStreet, foot))
     aim(nodes[`${name}Foot`], nodes[`${name}ToeBase`], goal, weight)
 
-    holdGrip(root, nodes, name, side, steering, weight)
+    // The arms of the idle clip hang down beside the rider
+    if (grip > 0) holdGrip(root, nodes, name, side, steering, weight * grip)
   }
 }

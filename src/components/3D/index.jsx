@@ -11,6 +11,7 @@ import { Guide } from './Guide'
 import { Home } from './Home'
 import { Picture } from './Picture'
 import { Planet } from './Planet'
+import { Rain } from './Rain'
 import { Sky } from './Sky'
 import { Tulips } from './Tulips'
 
@@ -37,6 +38,7 @@ export const ThreeD = () => {
       <City mirror={quality > 1} />
       <Guide />
       <Tulips />
+      <Rain />
       <Planet />
       {phase === 'dive' && <DiveEffects quality={quality} />}
       {phase !== 'dive' && quality > 0 && <Picture quality={quality} />}

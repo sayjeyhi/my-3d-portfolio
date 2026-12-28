@@ -7,15 +7,16 @@ import { gameAtom } from '@/atoms/game'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
 import { isAtDeskAtom, isReadyAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
 import { Avatar } from './Avatar'
-import { Bicycle, FOOT_LEAN, STAND_LEAN } from './Bicycle'
+import { BIKE, Bicycle, FOOT_LEAN, shownLean, STAND_LEAN } from './Bicycle'
 import { OFFICE } from './Home'
 import { tulipAt } from './ride/game'
-import { bike, journey, resetBike, shared } from './ride/journey'
+import { bike, journey, resetBike, shared, weather } from './ride/journey'
 import { CHASE, chaseHeight, freeDistance, hitsTram, pushOut } from './ride/chase'
 import { heightAt, START, stopAt, unbend, wrap } from './ride/map'
 import { moveBike } from './ride/physics'
-import { playTulip, updateBikeSound, updateWind } from './ride/sound'
+import { playTulip, updateBikeSound, updateRain, updateWind } from './ride/sound'
 import { DOOR, sampleWalk } from './ride/walk'
+import { moveWeather } from './ride/weather'
 import { useControls } from './useControls'
 
 const { clamp, damp, lerp, smoothstep, smootherstep } = MathUtils
@@ -28,8 +29,6 @@ const DESK_FOV = 50.5
 const EYES_FOV = 74
 /** Largest turn of the head on the bike. */
 const EYES_TURN = 0.5
-/** The real lean of a fast turn looks like a fall, so the bike shows a part of it. */
-const LEAN = 0.75
 /** Seconds after which a view that the visitor turned goes back to the street, while the bike rides. */
 const LOOK_SECONDS = 2
 
@@ -141,7 +140,13 @@ export function Director() {
     const next = journey.phase
     if (next !== phase) setPhase(next)
     updateBikeSound(bike, next === 'ride')
-    updateWind(next === 'ride' ? bike.speed : 0, next === 'ride' || progress > 0.7)
+    const isOutside = next === 'ride' || progress > 0.7
+    updateWind(next === 'ride' ? bike.speed : 0, isOutside)
+    // The city that stands still for reduced motion stays dry
+    if (next !== 'dive' && !shared.isStill) moveWeather(weather, step)
+    shared.uRain.value = weather.rain
+    shared.uWet.value = weather.wet
+    updateRain(weather.rain, isOutside)
     const desk = next !== 'ride' && progress < 0.05
     if (desk !== isAtDesk) {
       setIsAtDesk(desk)
@@ -226,7 +231,9 @@ export function Director() {
         throttle: (keys.forward ? 1 : 0) - (keys.back ? 1 : 0),
         steer: (keys.left ? 1 : 0) - (keys.right ? 1 : 0),
         brake: Boolean(keys.brake) || isBlocked,
-        push: clamp(journey.push, -2, 2)
+        push: clamp(journey.push, -2, 2),
+        wheelie: Boolean(keys.wheelie),
+        noHands: Boolean(keys.noHands)
       },
       step
     )
@@ -269,12 +276,25 @@ export function Director() {
 
     // Visitors who prefer reduced motion do not feel the stones
     const shake = shared.isStill || !isRiding ? 0 : 1
-    bicycle.current.position.set(bike.x, bike.y + shake * (bike.bump + bike.shock), bike.z)
+    // On one wheel the bike turns around its back axle
+    const [, axleY, axleZ] = BIKE.backWheel
+    const [sin, cos] = [Math.sin(bike.wheelie), Math.cos(bike.wheelie)]
+    const up = axleY * (1 - cos) - axleZ * sin
+    const back = axleZ * (1 - cos) + axleY * sin
+    bicycle.current.position.set(
+      bike.x + Math.sin(bike.heading) * back,
+      bike.y + up + shake * (bike.bump + bike.shock),
+      bike.z + Math.cos(bike.heading) * back
+    )
     // The bike leans on its stand until the visitor sits on it, and then on a foot when it stops.
     // On a bridge it follows the slope.
     const foot = smoothstep(bike.foot, 0, 1) * FOOT_LEAN
-    state.lean = bike.lean * LEAN + lerp(STAND_LEAN, foot, journey.ride)
-    bicycle.current.rotation.set(state.slope + shake * bike.pitch, bike.heading, -state.lean)
+    state.lean = shownLean(bike) + lerp(STAND_LEAN, foot, journey.ride)
+    bicycle.current.rotation.set(
+      state.slope + shake * bike.pitch - bike.wheelie,
+      bike.heading,
+      -state.lean
+    )
 
     if (isRiding) {
       avatar.current.position.copy(bicycle.current.position)
@@ -358,17 +378,18 @@ export function Director() {
       // On a bridge the eyes tilt with the bike, or the arms would move out of the picture
       point
         .set(-behind * 0.24, EYES + bob + behind * 0.06 + 0.05 * seat, 0.1 - behind - 0.32 * seat)
-        .applyEuler(euler.set(tilt, heading, -state.lean * seat))
+        .applyEuler(euler.set(tilt - bike.wheelie, heading, -state.lean * seat))
         .add(position)
       // The rider sees only the own arms and legs. The end of an arm at the shoulder must stay under the picture.
       const aside = smoothstep(Math.abs(wrap(free.x)), 0.05, 0.5)
       const lowest = lerp(-1.35, lerp(-0.4, 0.05, aside), seat)
       // Behind the rider, a street that goes up is a street that goes down
-      const slope = tilt * 0.8 * Math.cos(free.x)
+      // On one wheel the view goes up with the arms, or their ends at the shoulders would be in the picture
+      const slope = (tilt * 0.8 - bike.wheelie * 0.8) * Math.cos(free.x)
       euler.set(
         clamp(pitch + lift + look.y + free.y - slope, lowest, 1.35),
         heading + Math.PI + look.x + free.x,
-        bike.lean * 0.42 * seat + sway
+        shownLean(bike) * 0.6 * seat + sway
       )
       quaternion.setFromEuler(euler)
       // The way from the desk to the back of the avatar stays in the room

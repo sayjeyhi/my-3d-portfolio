@@ -10,6 +10,7 @@ import {
   sRGBEncoding,
   Vector3
 } from 'three'
+import { cityUniforms } from '../ride/uniforms'
 import { STOPS } from '../ride/map'
 
 /** Poly Haven textures: [file, size in metres, mean colour, share of its own hue, roughness, normal scale, stones]. */
@@ -85,6 +86,7 @@ const KERBS = [1.7, 7.1, 21.9, 27.3, 52.6, 61.4, -28.7, -23.3]
  * Sets `wear`, a factor for the colour, and `wet`, 0 to 1.
  */
 const WEAR = `
+  uniform float uWet, uRain, uTime;
   ${NOISE}
   void addWear(vec2 p, float isAsphalt, float isPavement, out vec3 wear, out float wet) {
     float broad = dirt(p * 0.16), small = dirt(p * 0.95 + 13.0), grain = dirtNoise(p * 34.0);
@@ -117,11 +119,25 @@ const WEAR = `
     float gutter = smoothstep(0.62, 0.02, kerb + (small - 0.5) * 0.5);
     wear *= mix(vec3(1.0), vec3(0.5, 0.45, 0.38), gutter * 0.8);
 
-    // Damp places dry last in the low parts of the street
-    float low = smoothstep(1.5, 0.1, kerb) * 0.13;
-    wet = smoothstep(0.7, 0.725, dirt(p * vec2(0.24, 0.5) + 40.0) + low) * (1.0 - 0.75 * isPavement);
-    float damp = smoothstep(0.54, 0.71, dirt(p * vec2(0.24, 0.5) + 40.0) + low);
-    wear *= 1.0 - 0.36 * damp;
+    // Rain fills the low parts of the street. They dry last, and the lowest ones stay wet
+    float low = smoothstep(1.5, 0.1, kerb) * 0.13, deep = dirt(p * vec2(0.24, 0.5) + 40.0) + low;
+    float edgeOfWater = mix(0.8, 0.69, uWet);
+    wet = smoothstep(edgeOfWater, edgeOfWater + 0.025, deep) * (1.0 - 0.75 * isPavement);
+    float damp = smoothstep(edgeOfWater - 0.16, edgeOfWater + 0.01, deep);
+    wear *= (1.0 - 0.36 * damp) * (1.0 - 0.3 * uWet);
+  }
+  /** Rings of the drops in a puddle, as a slope along x and y. */
+  vec2 ripples(vec2 p) {
+    vec2 slope = vec2(0.0);
+    for (int i = 0; i < 2; i++) {
+      vec2 q = p * 3.4 + float(i) * 7.7, cell = floor(q);
+      float luck = dirtHash(cell + float(i) * 19.0), time = uTime * 1.3 + luck * 9.0;
+      vec2 at = q - cell - 0.5 - 0.24 * (vec2(dirtHash(cell + floor(time)), dirtHash(cell - floor(time))) - 0.5);
+      float age = fract(time), away = length(at);
+      float wave = sin((away - age * 0.42) * 46.0) * smoothstep(0.09, 0.0, abs(away - age * 0.36));
+      slope += at / max(away, 0.01) * wave * (1.0 - age);
+    }
+    return slope;
   }`
 
 /** Colour of the glass of a shop. Behind this colour the shader draws a shop, and behind darker glass a living room. */
@@ -296,6 +312,7 @@ function tintByVertex(material, mean, hue, stones, size, name) {
   material.onBeforeCompile = shader => {
     shader.uniforms.uMean = { value: new Vector3(...mean) }
     shader.uniforms.uHue = { value: hue }
+    Object.assign(shader.uniforms, cityUniforms)
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -313,9 +330,10 @@ function tintByVertex(material, mean, hue, stones, size, name) {
           stones
             ? `vec3 wear;
         float wet;
-        addWear(vUv * vec2(${size.toFixed(1)}, -${size.toFixed(1)}), ${
-          name === 'asphalt' ? '1.0' : '0.0'
-        }, ${name === 'pavement' ? '1.0' : '0.0'}, wear, wet);
+        vec2 inPlan = vUv * vec2(${size.toFixed(1)}, -${size.toFixed(1)});
+        addWear(inPlan, ${name === 'asphalt' ? '1.0' : '0.0'}, ${
+          name === 'pavement' ? '1.0' : '0.0'
+        }, wear, wet);
         diffuseColor.rgb *= wear;`
             : ''
         }`
@@ -327,11 +345,17 @@ function tintByVertex(material, mean, hue, stones, size, name) {
           ShaderChunk.normal_fragment_maps.replaceAll(
             'texture2D( normalMap, vUv )',
             'readVaried( normalMap, vUv )'
-          ) + '\nnormal = normalize(mix(normal, geometryNormal, wet * 0.85));'
+          ) +
+            `
+          normal = normalize(mix(normal, geometryNormal, wet * 0.85));
+          if (uRain * wet > 0.01) {
+            vec2 slope = ripples(inPlan) * 0.11 * uRain * wet;
+            normal = normalize(normal + (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
+          }`
         )
         .replace(
           '#include <roughnessmap_fragment>',
-          '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.1, wet);'
+          '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor * (1.0 - 0.3 * uWet), 0.1, wet);'
         )
         .replace(
           '#include <lights_fragment_end>',

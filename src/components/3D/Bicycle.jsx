@@ -3,9 +3,11 @@ import { useFrame } from '@react-three/fiber'
 import { useAtomValue } from 'jotai'
 import {
   CanvasTexture,
+  DoubleSide,
   Float32BufferAttribute,
   MathUtils,
   MeshStandardMaterial,
+  Object3D,
   sRGBEncoding,
   Vector3
 } from 'three'
@@ -15,6 +17,7 @@ import { gameAtom } from '@/atoms/game'
 import { createMesher } from './city/mesher'
 import { TULIPS } from './ride/game'
 import { bike, journey } from './ride/journey'
+import { paintTulip, useTulipModel } from './tulipModel'
 
 /**
  * Dutch city bike in metres. It stands on y = 0 and looks along +z.
@@ -39,9 +42,12 @@ export const BIKE = {
 const HEAD = new Vector3(0, 0.76, 0.385)
 const HEAD_AXIS = new Vector3(0, 0.98, 0.33).sub(HEAD).normalize()
 
-/** Angle of the handlebar, positive to the left. A fast bike needs less of it for the same turn. */
+/**
+ * Angle of the handlebar, positive to the left: 40 degrees on a slow bike and 22 on a fast one. A real bike
+ * needs less, but then the visitor does not see that it steers.
+ */
 export const steerAngle = ({ steer, speed, wobble }) =>
-  Math.atan((1.08 * steer) / (2.2 + 0.55 * Math.abs(speed))) + wobble
+  Math.atan((0.84 * steer) / (1 + 0.147 * Math.abs(speed))) + wobble
 
 /** Turns a point of the bike along with the handlebar. */
 export const turnWithBar = (point, angle) =>
@@ -50,6 +56,9 @@ export const turnWithBar = (point, angle) =>
 /** The bike leans to the left by this angle on its stand, and on the foot of a rider who waits. */
 export const STAND_LEAN = 0.1
 export const FOOT_LEAN = 0.13
+/** The real lean of a fast turn looks like a fall. The bike shows a third of it, and never more than this. */
+const MOST_LEAN = 0.3
+export const shownLean = ({ lean }) => MOST_LEAN * Math.tanh((0.36 * lean) / MOST_LEAN)
 /** Place of the left ankle on the street next to the bike, for an ankle at this height above the sole. */
 export const groundFoot = (ankle, lean) => [0.25, ankle + 0.25 * Math.tan(lean), -0.1]
 
@@ -621,53 +630,23 @@ function addCrank({ pipe, box }, fine) {
   }
 }
 
-/** Flowers in the crate. They come one after the other in the buffer, so a part of it shows the first ones. */
-function buildFlowers() {
-  const mesher = createMesher()
-  const { at } = mesher.world
-  const crate = at(...CRATE)
-  const colors = ['#e8743c', '#e9b43f', '#d9536b', '#f0e6d2', '#b6578f', '#e8743c', '#e9b43f']
-  for (let i = 0; i < FLOWERS; i++) {
-    const [x, z] = [
-      Math.sin(i * 2.4) * 0.155 * Math.sqrt((i + 1) / FLOWERS),
-      Math.cos(i * 2.4) * 0.115 * Math.sqrt((i + 1) / FLOWERS)
-    ]
-    const y = 0.22 + 0.05 * Math.abs(Math.sin(i * 1.7))
-    crate.pipe(
-      'bike',
-      [
-        [x * 0.7, 0.03, z * 0.7],
-        [x, y, z]
-      ],
-      0.004,
-      '#4d7a3a',
-      4
-    )
-    crate.pipe(
-      'bike',
-      [
-        [x, y - 0.018, z],
-        [x, y - 0.004, z],
-        [x, y + 0.014, z],
-        [x, y + 0.036, z],
-        [x, y + 0.046, z]
-      ],
-      [0.007, 0.023, 0.028, 0.02, 0.011],
-      colors[i % 7],
-      8
-    )
-    crate.pipe(
-      'bike',
-      [
-        [x * 0.9, y - 0.09, z],
-        [x * 1.15, y - 0.02, z * 1.2]
-      ],
-      [0.016, 0.002],
-      '#55853f',
-      4
-    )
-  }
-  return mesher.build().bike
+/** Tulips in the crate. They come one after the other in the index, so a part of it shows the first ones. */
+function buildFlowers(nodes) {
+  const colors = ['#e8743c', '#e9b43f', '#d9536b', '#f0e6d2', '#b6578f']
+  const kinds = colors.map(color => paintTulip(nodes, 'small', color))
+  const place = new Object3D()
+  return mergeBufferGeometries(
+    Array.from({ length: FLOWERS }, (_, i) => {
+      const [angle, out] = [i * 2.4, Math.sqrt((i + 1) / FLOWERS)]
+      const [x, z] = [Math.sin(angle) * out, Math.cos(angle) * out]
+      place.position.set(CRATE[0] + x * 0.12, CRATE[1] + 0.02, CRATE[2] + z * 0.085)
+      // They lean out of the crate
+      place.rotation.set(z * 0.2, i * 1.9, -x * 0.2)
+      place.scale.setScalar(0.27 + 0.05 * Math.abs(Math.sin(i * 1.7)))
+      place.updateMatrix()
+      return kinds[(i * 3) % kinds.length].clone().applyMatrix4(place.matrix)
+    })
+  )
 }
 
 function buildParts() {
@@ -687,14 +666,19 @@ export function Bicycle() {
     () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.35 }),
     []
   )
+  const petals = useMemo(
+    () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: DoubleSide }),
+    []
+  )
   const display = useMemo(createDisplay, [])
   const displayCase = useMemo(() => new RoundedBoxGeometry(0.15, 0.026, 0.1, 5, 0.011), [])
   const plastic = useMemo(() => new MeshStandardMaterial({ color: '#141516', roughness: 0.55 }), [])
-  const flowers = useMemo(buildFlowers, [])
+  const nodes = useTulipModel()
+  const flowers = useMemo(() => buildFlowers(nodes), [nodes])
   const { tulips } = useAtomValue(gameAtom)
   const shown =
     FIRST_FLOWERS + Math.floor(((FLOWERS - FIRST_FLOWERS) * tulips.length) / TULIPS.length)
-  flowers.setDrawRange(0, (flowers.attributes.position.count / FLOWERS) * shown)
+  flowers.setDrawRange(0, (flowers.index.count / FLOWERS) * shown)
   const steering = useRef()
   const front = useRef()
   const back = useRef()
@@ -719,7 +703,7 @@ export function Bicycle() {
       <group ref={steering} position={HEAD}>
         <group position={[-HEAD.x, -HEAD.y, -HEAD.z]}>
           <mesh castShadow receiveShadow geometry={bar} material={material} />
-          <mesh castShadow receiveShadow geometry={flowers} material={material} />
+          <mesh castShadow receiveShadow geometry={flowers} material={petals} />
           <mesh
             ref={front}
             castShadow

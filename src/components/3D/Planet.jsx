@@ -12,6 +12,7 @@ import {
 } from 'three'
 import { createBlocks } from './blocks'
 import { FIELDS } from './city/FarCity'
+import { addCountries, COUNTRY_LANDMARKS } from './countries'
 import { onPlanet, PLANET_RADIUS, standOnPlanet, toMap } from './geography'
 import { Clouds } from './Sky'
 import { journey } from './ride/journey'
@@ -34,7 +35,8 @@ const LANDMARKS = [
   [38, 56, 0.2, 0, 1.9, cathedral],
   [15, 60, 0.5, 0, 1.6, dalaHorse],
   [2.5, 57.2, 0.6, 0.1, 1.4, vikingShip],
-  [-6, 63, -0.4, 0, 1.5, sailingShip]
+  [-6, 63, -0.4, 0, 1.5, sailingShip],
+  ...COUNTRY_LANDMARKS
 ]
 // Turning around this axis moves the top of a landmark to the north
 const LEAN_AXIS = new Vector3(-0.866, 0, 0.5)
@@ -63,7 +65,6 @@ const RADIUS = PLANET_RADIUS * SCALE
 export function Planet() {
   const { nodes } = useModel('models/planet.glb')
   const material = useMemo(() => createMaterial({ vertexColors: true }), [])
-  const landmarks = useMemo(buildLandmarks, [])
   const globe = useRef()
 
   // The globe never turns: it is one solid body with the city on it, and only the camera moves.
@@ -72,10 +73,11 @@ export function Planet() {
     globe.current.visible = journey.phase === 'dive' && camera.position.y > 88
   })
   const { geometry, position, scale } = nodes.Planet
-  useMemo(() => {
+  const landmarks = useMemo(() => {
     lowerUnderCity(geometry, position, scale.x)
     // The triangles share no corners, so this gives each one a flat side
     geometry.computeVertexNormals()
+    return buildLandmarks(geometry, position, scale.x)
   }, [geometry, position, scale])
 
   return (
@@ -124,15 +126,22 @@ function outsideFields([east, north]) {
   return [east * factor, north * factor]
 }
 
-function buildLandmarks() {
+/** The landmarks, and the trees and towns between them. The last three values are the globe, its place and its size. */
+function buildLandmarks(globe, offset, scale) {
   const blocks = createBlocks()
+  const taken = []
   LANDMARKS.forEach(([longitude, latitude, turn, lean, size, build]) => {
     const matrix = standOnPlanet(outsideFields(toMap(longitude, latitude)), 1)
       .multiply(new Matrix4().makeRotationAxis(LEAN_AXIS, lean))
       .multiply(new Matrix4().makeRotationY(turn))
       .multiply(new Matrix4().makeScale(size, size, size))
     build(blocks.on(matrix))
+    taken.push({ place: new Vector3().setFromMatrixPosition(matrix), radius: 30 * size })
   })
+  const isFree = (point, space) =>
+    Math.hypot(point.x, point.z) * SCALE > FIELDS &&
+    taken.every(({ place, radius }) => place.distanceTo(point) > radius + space)
+  addCountries(blocks, globe, offset, scale, isFree)
   const geometry = blocks.merge()
   geometry.computeVertexNormals()
   return geometry

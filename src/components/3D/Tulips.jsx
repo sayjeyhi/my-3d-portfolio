@@ -1,63 +1,22 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useAtomValue } from 'jotai'
-import { AdditiveBlending, MeshStandardMaterial } from 'three'
+import { AdditiveBlending, DoubleSide, MeshStandardMaterial } from 'three'
 import { gameAtom } from '@/atoms/game'
-import { createMesher } from './city/mesher'
 import { journey, shared } from './ride/journey'
 import { TULIPS } from './ride/game'
 import { bend, heightAt } from './ride/map'
+import { paintTulip, useTulipModel } from './tulipModel'
 
 const COLORS = ['#e8432e', '#f2a51f', '#d94f86', '#8f4fb8']
-
-/** One large tulip: a stem, two leaves and a flower. */
-function buildTulip(color) {
-  const mesher = createMesher()
-  const { pipe } = mesher.world
-  const line = (points, radius, paint, sides) => pipe('tulip', points, radius, paint, sides)
-  line(
-    [
-      [0, 0, 0],
-      [0.015, 0.3, 0],
-      [0, 0.6, 0]
-    ],
-    0.018,
-    '#4f8a3a',
-    8
-  )
-  for (const side of [-1, 1]) {
-    line(
-      [
-        [0, 0.05, 0],
-        [side * 0.09, 0.25, 0],
-        [side * 0.17, 0.44, 0.02]
-      ],
-      [0.02, 0.045, 0.002],
-      '#5c9c43',
-      8
-    )
-  }
-  line(
-    [
-      [0, 0.58, 0],
-      [0, 0.63, 0],
-      [0, 0.72, 0],
-      [0, 0.82, 0],
-      [0, 0.86, 0]
-    ],
-    [0.02, 0.085, 0.112, 0.085, 0.05],
-    color,
-    12
-  )
-  return mesher.build().tulip
-}
 
 /** Tulips on the streets. The bike collects them. */
 export function Tulips() {
   const { tulips } = useAtomValue(gameAtom)
-  const geometries = useMemo(() => COLORS.map(buildTulip), [])
+  const nodes = useTulipModel()
+  const geometries = useMemo(() => COLORS.map(color => paintTulip(nodes, 'near', color)), [nodes])
   const material = useMemo(
-    () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }),
+    () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: DoubleSide }),
     []
   )
   return TULIPS.map((place, i) => (

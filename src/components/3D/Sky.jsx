@@ -3,6 +3,7 @@ import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei/core/useTexture'
 import {
   BackSide,
+  Color,
   EquirectangularReflectionMapping,
   FloatType,
   FogExp2,
@@ -17,7 +18,10 @@ import { journey, shared } from './ride/journey'
 
 /** Direction to the sun. The photo of the sky is turned so that its sun is at the same place. */
 export const SUN = new Vector3(-0.37, 0.743, 0.557).normalize()
-const HAZE = '#aeb9c6'
+const HAZE = new Color('#aeb9c6')
+/** The haze, and the full sky, in a shower. */
+const RAIN_HAZE = new Color('#99a2ac')
+const SUNLIGHT = 2.35
 // Half of the size of the area with shadows, in metres
 const AREA = 42
 
@@ -48,7 +52,12 @@ export function Sky({ quality }) {
   const uniforms = useMemo(() => {
     photo.encoding = sRGBEncoding
     photo.needsUpdate = true
-    return { uPhoto: { value: photo }, uAltitude: { value: 0 }, uTime: shared.uTime }
+    return {
+      uPhoto: { value: photo },
+      uAltitude: { value: 0 },
+      uTime: shared.uTime,
+      uRain: shared.uRain
+    }
   }, [photo])
 
   useLayoutEffect(() => {
@@ -66,7 +75,11 @@ export function Sky({ quality }) {
     dome.current.position.copy(camera.position)
     dome.current.scale.setScalar(camera.far * 0.9)
     // Haze lies on the ground. A camera above it looks through less of it.
-    scene.fog.density = 0.0092 / (1 + Math.max(0, camera.position.y - 6) / 14)
+    const rain = shared.uRain.value
+    scene.fog.density = (0.0092 * (1 + 0.7 * rain)) / (1 + Math.max(0, camera.position.y - 6) / 14)
+    scene.fog.color.lerpColors(HAZE, RAIN_HAZE, rain)
+    // Clouds in front of the sun
+    sun.current.intensity = SUNLIGHT * (1 - 0.8 * rain)
     // The shadows go with the camera. Steps of one texel keep their edges still.
     camera.getWorldDirection(forward)
     // From the air the shadows cover a larger area
@@ -109,7 +122,7 @@ export function Sky({ quality }) {
           fragmentShader={`
             varying vec3 vRay;
             uniform sampler2D uPhoto;
-            uniform float uAltitude, uTime;
+            uniform float uAltitude, uTime, uRain;
             float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5); }
             void main() {
               vec3 ray = normalize(vRay);
@@ -118,6 +131,7 @@ export function Sky({ quality }) {
               vec2 uv = vec2(atan(ray.z, ray.x) * 0.1591549 + 0.5, asin(height) * 0.3183099 + 0.5);
               vec3 color = texture2D(uPhoto, uv, -8.0).rgb * 1.45;
               color = mix(vec3(0.422, 0.485, 0.565), color, smoothstep(-0.01, 0.16, ray.y));
+              color = mix(color, vec3(0.32, 0.365, 0.415) * (1.0 + 0.25 * max(ray.y, 0.0)), 0.93 * uRain);
               vec3 cell = floor(ray * 210.0);
               float star = step(0.9965, hash(cell)) * smoothstep(0.5, 0.1, length(fract(ray * 210.0) - 0.5));
               vec3 space = vec3(0.006, 0.012, 0.035) + star * (0.5 + 0.5 * hash(cell + 3.0));
@@ -132,7 +146,7 @@ export function Sky({ quality }) {
         ref={sun}
         castShadow={quality > 0}
         color="#fff1d8"
-        intensity={2.35}
+        intensity={SUNLIGHT}
         shadow-mapSize={quality > 1 ? [3072, 3072] : [1536, 1536]}
         shadow-bias={-0.0003}
         shadow-normalBias={0.04}

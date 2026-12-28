@@ -1,7 +1,7 @@
 /** The sounds of the ride are made here. Only the voices of the people are audio files. */
 let audio
 let output
-let wind, tyres
+let wind, tyres, rain
 let isMuted = false
 
 /** A browser allows sound only after a key or a click, so the controls call this. */
@@ -15,6 +15,9 @@ export function startSound() {
     wind = createWind()
     tyres = createWind()
     tyres.filter.type = 'bandpass'
+    rain = createWind(true)
+    rain.filter.type = 'highpass'
+    rain.filter.frequency.value = 1500
     document.addEventListener('visibilitychange', () =>
       document.hidden ? audio.suspend() : audio.resume()
     )
@@ -27,15 +30,16 @@ export function muteSound(value) {
   output?.gain.setTargetAtTime(value ? 0 : 1, audio.currentTime, 0.05)
 }
 
-/** Endless noise through a filter: a soft city from far, and wind on a fast bike. */
-function createWind() {
+/** Endless noise through a filter: a soft city from far, and wind on a fast bike. `isBright` is the hiss of rain. */
+function createWind(isBright = false) {
   const length = audio.sampleRate * 3
   const buffer = audio.createBuffer(1, length, audio.sampleRate)
   const samples = buffer.getChannelData(0)
   let last = 0
   for (let i = 0; i < length; i++) {
-    last = (last + 0.03 * (Math.random() * 2 - 1)) / 1.03
-    samples[i] = last * 3
+    const noise = Math.random() * 2 - 1
+    last = (last + 0.03 * noise) / 1.03
+    samples[i] = isBright ? noise : last * 3
   }
   // The end goes over into the start, so the loop has no click
   const fade = audio.sampleRate / 4
@@ -59,8 +63,13 @@ export function updateWind(speed, isOutside) {
   if (!wind) return
   const amount = Math.min(1, Math.abs(speed) / 7.5)
   const now = audio.currentTime
-  wind.gain.gain.setTargetAtTime(isOutside ? 0.05 + 0.3 * amount ** 1.5 : 0.012, now, 0.2)
-  wind.filter.frequency.setTargetAtTime(260 + 900 * amount, now, 0.2)
+  wind.gain.gain.setTargetAtTime(isOutside ? 0.03 + 0.07 * amount ** 1.5 : 0.01, now, 0.2)
+  wind.filter.frequency.setTargetAtTime(240 + 420 * amount, now, 0.2)
+}
+
+/** Call it every frame. `amount` is the strength of the rain, 0 to 1. */
+export function updateRain(amount, isOutside) {
+  rain?.gain.gain.setTargetAtTime(amount * (isOutside ? 0.028 : 0.007), audio.currentTime, 0.3)
 }
 
 /** Shapes of the mouth for each second of a voice. */
@@ -165,7 +174,7 @@ export function updateBikeSound({ speed, braking, ridden, crank }, isRiding) {
   const now = audio.currentTime
   const amount = isRiding ? Math.min(1, Math.abs(speed) / 7.5) : 0
   const rub = braking * Math.min(1, amount * 4)
-  tyres.gain.gain.setTargetAtTime(0.32 * amount + 0.4 * rub, now, 0.06)
+  tyres.gain.gain.setTargetAtTime(0.12 * amount + 0.35 * rub, now, 0.06)
   tyres.filter.frequency.setTargetAtTime(170 + 260 * amount + 1500 * rub, now, 0.06)
   const count = Math.floor(ridden / CLICK)
   if (count !== clicks && crank === lastCrank && amount > 0.05) ring([[3900, 0.012]], 0, 0.018)

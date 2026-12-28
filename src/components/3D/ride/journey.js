@@ -3,6 +3,8 @@ import { START, STOPS, unbend } from './map'
 import { obstacles } from './chase'
 import { createBike } from './physics'
 import { playBell } from './sound'
+import { cityUniforms } from './uniforms'
+import { createWeather } from './weather'
 
 /**
  * State of the visit. The director writes it once per frame, all other parts read it.
@@ -42,10 +44,11 @@ export const journey = {
 }
 
 export const bike = createBike(START)
+export const weather = createWeather()
 
 /** Uniforms that all custom shaders share. One write per frame updates every material. */
 export const shared = {
-  uTime: { value: 0 },
+  ...cityUniforms,
   // Pixels that one world unit covers at a distance of one unit. Used to size particles.
   uPixelsPerUnit: { value: 800 },
   /** Nothing in the city moves for visitors who prefer reduced motion. */
@@ -87,6 +90,11 @@ export function goToStart(onArrive) {
   }
 }
 
+/** The bike goes back to the house. The game keeps its tulips. */
+export function resetRide() {
+  if (journey.phase === 'ride' && !journey.travel) goToStart(() => {})
+}
+
 function setWalk(value) {
   Object.assign(journey, {
     phase: 'walk',
@@ -100,4 +108,4 @@ function setWalk(value) {
 
 // Lets a test put the visit in any state. It is not in the production build.
 if (import.meta.env.MODE !== 'production')
-  window.ride = { journey, bike, shared, resetBike, goToStop, obstacles, unbend }
+  window.ride = { journey, bike, weather, shared, resetBike, goToStop, obstacles, unbend }

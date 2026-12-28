@@ -113,13 +113,38 @@
       .arrival__text {
         position: absolute;
         inset: auto 0 0;
-        padding: 8rem 1.5rem max(5.5vh, env(safe-area-inset-bottom));
+        padding: 14rem 1.5rem max(5.5vh, env(safe-area-inset-bottom));
         /* The lower part of the globe is behind the text */
         background: linear-gradient(
           transparent,
-          rgba(18, 29, 53, 0.72) 8rem,
-          rgba(18, 29, 53, 0.92)
+          rgba(9, 15, 30, 0.34) 5rem,
+          rgba(9, 15, 30, 0.8) 12rem,
+          rgba(7, 12, 25, 0.97)
         );
+        z-index: 0;
+      }
+      /* The blur gets stronger to the bottom: the second layer starts lower and adds to the first */
+      .arrival__text::before,
+      .arrival__text::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        backdrop-filter: blur(var(--blur));
+        -webkit-backdrop-filter: blur(var(--blur));
+        mask-image: linear-gradient(transparent var(--from), #000 var(--to));
+        -webkit-mask-image: linear-gradient(transparent var(--from), #000 var(--to));
+      }
+      .arrival__text::before {
+        --blur: 4px;
+        --from: 5%;
+        --to: 50%;
+      }
+      .arrival__text::after {
+        --blur: 14px;
+        --from: 35%;
+        --to: 85%;
       }
       /* The chat waits until the visitor is in the office */
       body:has(.arrival, [data-phase='dive']) [data-metasouls-widget] {

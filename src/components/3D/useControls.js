@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { journey, ringBell } from './ride/journey'
+import { journey, resetRide, ringBell } from './ride/journey'
 import { startSound } from './ride/sound'
 
 const KEYS = {
@@ -11,7 +11,9 @@ const KEYS = {
   KeyA: 'left',
   ArrowRight: 'right',
   KeyD: 'right',
-  Space: 'brake'
+  Space: 'brake',
+  KeyX: 'wheelie',
+  KeyV: 'noHands'
 }
 // Scroll distance in pixels for the whole walk, and for one metre per second on the bike
 const WALK_PIXELS = 5200
@@ -86,6 +88,7 @@ export function useControls(isBlocked) {
         const key = KEYS[event.code]
         if (event.code === 'KeyB' && !event.repeat && journey.phase === 'ride') ringBell()
         if (event.code === 'KeyC' && !event.repeat) changeCamera()
+        if (event.code === 'KeyR' && !event.repeat) resetRide()
         // The space bar presses a button that has the focus
         if (!key || (key === 'brake' && event.target.closest?.('button, a'))) return
         event.preventDefault()

@@ -29,6 +29,10 @@ const RAILS = [55.08, 56.52, 57.48, 58.92]
 // and pushes off with a foot when the bike is slower than TURN_PACE. So a U-turn fits in every street.
 const TURN_SPEED = 0.4
 const TURN_PACE = 1.8
+/** Angle of the bike on its back wheel, in radians. */
+export const WHEELIE = 0.62
+/** Slower than this, nobody can ride on one wheel or without hands. */
+const TRICK_SPEED = 1.5
 /** Under this speed the rider puts a foot on the street, unless the rider starts to pedal. */
 const FOOT_SPEED = 0.4
 const STEP = 1 / 60
@@ -64,19 +68,29 @@ export function createBike({ u, v, turn }) {
     ridden: 0,
     endTurn: 0,
     /** 0 is both feet on the pedals, 1 is the left foot on the street. */
-    foot: 1
+    foot: 1,
+    /** Angle of the bike on its back wheel, 0 to about WHEELIE. */
+    wheelie: 0,
+    /** 0 is both hands on the handlebar, 1 is no hand. */
+    hands: 0
   }
 }
 
 /**
  * Moves the bike. `throttle` and `steer` go from -1 to 1, a positive `steer` is to the left.
- * `push` adds speed at once, it comes from the scroll wheel.
+ * `push` adds speed at once, it comes from the scroll wheel. `wheelie` and `noHands` are the tricks.
  */
-export function moveBike(bike, { throttle = 0, steer = 0, brake = false, push = 0 }, delta) {
+export function moveBike(
+  bike,
+  { throttle = 0, steer = 0, brake = false, push = 0, wheelie = false, noHands = false },
+  delta
+) {
   bike.speed = clamp(bike.speed + push, -REVERSE_SPEED, MAX_SPEED)
   let time = Math.min(delta, MAX_FRAME)
   while (time > 1e-6) {
-    step(bike, throttle, steer, brake, Math.min(time, STEP))
+    const dt = Math.min(time, STEP)
+    balance(bike, wheelie, noHands, brake, dt)
+    step(bike, throttle, steer, brake, dt)
     time -= STEP
   }
   return bike
@@ -127,6 +141,21 @@ function shake(bike, before, throttle, dt) {
   bike.wobble = (throttle ? 0.085 : 0.05) * balance * Math.sin(bike.time * 5.4)
 }
 
+/** The tricks. A brake, a slow bike or the turn at the end of a street needs both wheels and both hands. */
+function balance(bike, wheelie, noHands, brake, dt) {
+  const isPossible = bike.speed > TRICK_SPEED && !brake && !bike.endTurn
+  const isUp = wheelie && isPossible
+  // On one wheel the rider always moves a little to stay up
+  const sway = 0.05 * Math.sin(bike.time * 2.9) + 0.025 * Math.sin(bike.time * 6.7)
+  const before = bike.wheelie
+  bike.wheelie = isUp
+    ? before + (WHEELIE + sway - before) * (1 - Math.exp(-4.5 * dt))
+    : towards(before, 0, 1.9 * dt)
+  // The front wheel comes down with a knock
+  if (before > 0 && bike.wheelie === 0) bike.shockSpeed -= 0.35
+  bike.hands = towards(bike.hands, noHands && isPossible && !wheelie ? 1 : 0, 2.8 * dt)
+}
+
 function step(bike, throttle, steer, brake, dt) {
   const before = { v: bike.v, speed: bike.speed }
   move(bike, throttle, steer, brake, dt)
@@ -138,6 +167,9 @@ function step(bike, throttle, steer, brake, dt) {
 function move(bike, throttle, steer, brake, dt) {
   bike.endTurn = turnAtEnd(bike, throttle, steer, brake)
   if (bike.endTurn) [throttle, steer] = [1, bike.endTurn]
+  const lifted = Math.min(1, bike.wheelie / WHEELIE)
+  // Only the weight of the rider steers
+  steer *= 1 - 0.45 * Math.max(lifted, bike.hands)
 
   // Speed
   const slowing = brake || throttle * bike.speed < 0
@@ -146,7 +178,7 @@ function move(bike, throttle, steer, brake, dt) {
   if (slowing) bike.speed = towards(bike.speed, 0, BRAKES * (0.3 + 0.7 * bike.braking) * dt)
   if (!brake && throttle && !(slowing && bike.speed !== 0)) {
     const corner = 1 - (1 - TURN_SPEED) * Math.abs(bike.steer)
-    const top = throttle > 0 ? MAX_SPEED * corner : -REVERSE_SPEED
+    const top = throttle > 0 ? MAX_SPEED * corner * (1 - 0.25 * lifted) : -REVERSE_SPEED
     if (throttle > 0 && bike.speed <= top) {
       // Each leg pushes once for each turn of the pedals
       const legs = 1 + 0.3 * Math.sin(2 * bike.crank)

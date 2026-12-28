@@ -93,6 +93,32 @@ export function heightAt(u, v) {
   return BRIDGE_RISE * Math.sin(((v - from) / (to - from)) * Math.PI) ** 2
 }
 
+/** The raised pavements along the houses, as [from v, to v], and the ones beside the crossings. */
+const PAVED = [
+  [-30, -28.7],
+  [-23.3, -22],
+  [0, 1.7],
+  [27.3, 29],
+  [51, 52.6],
+  [61.4, 63]
+]
+const PAVED_BESIDE = [
+  [-22, 0],
+  [29, 51]
+]
+const isIn = (ranges, v) => ranges.some(([from, to]) => v >= from && v <= to)
+
+/** Height of the ground under the feet of somebody: `heightAt`, and the pavement where there is one. */
+export function groundAt(u, v) {
+  const ground = heightAt(u, v)
+  const beside = Math.min(...CROSSINGS.map(crossing => Math.abs(u - crossing)))
+  // A crossing cuts the pavements of the streets, and has its own at both sides
+  if (beside > CROSSING_HALF) return ground + (isIn(PAVED, v) ? 0.08 : 0)
+  if (beside < 3) return ground
+  if (v > CANAL[0] - BRIDGE_RAMP && v < CANAL[1] + BRIDGE_RAMP) return ground + 0.1
+  return ground + (isIn(PAVED_BESIDE, v) ? 0.08 : 0)
+}
+
 /** Direction of the street that is closest to `turn` (in the plan), or null between streets. */
 export function streetTurn(u, v, turn) {
   const options = []

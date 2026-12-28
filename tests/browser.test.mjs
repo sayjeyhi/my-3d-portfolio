@@ -159,14 +159,14 @@ test('the camera behind the rider never enters an object', SLOW, async t => {
     // Cyclists change their lane at the ends of the street, so there is not always one in this lane
     const found = await page.waitForFunction(
       () => {
-        const isHere = ({ v, x }) => v > 2 && v < 3 && x < 1e5
+        const isHere = ({ v, x }) => v > 3 && v < 4 && x < 1e5
         return window.ride.obstacles.cyclists.findIndex(isHere) + 1
       },
       null,
       { timeout: 90_000 }
     )
     const index = (await found.jsonValue()) - 1
-    const place = { v: 3.2, turn: RIGHT }
+    const place = { v: 3.9, turn: RIGHT }
     const near = await sweep(page, 'cyclist', place, { list: 'cyclists', index, ahead: 2.4 })
     assert.ok(near.has('cyclists'))
   })

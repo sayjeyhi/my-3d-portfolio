@@ -3,7 +3,9 @@ import { readdirSync } from 'node:fs'
 import test, { after } from 'node:test'
 import { createServer } from 'vite'
 import { isInStairs, placeObjects, walkWay } from '../city/places.js'
-import { ANGRY, CALLS, FRIGHT, RIDERS, TALKS } from '../city/talks.js'
+import { ANGRY, CALLS, FRIGHT, RIDERS, TALKS, TO_VISITOR } from '../city/talks.js'
+import { moveWalkers, PAVEMENTS, placeWalker } from '../city/crowd.js'
+import { createRandom } from '../city/random.js'
 import { footprint, HOUSE, placeBelt, placeDistricts, TERRACE, waterGap } from '../city/plan.js'
 import {
   CHASE,
@@ -21,6 +23,7 @@ import {
   angleAt,
   bend,
   CROSSINGS,
+  groundAt,
   heightAt,
   isFree,
   isOpen,
@@ -33,7 +36,8 @@ import {
   wrap
 } from './map.js'
 import { escapeFrom, isInDanger } from './danger.js'
-import { createBike, MAX_SPEED, moveBike } from './physics.js'
+import { createBike, MAX_SPEED, moveBike, WHEELIE } from './physics.js'
+import { createWeather, moveWeather } from './weather.js'
 
 // The code of the houses needs Vite to load. It knows where the doors are
 const vite = await createServer({ server: { middlewareMode: true, ws: false }, logLevel: 'error' })
@@ -473,7 +477,7 @@ test('each line of a talk has a voice and a speaker', () => {
     assert.match(cast, /^[mf]{1,2}$/)
     for (const [, speaker] of lines) assert.ok(cast[speaker])
   }
-  const shouts = [...ANGRY, ...FRIGHT, ...RIDERS]
+  const shouts = [...ANGRY, ...FRIGHT, ...RIDERS, ...TO_VISITOR]
   const ids = [...talks.flatMap(({ lines }) => lines), ...shouts].map(([id]) => id)
   assert.equal(new Set(ids).size, ids.length)
   assert.deepEqual(readdirSync('public/audio/talks').sort(), ids.map(id => `${id}.mp3`).sort())
@@ -503,4 +507,98 @@ test('people run off the way of the bike, and not into the water', () => {
       assert.ok(Math.abs(toV - v) > 0.9, `${u}, ${v} stays in the way`)
       assert.ok(toV < 7 || toV > 22, `${toU}, ${toV} is in the water`)
     }
+})
+
+/** Walkers in the streets without a bike near them. `look` runs after each step. */
+function walk(seconds, look, bike = { u: 1e4, v: 0 }) {
+  const { taken } = placeObjects(doors)
+  const ways = PAVEMENTS.map(([front]) => walkWay(taken, front))
+  const random = createRandom(91)
+  const walkers = Array.from({ length: 60 }, (_, i) => placeWalker(random, i, 60, 168))
+  for (let k = 0; k < seconds * 30; k++) {
+    moveWalkers(walkers, ways, bike, 168, 3.7, 1 / 30)
+    // At the ends of the streets people come back out of the haze, also next to somebody
+    if (k > 300)
+      look(
+        walkers.filter(({ u }) => Math.abs(u) < 145),
+        ways
+      )
+  }
+}
+
+test('people who walk do not go through each other or through objects', () => {
+  let closest = Infinity
+  walk(600, (walkers, ways) =>
+    walkers.forEach((a, i) => {
+      assert.ok(a.line >= ways[a.pavement](a.u) - 1e-6)
+      assert.ok(a.line < 2.9, `${a.line} m from the wall`)
+      for (const b of walkers.slice(i + 1))
+        if (a.pavement === b.pavement)
+          closest = Math.min(closest, Math.hypot(a.u - b.u, a.line - b.line))
+    })
+  )
+  assert.ok(closest > 0.5, `only ${closest.toFixed(2)} m between two people`)
+})
+
+test('people who walk make place for a bike that stands in their way', () => {
+  walk(
+    200,
+    walkers => {
+      for (const { pavement, u, line } of walkers)
+        if (pavement === 0) assert.ok(Math.hypot(u, line - 2.2) > 0.6, `${u}, ${line}`)
+    },
+    { u: 0, v: 2.2 }
+  )
+})
+
+test('feet are on the pavement only where there is one', () => {
+  assert.equal(groundAt(40, 1), 0.08)
+  assert.equal(groundAt(40, 2.05), 0)
+  // The crossing cuts the pavement of the tram street
+  assert.equal(groundAt(CROSSINGS[1], 52), 0)
+  assert.equal(groundAt(CROSSINGS[1] + 3.5, 52), 0)
+  assert.equal(groundAt(CROSSINGS[1] + 5, 52), 0.08)
+  near(groundAt(CROSSINGS[1] + 3.5, 14.5), 1.3)
+  near(groundAt(CROSSINGS[1], 14.5), 1.2)
+})
+
+test('the weather changes: rain makes the streets wet, and later they dry', () => {
+  const weather = createWeather()
+  const seen = []
+  for (let k = 0; k < 600 * 10; k++) {
+    moveWeather(weather, 0.1, () => 0.5)
+    seen.push({ ...weather })
+  }
+  assert.equal(seen[300].wet, 0)
+  const wettest = seen.findIndex(({ wet }) => wet === 1)
+  assert.ok(wettest > 0)
+  assert.ok(seen.slice(wettest).some(({ rain, wet }) => rain === 0 && wet === 0))
+  assert.ok(seen.slice(0, wettest).every(({ rain, wet }) => wet === 0 || rain > 0))
+})
+
+test('the bike goes on its back wheel and rides without hands, and a brake ends both', () => {
+  const bike = createBike(START)
+  const ride = (options, frames) => {
+    for (let k = 0; k < frames; k++) moveBike(bike, options, 1 / 60)
+  }
+  ride({ wheelie: true, noHands: true }, 60)
+  assert.deepEqual([bike.wheelie, bike.hands], [0, 0], 'a bike that stands does no tricks')
+  ride({ throttle: 1 }, 120)
+  ride({ throttle: 1, wheelie: true }, 90)
+  assert.ok(Math.abs(bike.wheelie - WHEELIE) < 0.15)
+  ride({ throttle: 1, noHands: true }, 90)
+  assert.deepEqual([bike.wheelie, bike.hands], [0, 1])
+  assert.ok(isFree(bike.u, bike.v))
+  ride({ brake: true, wheelie: true, noHands: true }, 60)
+  assert.deepEqual([bike.wheelie, bike.hands], [0, 0])
+})
+
+test('two people talk in front of the house, and nobody stands in another person', () => {
+  const { talks } = placeObjects(doors)
+  assert.ok(talks.some(([u, v, size]) => Math.abs(u) < 1.5 && v > 5 && v < 7 && size === 2))
+  talks.forEach(([u, v], i) => {
+    for (const [otherU, otherV] of talks.slice(i + 1))
+      assert.ok(Math.hypot(u - otherU, v - otherV) > 2.5)
+    assert.ok(!isFree(u, v), `${u}, ${v} is in the lane of the bikes`)
+  })
 })
