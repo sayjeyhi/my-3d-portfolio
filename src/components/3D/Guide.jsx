@@ -1,15 +1,15 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
-  BufferGeometry,
   CanvasTexture,
   Color,
-  DoubleSide,
-  Float32BufferAttribute,
+  ExtrudeGeometry,
   InstancedBufferAttribute,
   MathUtils,
   Object3D,
+  Shape,
   sRGBEncoding,
+  Vector2,
   Vector3
 } from 'three'
 import { bike, journey, shared } from './ride/journey'
@@ -17,6 +17,8 @@ import { angleAt, bend, heightAt, isFree, routeTo, STOPS, stopAt, unbend, wrap }
 
 /** Seconds without a move before the directions appear. */
 const WAIT = 3
+/** Thickness of an arrow in metres. */
+const THICKNESS = 0.08
 /** Metres of the way that have arrows, and metres between two arrows. */
 const LENGTH = 46
 const GAP = 1.5
@@ -25,19 +27,20 @@ const NAMES = Object.keys(STOPS)
 const [WIDTH, HEIGHT] = [768, 176]
 const BOARD = [1.5, (1.5 * HEIGHT) / WIDTH]
 
-/** Flat arrow head on the street that points to +z. */
+/** Arrow head above the street that points to +z. */
 function createArrow() {
-  const points = [
-    [0, 0.42],
-    [0.36, -0.06],
-    [0.36, -0.36],
-    [0, 0.1],
-    [-0.36, -0.36],
-    [-0.36, -0.06]
-  ]
-  const geometry = new BufferGeometry()
-  const corners = [0, 3, 1, 1, 3, 2, 0, 5, 3, 5, 4, 3].flatMap(i => [points[i][0], 0, points[i][1]])
-  geometry.setAttribute('position', new Float32BufferAttribute(corners, 3))
+  const outline = new Shape(
+    [
+      [0, 0.42],
+      [0.36, -0.06],
+      [0.36, -0.36],
+      [0, 0.1],
+      [-0.36, -0.36],
+      [-0.36, -0.06]
+    ].map(point => new Vector2(...point))
+  )
+  const geometry = new ExtrudeGeometry(outline, { depth: THICKNESS, bevelEnabled: false })
+  geometry.rotateX(Math.PI / 2).translate(0, THICKNESS, 0)
   geometry.setAttribute(
     'aShow',
     new InstancedBufferAttribute(new Float32Array(NAMES.length * PER_STOP), 1)
@@ -215,8 +218,6 @@ export function Guide() {
       >
         <shaderMaterial
           transparent
-          depthWrite={false}
-          side={DoubleSide}
           uniforms={uniforms}
           vertexShader={`
             attribute float aShow;
@@ -232,6 +233,8 @@ export function Guide() {
                 PER_STOP - 10
               }.0, aShow);
               vTint = mix(vTint, vec3(1.0), 0.22 * wave);
+              // The sides are darker than the top
+              vTint *= normal.y > 0.5 ? 1.0 : 0.55;
               vec3 p = position * (1.0 + 0.18 * wave);
               p.y += 0.05 * wave;
               gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);
@@ -241,6 +244,7 @@ export function Guide() {
             varying vec3 vTint;
             varying float vAlpha;
             void main() {
+              if (vAlpha < 0.01) discard;
               gl_FragColor = vec4(vTint, vAlpha);
               #include <encodings_fragment>
             }

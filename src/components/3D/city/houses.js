@@ -128,16 +128,23 @@ export function addWindow(tools, random, x, y, width, height, { wall = 'brick', 
       'ftb'
     )
   }
-  panel('glass', [left, right, y, top], deep + 0.01, random.pick(GLASS))
+  // Curtains or a blind lie next to the glass, not in front of it: far away, two layers this close would flicker
+  const pane = deep + 0.01
+  const glass = random.pick(GLASS)
+  let [from, to, high] = [left, right, top]
   if (random.chance(0.45)) {
-    // Curtains, or a blind
     if (random.chance(0.6)) {
       const part = width * random.between(0.14, 0.26)
-      panel('glass', [left + frame, left + frame + part, y, top], deep + 0.014, '#a8a397')
-      panel('glass', [right - frame - part, right - frame, y, top], deep + 0.014, '#a8a397')
-    } else
-      panel('glass', [left, right, sash + random.between(-0.2, 0.3), top], deep + 0.014, '#b9b4a6')
+      from = left + frame + part
+      to = right - frame - part
+      panel('glass', [left, from, y, top], pane, '#a8a397')
+      panel('glass', [to, right, y, top], pane, '#a8a397')
+    } else {
+      high = sash + random.between(-0.2, 0.3)
+      panel('glass', [left, right, high, top], pane, '#b9b4a6')
+    }
   }
+  panel('glass', [from, to, y, high], pane, glass)
   // Sill and the flat arch above the window
   box('stone', [left - 0.08, y - 0.1, -0.1], [right + 0.08, y, 0.07], WHITE, 'fb')
   return [left, right, y, top]

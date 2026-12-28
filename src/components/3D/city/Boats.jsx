@@ -6,8 +6,12 @@ import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
 import { createRandom } from './random'
 
-/** Hull along x with a pointed bow at +x. */
-function addHull({ quad }, length, width, height, color, inside) {
+/** Half of the width inside a hull, as a part of the half outside. The rim covers the rest. */
+const INNER = 0.84
+const WOOD = '#8a6238'
+
+/** Open hull along x with a pointed bow at +x. `inside` is the height of the floor. */
+function addHull({ quad, box }, length, width, height, color, inside) {
   const parts = 14
   const half = t =>
     (width / 2) * Math.min(1, 1.02 - Math.max(0, (t - 0.55) / 0.45) ** 2.2) * (t < 0.08 ? 0.86 : 1)
@@ -37,18 +41,26 @@ function addHull({ quad }, length, width, height, color, inside) {
       const rim = [
         [a.x, height + a.rise, side * a.w],
         [b.x, height + b.rise, side * b.w],
-        [b.x, height + b.rise, side * b.w * 0.84],
-        [a.x, height + a.rise, side * a.w * 0.84]
+        [b.x, height + b.rise, side * b.w * INNER],
+        [a.x, height + a.rise, side * a.w * INNER]
       ]
-      quad('paint', side > 0 ? rim : [rim[1], rim[0], rim[3], rim[2]], '#8a6238')
+      quad('paint', side > 0 ? rim : [rim[1], rim[0], rim[3], rim[2]], WOOD)
+      // The side that you see from above, or the water would show through the boat
+      const lining = [
+        [b.x, inside, side * b.w * INNER],
+        [a.x, inside, side * a.w * INNER],
+        [a.x, height + a.rise, side * a.w * INNER],
+        [b.x, height + b.rise, side * b.w * INNER]
+      ]
+      quad('paint', side > 0 ? lining : [lining[1], lining[0], lining[3], lining[2]], WOOD)
     }
     quad(
       'paint',
       [
-        [a.x, inside, a.w],
-        [b.x, inside, b.w],
-        [b.x, inside, -b.w],
-        [a.x, inside, -a.w]
+        [a.x, inside, a.w * INNER],
+        [b.x, inside, b.w * INNER],
+        [b.x, inside, -b.w * INNER],
+        [a.x, inside, -a.w * INNER]
       ],
       '#7b5b3b'
     )
@@ -63,6 +75,13 @@ function addHull({ quad }, length, width, height, color, inside) {
       [stern.x, height, -stern.w]
     ],
     color
+  )
+  box(
+    'paint',
+    [stern.x, inside, -stern.w * INNER],
+    [stern.x + 0.1, height, stern.w * INNER],
+    WOOD,
+    'lbnf'
   )
 }
 
