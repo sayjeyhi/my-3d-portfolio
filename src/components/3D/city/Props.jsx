@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
-import { useGLTF } from '@react-three/drei'
 import { Matrix4 } from 'three'
 import { Instances } from './Instances'
+import { preloadModel, useModel } from '../useModel'
 
 /** Poly Haven models: [list of places, folder, size, height above the ground]. */
 const MODELS = [
@@ -14,7 +14,7 @@ const MODELS = [
   ['carts', 'CoffeeCart_01', 1.1, 0.08],
   ['barrels', 'wine_barrel_01', 1, 0.08]
 ]
-const url = name => `/models/street/${name}/${name}.gltf`
+const url = name => `/models/street/${name}.glb`
 
 export function Props({ places }) {
   return MODELS.map(([list, name, size, lift]) => (
@@ -23,7 +23,7 @@ export function Props({ places }) {
 }
 
 function Model({ url, places, size, lift }) {
-  const { scene } = useGLTF(url)
+  const { scene } = useModel(url)
   const parts = useMemo(() => {
     const found = []
     scene.updateMatrixWorld(true)
@@ -40,4 +40,4 @@ function Model({ url, places, size, lift }) {
   }, [scene])
   return parts.map((part, i) => <Instances key={i} places={places} lift={lift} {...part} />)
 }
-MODELS.forEach(([, name]) => useGLTF.preload(url(name)))
+MODELS.forEach(([, name]) => preloadModel(url(name)))

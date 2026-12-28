@@ -12,11 +12,10 @@ import { journey } from '../ride/journey'
 import { RADIUS } from '../ride/map'
 import { createMesher } from './mesher'
 import { createRandom } from './random'
-import { VIEW_END } from './streets'
 
 /** The city and its fields, seen from the air. It gives the dive one world from space to the front door. */
 const CITY = 1500
-const FIELDS = 3000
+export const FIELDS = 2500
 // The rings of canals and houses that the shader and the models share, in metres from the front of quay A
 const RING = 42
 // Middle of the river IJ, measured to the north of the house, and half of its width
@@ -87,9 +86,14 @@ function createLand() {
         // Streets of brick with gardens behind the houses
         vec3 town = mix(vec3(0.17, 0.125, 0.1), vec3(0.24, 0.2, 0.165), noise(vPlace * 0.09));
         town = mix(town, GREEN * 0.9, 0.6 * smoothstep(0.55, 0.75, noise(vPlace * 0.05 + 7.0)));
-        float ring = v > 20.0 ? abs(mod(v - 108.0 + 42.0, 84.0) - 42.0) : abs(mod(-v - 73.0 + 42.0, 84.0) - 42.0);
-        if (v > -36.0 && v < 70.0) ring = abs(v - 14.5);
-        float canal = 1.0 - smoothstep(6.4, 7.4, ring);
+        // A loose canal lattice with bends, diagonals, and waterfront branches.
+        // It reads as a lived-in city from above instead of a stack of repeated rings.
+        float canalA = abs(vPlace.y + 0.16 * vPlace.x + 48.0 * sin(vPlace.x / 310.0) - 42.0);
+        float canalB = abs(vPlace.y - 0.43 * vPlace.x + 36.0 * sin(vPlace.x / 240.0 + 1.1) - 175.0);
+        float canalC = abs(vPlace.x + 0.28 * vPlace.y + 31.0 * sin(vPlace.y / 210.0) + 280.0);
+        float canalD = abs(vPlace.y + 0.06 * vPlace.x - 315.0);
+        float canalDistance = min(min(canalA, canalB), min(canalC, canalD));
+        float canal = 1.0 - smoothstep(5.8, 8.4, canalDistance);
         // Fields with ditches between them
         vec2 field = vec2(dot(vPlace, vec2(0.92, 0.39)) / 150.0, dot(vPlace, vec2(-0.39, 0.92)) / 46.0);
         vec3 land = mix(GREEN, vec3(0.2, 0.235, 0.075), hash(floor(field)));
@@ -110,7 +114,11 @@ function createLand() {
         float along = dot(vPlace, vec2(-NORTH.y, NORTH.x));
         float river = abs(dot(vPlace, NORTH) - ${RIVER}.0 - 55.0 * sin(along / 330.0));
         color = mix(WATER, color, smoothstep(${RIVER_HALF}.0, ${RIVER_HALF + 3}.0, river));
-        diffuseColor = vec4(color, 1.0 - smoothstep(${FIELDS * 0.7}.0, ${FIELDS}.0, far));`
+        // The fields end in patches, so the edge is not a circle
+        float patches = far + 220.0 * (hash(floor(field / vec2(1.0, 3.0)) + 9.0) - 0.5) + 500.0 * (noise(vPlace * 0.004) - 0.5);
+        diffuseColor = vec4(color, (1.0 - smoothstep(1650.0, 2050.0, patches)) * (1.0 - smoothstep(${
+          FIELDS * 0.9
+        }.0, ${FIELDS}.0, far)));`
       )
   }
   return [geometry, material]
@@ -174,36 +182,51 @@ function buildTerrace(seed) {
 function placeFarCity() {
   const random = createRandom(17)
   const [blocks, trees] = [[], []]
-  for (let k = -3; k * RING < CITY; k++) {
-    // Middle of a block. The rows at -11 and 40 go on where the detailed streets end.
-    const lines = k < 0 ? [-51 + (k + 1) * RING] : k === 0 ? [-11, 40] : [88 + (k - 1) * RING]
-    for (const v of lines) {
-      const radius = RADIUS + v
-      if (radius < 70) continue
-      const count = Math.floor((2 * Math.PI * radius) / 44.5)
-      const start = random.between(0, 1)
-      for (let i = 0; i < count; i++) {
-        const angle = -Math.PI + ((i + start) / count) * Math.PI * 2
-        const [x, z] = [Math.sin(angle) * radius, Math.cos(angle) * radius - RADIUS]
+  // Amsterdam is read from the sky as districts meeting around waterways, parks,
+  // and a broad river. Build the distance city on several rotated local grids rather
+  // than extending the close-up canal belt as identical concentric loops.
+  const districts = [
+    [-690, 50, 0.12, 14, 11],
+    [-140, 250, -0.36, 12, 12],
+    [450, 80, 0.48, 12, 10],
+    [690, 510, -0.12, 10, 9],
+    [-410, 690, 0.72, 11, 9],
+    [180, -460, -0.48, 12, 8]
+  ]
+  districts.forEach(([cx, cz, turn, columns, rows], district) => {
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+    for (let row = -rows; row <= rows; row++) {
+      for (let column = -columns; column <= columns; column++) {
+        const localX = column * 42 + (row % 2) * 9
+        const localZ = row * 33
+        const x = cx + localX * cos - localZ * sin
+        const z = cz + localX * sin + localZ * cos
         const distance = Math.hypot(x, z)
-        const u = angle * RADIUS
-        const isNear = k === 0 ? Math.abs(u) < VIEW_END + 24 : Math.abs(u) < 330 && distance < 452
+        const angle = Math.atan2(x, z)
+        const isNear = distance < 455 && Math.abs(x) < 390 && z < 140
         const isFree =
-          distance < edgeAt(Math.atan2(x, z)) &&
+          distance < edgeAt(angle) &&
           !isRiver(x, z) &&
-          !isAvenue(angle, radius) &&
-          !isPark(x, z)
-        if (!isNear && isFree && !random.chance(0.05))
-          blocks.push([x, landAt(distance) + 1.8, z, angle, random.between(0.85, 1.15)])
-        // Trees at the edge of the block
-        for (const side of [-13, 13]) {
-          if (isNear || !isFree || random.chance(0.35)) continue
-          const [r, a] = [radius + side, angle + random.between(-20, 20) / radius]
-          trees.push([Math.sin(a) * r, landAt(distance), Math.cos(a) * r - RADIUS])
+          !isAvenue(angle, distance) &&
+          !isPark(x, z) &&
+          !random.chance(0.075)
+        if (!isNear && isFree)
+          blocks.push([
+            x + random.between(-2.5, 2.5),
+            landAt(distance) + 1.8,
+            z + random.between(-2.5, 2.5),
+            turn + (random.chance(0.16) ? Math.PI / 2 : 0),
+            random.between(0.82, 1.2)
+          ])
+        if (isNear || !isFree || random.chance(0.42)) continue
+        for (const side of [-14, 14]) {
+          const tx = x + Math.cos(turn) * side
+          const tz = z + Math.sin(turn) * side
+          trees.push([tx, landAt(Math.hypot(tx, tz)), tz])
         }
       }
     }
-  }
+  })
   for (const [x, z, radius] of PARKS) {
     for (let i = 0; i < radius * 1.6; i++) {
       const [angle, r] = [random.between(0, 6.283), radius * Math.sqrt(random.next())]
@@ -218,7 +241,7 @@ const VARIANTS = 3
 const dummy = new Object3D()
 
 export function FarCity() {
-  const models = useRef()
+  const city = useRef()
   const [land, meshes] = useMemo(() => {
     const { blocks, trees } = placeFarCity()
     const wall = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
@@ -257,19 +280,16 @@ export function FarCity() {
     ]
   }, [])
 
-  // The haze hides the far city from the streets, so it costs nothing during the ride
   useFrame(({ camera }) => {
-    models.current.visible = journey.phase === 'dive' && camera.position.y > 14
+    city.current.visible = journey.phase === 'dive' && camera.position.y > 88
   })
 
   return (
-    <>
+    <group ref={city}>
       <mesh geometry={land[0]} material={land[1]} receiveShadow />
-      <group ref={models}>
-        {meshes.map(mesh => (
-          <primitive key={mesh.uuid} object={mesh} />
-        ))}
-      </group>
-    </>
+      {meshes.map(mesh => (
+        <primitive key={mesh.uuid} object={mesh} />
+      ))}
+    </group>
   )
 }

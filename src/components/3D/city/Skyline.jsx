@@ -1,13 +1,14 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { MeshStandardMaterial } from 'three'
-import { angleAt, bend, RADIUS } from '../ride/map'
+import { angleAt, bend, CROSSINGS, HORIZON, RADIUS, VIEW_END } from '../ride/map'
 import { shared } from '../ride/journey'
 import { isRiver } from './FarCity'
 import { Instances } from './Instances'
 import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
 import { createRandom } from './random'
+import { CLOSING_HALF, ROWS as STREET_ROWS } from './streets'
 
 const WALLS = ['#7a3b2a', '#8a4632', '#5e3328', '#94563c', '#c9bfa9', '#a36a4a', '#6b4a3a']
 /** Front lines of the simple houses behind the streets: [v, turn]. */
@@ -215,10 +216,20 @@ export function Skyline() {
       for (let u = -330; u < 330; u += (6.5 * RADIUS) / (RADIUS + v)) {
         // Keep a street open now and then
         if (Math.abs((u + 1000) % 92) < 8) continue
+        // Here are the houses that close the streets across the canal
+        const isNear = v > -60 && v < 100
+        if (isNear && CROSSINGS.some(crossing => Math.abs(u - crossing) < CLOSING_HALF + 3.5))
+          continue
         const [x, z] = bend(u, v)
         if (Math.hypot(x, z) < 430 && !isRiver(x, z))
           found.push([u, v, turn, random.between(0.85, 1.12)])
       }
+    }
+    // The rows of the streets go on in the haze
+    for (const [v, turn] of STREET_ROWS) {
+      const width = (6.4 * RADIUS) / (RADIUS + v)
+      for (let u = VIEW_END + width / 2; u < HORIZON; u += width)
+        found.push([u, v, turn, random.between(1, 1.12)], [-u, v, turn, random.between(1, 1.12)])
     }
     const mesher = createMesher()
     addTower(mesher.standing(-34, -74))

@@ -1,5 +1,4 @@
 import { useMemo, useRef } from 'react'
-import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import {
   AdditiveBlending,
@@ -12,10 +11,12 @@ import {
   Vector3
 } from 'three'
 import { createBlocks } from './blocks'
+import { FIELDS } from './city/FarCity'
 import { onPlanet, PLANET_RADIUS, standOnPlanet, toMap } from './geography'
 import { Clouds } from './Sky'
 import { journey } from './ride/journey'
 import { createMaterial } from './material'
+import { preloadModel, useModel } from './useModel'
 
 const WHITE = '#fffaf0'
 const STEEL = '#8fa3b5'
@@ -57,23 +58,25 @@ const CLOUDS = [
 const SCALE = 8
 const BELOW = -12
 const RADIUS = PLANET_RADIUS * SCALE
-const TURNS = 0.9
 
 /** The low-poly planet that carries the city, with landmarks, clouds and a rim of air. */
 export function Planet() {
-  const { nodes } = useGLTF('models/planet.glb')
+  const { nodes } = useModel('models/planet.glb')
   const material = useMemo(() => createMaterial({ vertexColors: true }), [])
   const landmarks = useMemo(buildLandmarks, [])
   const globe = useRef()
 
-  // The globe turns to its place at the start of the dive. Between the houses nobody can see it.
+  // The globe never turns: it is one solid body with the city on it, and only the camera moves.
+  // Hide it before the city gains enough scale for its surface to read as a map behind the streets.
   useFrame(({ camera }) => {
-    globe.current.visible = journey.phase === 'dive' && camera.position.y > 14
-    globe.current.rotation.z = TURNS * (1 - MathUtils.smootherstep(journey.dive, 0, 0.34))
+    globe.current.visible = journey.phase === 'dive' && camera.position.y > 88
   })
   const { geometry, position, scale } = nodes.Planet
-  // The triangles share no corners, so this gives each one a flat side
-  useMemo(() => geometry.computeVertexNormals(), [geometry])
+  useMemo(() => {
+    lowerUnderCity(geometry, position, scale.x)
+    // The triangles share no corners, so this gives each one a flat side
+    geometry.computeVertexNormals()
+  }, [geometry, position, scale])
 
   return (
     <group ref={globe} position-y={BELOW - RADIUS} scale={SCALE}>
@@ -93,7 +96,24 @@ export function Planet() {
   )
 }
 
-useGLTF.preload('models/planet.glb')
+preloadModel('models/planet.glb')
+
+/** The land of the city replaces the globe around Amsterdam. No hill or coast may stick out of it. */
+function lowerUnderCity({ attributes }, offset, scale) {
+  const point = new Vector3()
+  for (let i = 0; i < attributes.position.count; i++) {
+    point.fromBufferAttribute(attributes.position, i).multiplyScalar(scale).add(offset)
+    const distance = Math.hypot(point.x, point.z) * SCALE
+    if (distance > FIELDS) continue
+    point.y += PLANET_RADIUS
+    const limit = PLANET_RADIUS - 5 * (1 - MathUtils.smoothstep(distance, FIELDS * 0.86, FIELDS))
+    if (point.length() < limit) continue
+    point.setLength(limit).setY(point.y - PLANET_RADIUS)
+    point.sub(offset).divideScalar(scale)
+    attributes.position.setXYZ(i, point.x, point.y, point.z)
+  }
+  attributes.position.needsUpdate = true
+}
 
 function buildLandmarks() {
   const blocks = createBlocks()

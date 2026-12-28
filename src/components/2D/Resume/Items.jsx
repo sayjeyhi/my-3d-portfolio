@@ -1,4 +1,3 @@
-
 export const icons = {
   game: (
     <svg className="w-8 h-8" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
@@ -17,7 +16,8 @@ export const icons = {
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"
-        strokeWidth="2">
+        strokeWidth="2"
+      >
         <path d="M19.5 7A9 9 0 0 0 12 3a8.991 8.991 0 0 0-7.484 4" />
         <path d="M11.5 3a16.989 16.989 0 0 0-1.826 4M12.5 3a16.989 16.989 0 0 1 1.828 4M19.5 17a9 9 0 0 1-7.5 4a8.991 8.991 0 0 1-7.484-4" />
         <path d="M11.5 21a16.989 16.989 0 0 1-1.826-4m2.826 4a16.989 16.989 0 0 0 1.828-4M2 10l1 4l1.5-4L6 14l1-4m10 0l1 4l1.5-4l1.5 4l1-4M9.5 10l1 4l1.5-4l1.5 4l1-4" />
@@ -94,7 +94,8 @@ export const icons = {
       aria-hidden="true"
       xmlns="http://www.w3.org/2000/svg"
       fill="currentColor"
-      viewBox="0 0 20 20">
+      viewBox="0 0 20 20"
+    >
       <path d="M20 4a2 2 0 0 0-2-2h-2V1a1 1 0 0 0-2 0v1h-3V1a1 1 0 0 0-2 0v1H6V1a1 1 0 0 0-2 0v1H2a2 2 0 0 0-2 2v2h20V4ZM0 18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8H0v10Zm5-8h10a1 1 0 0 1 0 2H5a1 1 0 0 1 0-2Z" />
     </svg>
   )
@@ -115,7 +116,6 @@ export function HorizontalItem({
   btn,
   defaultIcon = icons.default
 }) {
-
   return (
     <li className={`relative sm:mb-0 shrink-0 w-64 sm:w-80 lg:w-96`}>
       <div className="flex items-center">
@@ -151,7 +151,8 @@ export function HorizontalItem({
               <div
                 className={`w-full my-2 overflow-hidden rounded-lg border-2 border-gray-200 flex items-center justify-center ${
                   smallImage ? 'h-32' : 'h-48'
-                }`}>
+                }`}
+              >
                 <img src={image} alt={title} />
               </div>
             </a>
@@ -161,7 +162,8 @@ export function HorizontalItem({
             {tags.map(skill => (
               <span
                 key={skill}
-                className="bg-gray-400 text-white text-xs px-2.5 py-0.5 rounded inter hover:bg-gray-600 transition-all">
+                className="bg-gray-400 text-white text-xs px-2.5 py-0.5 rounded inter hover:bg-gray-600 transition-all"
+              >
                 {skill}
               </span>
             ))}
@@ -180,7 +182,8 @@ export function VerticalItem({ title, subtitle, date, description, isWithdrawal,
         <svg
           xmlns="http://www.w3.org/2000/svg"
           className="w-6 h-6 lg:w-8 lg:h-8"
-          viewBox="0 0 2048 2048">
+          viewBox="0 0 2048 2048"
+        >
           <path
             fill="currentColor"
             d="M1582 1065q41 72 61 150t21 161v103l-640 321l-640-321q0-60 1-112t9-101t24-98t48-103L256 960v587q29 10 52 28t41 42t26 52t9 59v320H0v-320q0-30 9-58t26-53t40-42t53-28V896L0 832l1024-512l1024 512l-466 233zM256 1728q0-26-19-45t-45-19q-26 0-45 19t-19 45v192h128v-192zm30-896l738 369l738-369l-738-369l-738 369zm1250 568q0-77-15-143t-53-135l-444 222l-444-222q-33 58-50 122t-18 132v24l512 256l512-256z"

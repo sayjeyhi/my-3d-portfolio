@@ -2,11 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-#root {
-  width: 100vw;
-  height: 100vh;
-}
-
 body {
   margin: 0;
 }
@@ -53,7 +48,7 @@ pre {
 
 .inter,
 .inter * {
-  font-family: 'Inter',tahoma, arial, serif ;
+  font-family: Gabarito, ui-rounded, system-ui, sans-serif;
 }
 
 .window {
@@ -68,7 +63,7 @@ pre {
 }
 
 .window:after {
-  content: "";
+  content: '';
   color: black;
   display: block;
   width: 14px;
@@ -78,10 +73,13 @@ pre {
   top: 20px;
   left: 20px;
   background: rgb(255, 95, 86);
-  box-shadow: rgb(255, 189, 46) 24px 0px 0px, rgb(39, 201, 63) 48px 0px 0px;
+  box-shadow:
+    rgb(255, 189, 46) 24px 0px 0px,
+    rgb(39, 201, 63) 48px 0px 0px;
 }
 
-button:not(.outline-squircle,.skip-squircle), [role="button"]:not(.outline-squircle, .skip-squircle) {
+button:not(.outline-squircle, .skip-squircle),
+[role='button']:not(.outline-squircle, .skip-squircle) {
   mask-image: paint(squircle);
   --squircle-smooth: 0.8;
   --squircle-radius: 20px;
@@ -97,7 +95,7 @@ button:not(.outline-squircle,.skip-squircle), [role="button"]:not(.outline-squir
 
 .generic-squircle {
   background: paint(squircle);
-  --squircle-fill: #E1FFF2;
+  --squircle-fill: #e1fff2;
   filter: drop-shadow(-1px 10px 10px #a198b1);
 }
 
@@ -114,7 +112,7 @@ button:not(.outline-squircle,.skip-squircle), [role="button"]:not(.outline-squir
   position: relative;
   bottom: 2px;
 }
-#mouse-scroll span{
+#mouse-scroll span {
   display: block;
   width: 5px;
   height: 5px;
@@ -138,22 +136,24 @@ button:not(.outline-squircle,.skip-squircle), [role="button"]:not(.outline-squir
 #mouse-scroll .down-arrow-1 {
   margin-top: 6px;
 }
-#mouse-scroll .down-arrow-1, #mouse-scroll .down-arrow-2, #mouse-scroll .down-arrow-3 {
+#mouse-scroll .down-arrow-1,
+#mouse-scroll .down-arrow-2,
+#mouse-scroll .down-arrow-3 {
   animation: mouse-scroll 1s infinite;
 }
 #mouse-croll .down-arrow-1 {
-  -webkit-animation-delay: .1s;
-  -moz-animation-delay: .1s;
+  -webkit-animation-delay: 0.1s;
+  -moz-animation-delay: 0.1s;
   -webkit-animation-direction: alternate;
 }
 #mouse-scroll .down-arrow-2 {
-  -webkit-animation-delay: .2s;
-  -moz-animation-delay: .2s;
+  -webkit-animation-delay: 0.2s;
+  -moz-animation-delay: 0.2s;
   -webkit-animation-direction: alternate;
 }
 #mouse-scroll .down-arrow-3 {
-  -webkit-animation-delay: .3s;
-  -moz-animation-dekay: .3s;
+  -webkit-animation-delay: 0.3s;
+  -moz-animation-dekay: 0.3s;
   -webkit-animation-direction: alternate;
 }
 #mouse-scroll .mouse-in {
@@ -184,7 +184,7 @@ button:not(.outline-squircle,.skip-squircle), [role="button"]:not(.outline-squir
     opacity: 1;
   }
   50% {
-    opacity: .5;
+    opacity: 0.5;
   }
   100% {
     opacity: 1;
@@ -200,4 +200,14 @@ button:not(.outline-squircle,.skip-squircle), [role="button"]:not(.outline-squir
   100% {
     opacity: 1;
   }
+}
+
+.game-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #ffd34d;
+  outline-offset: 2px;
 }

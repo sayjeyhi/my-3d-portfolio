@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
-import { START, STOPS } from './map'
+import { START, STOPS, unbend } from './map'
+import { obstacles } from './chase'
 import { createBike } from './physics'
 
 /**
@@ -21,6 +22,9 @@ export const journey = {
   isBlocked: false,
   /** 0 next to the bike, 1 on it. */
   ride: 0,
+  /** Camera mode during the bike ride. False is the cockpit view. */
+  // A phone held upright is too narrow for the handlebar
+  isThirdPerson: window.matchMedia('(pointer: coarse) and (orientation: portrait)').matches,
   isFirstPerson: false,
   /** How far the hand is at the door handle, 0 to 1, and where the handle is. */
   reach: 0,
@@ -70,6 +74,15 @@ export function goToStop(name) {
   }
 }
 
+/** Puts the bike back in front of the house. `onArrive` runs behind the black screen. */
+export function goToStart(onArrive) {
+  journey.travel = () => {
+    onArrive()
+    setWalk(1)
+    journey.phase = 'ride'
+  }
+}
+
 function setWalk(value) {
   Object.assign(journey, {
     phase: 'walk',
@@ -80,3 +93,7 @@ function setWalk(value) {
   })
   resetBike()
 }
+
+// Lets a test put the visit in any state. It is not in the production build.
+if (import.meta.env.MODE !== 'production')
+  window.ride = { journey, bike, shared, resetBike, goToStop, obstacles, unbend }

@@ -2,6 +2,7 @@ import { signUvs } from './materials'
 
 const WHITE = '#eeeae0'
 const STONE = '#8d8a83'
+const STEP = '#7f7d78'
 const BRICKS = [
   '#7a3b2a',
   '#8a4632',
@@ -231,6 +232,18 @@ function addDoor(tools, random, x, y, color, wallColor) {
       )
     }
   }
+  // Doorstep in the hole of the wall. It is never lower than the pavement
+  const step = Math.max(y, 0.08)
+  quad(
+    'stone',
+    [
+      [left, step, 0],
+      [right, step, 0],
+      [right, step, deep],
+      [left, step, deep]
+    ],
+    STEP
+  )
   box('paint', [left, y + 2.2, deep], [right, y + 2.3, deep + 0.1], WHITE, 'lrf')
   panel('glass', [left, right, y + 2.3, y + height], deep + 0.01, '#39342a')
   box('metal', [x - 0.03, y + 0.98, deep], [x + 0.03, y + 1.04, deep + 0.09], '#c9a24a', 'f')
@@ -246,19 +259,23 @@ function addDoor(tools, random, x, y, color, wallColor) {
   return [left, right, y, y + height]
 }
 
+const STOOP_HALF = 0.8
+
+/** Stairs to a door. Returns how far they come out of the wall. */
 function addStoop({ box, pipe }, x, height) {
   const steps = Math.max(1, Math.round(height / 0.18))
+  const depth = 0.35 + steps * 0.24
   for (let i = 0; i < steps; i++) {
     const out = 0.35 + (steps - i) * 0.24
     box(
       'stone',
-      [x - 0.8, (i * height) / steps, 0],
-      [x + 0.8, ((i + 1) * height) / steps, out],
-      '#7f7d78',
+      [x - STOOP_HALF, (i * height) / steps, 0],
+      [x + STOOP_HALF, ((i + 1) * height) / steps, out],
+      STEP,
       'fb'
     )
   }
-  if (steps < 3) return
+  if (steps < 3) return depth
   const out = 0.3 + steps * 0.24
   for (const side of [-0.76, 0.76]) {
     pipe(
@@ -277,18 +294,22 @@ function addStoop({ box, pipe }, x, height) {
       'metal',
       [
         [x + side, 0, out],
-        [x + side, 0.98, out]
+        [x + side, 0.98, out],
+        [x + side, 0.99, out]
       ],
-      0.026,
+      [0.026, 0.026, 0],
       '#17191b',
       5
     )
   }
+  return depth
 }
 
 /**
  * Canal house. It stands on the origin of `tools`, looks along +z and goes back to -depth.
  * `ground` is 'house', 'shop', or a function that draws its own ground floor with a height of 3.4 m.
+ * Returns the space that its door needs, { x, half, out }: the middle, half of the width, and how far the stairs
+ * come out of the wall.
  */
 export function addHouse(
   tools,
@@ -309,6 +330,7 @@ export function addHouse(
     : 3.4 + (typeof ground === 'function' ? 0 : random.between(-0.1, 0.5))
   const columns = width > 6.4 ? 4 : width > 4.6 ? 3 : 2
   const holes = []
+  let entrance = null
 
   // Ground floor
   if (typeof ground === 'function') ground(tools, { half, height: groundHeight, tint })
@@ -324,6 +346,7 @@ export function addHouse(
       [window, [door - 0.52, door + 0.52, 0, 2.95]]
     )
     addDoor(tools, random, door, 0, paint, tint)
+    entrance = { x: door, half: 0.7, out: 0 }
     const [left, right, low, high] = window
     // Shop window with goods on shelves in warm light
     panel('glass', [left, right, low, high], -0.14, '#5a4630')
@@ -462,8 +485,11 @@ export function addHouse(
       )
     }
     addWall(tools, wall, tint, [-half, half, 0, groundHeight + rise], row)
-    box('stone', [-half, 0, 0], [half, 0.42, 0.04], STONE, 'fb')
-    addStoop(tools, door, rise)
+    // The stone base stops at the frame of the door
+    const [left, right] = row[0]
+    box('stone', [-half, 0, 0], [left - 0.16, 0.42, 0.04], STONE, 'fb')
+    box('stone', [right + 0.16, 0, 0], [half, 0.42, 0.04], STONE, 'fb')
+    entrance = { x: door, half: STOOP_HALF, out: addStoop(tools, door, rise) }
     holes.base = groundHeight + rise
   }
   let y = holes.base ?? groundHeight
@@ -679,4 +705,5 @@ export function addHouse(
       '#a5482a',
       'b'
     )
+  return entrance
 }

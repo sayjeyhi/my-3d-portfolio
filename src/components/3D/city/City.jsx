@@ -1,6 +1,7 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { MeshStandardMaterial } from 'three'
 import { buildStreetBike } from '../Bicycle'
+import { fixObstacles } from '../ride/chase'
 import { Boats } from './Boats'
 import { FarCity } from './FarCity'
 import { Instances } from './Instances'
@@ -9,7 +10,8 @@ import { People } from './People'
 import { Props } from './Props'
 import { Shops } from './Shops'
 import { Skyline } from './Skyline'
-import { buildBlocks, placeObjects } from './streets'
+import { placeObjects } from './places'
+import { buildBlocks } from './streets'
 import { Trams } from './Tram'
 import { Trees } from './Trees'
 import { Water } from './Water'
@@ -18,8 +20,9 @@ const BIKE_COLORS = ['#ffffff', '#c98a7a', '#9db6c9', '#b8c9a0', '#e0c98a', '#8f
 
 export const City = memo(function City({ mirror }) {
   const materials = useCityMaterials()
-  const blocks = useMemo(buildBlocks, [])
-  const places = useMemo(placeObjects, [])
+  const { blocks, doors } = useMemo(buildBlocks, [])
+  const places = useMemo(() => placeObjects(doors), [doors])
+  useEffect(() => fixObstacles(places), [places])
   const [bike, bikeMaterial] = useMemo(
     () => [
       buildStreetBike(),
@@ -49,13 +52,14 @@ export const City = memo(function City({ mirror }) {
       <Props places={places} />
       <Instances
         places={places.bikes}
+        isOnSlope
         geometry={bike}
         material={bikeMaterial}
         tints={BIKE_COLORS}
       />
       <Boats />
       <Trams />
-      <People />
+      <People taken={places.taken} />
     </>
   )
 })

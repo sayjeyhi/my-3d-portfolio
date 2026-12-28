@@ -2,6 +2,7 @@ import { useAtom, useAtomValue } from 'jotai'
 import { showFullInformationAtom } from '@/atoms/menu.js'
 import { phaseAtom } from '@/atoms/ride'
 import { AboutMeSection } from '@/components/2D/AboutMe'
+import { startWalk } from '@/components/3D/ride/journey'
 import { FullInfo } from '@/components/2D/FullInfo.jsx'
 import { Menu } from './Menu'
 import { RideHud } from './RideHud'
@@ -13,7 +14,7 @@ export const TwoD = () => {
 
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden [&_.window]:pointer-events-auto [&_[role=dialog]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
-      {phase !== 'dive' && <AboutMeSection />}
+      {phase !== 'dive' && <AboutMeSection onStart={startWalk} />}
       <RideHud />
       <Menu />
       {showFullInformation && (

@@ -8,3 +8,5 @@ export const isAtDeskAtom = atom(true)
 export const nearStopAtom = atom(null)
 /** Name of the stop with an open panel, or null. */
 export const panelAtom = atom(null)
+/** The 3D scene has loaded and is on the screen. */
+export const isReadyAtom = atom(false)

@@ -40,7 +40,7 @@ const TRACKS = {
     [0.66, -0.02],
     [0.84, -0.03],
     [0.93, -0.42],
-    [1, -0.24]
+    [1, -0.33]
   ],
   /** 0 is the view of the desk, 1 is the view that follows the avatar. */
   follow: [

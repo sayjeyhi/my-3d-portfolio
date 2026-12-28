@@ -6,7 +6,6 @@ import { Talks } from '@/components/2D/Resume/Talks.jsx'
 import { Experience } from '@/components/2D/Resume/Experience.jsx'
 
 export const FullInfo = ({ before, setShowFullInformation, after }) => {
-
   return (
     <Section key="placeholder" className="fixed bg-white z-20 !py-0">
       <div className="overflow-y-auto max-w-full overflow-x-hidden px-3 lg:pl-0 lg:pr-3">
@@ -18,7 +17,8 @@ export const FullInfo = ({ before, setShowFullInformation, after }) => {
               e.stopPropagation()
               setShowFullInformation(false)
             }}
-            className="absolute top-0 right-0 text-primary p-2 z-20 bg-white rounded-bl-2xl scale-75 outline-squircle">
+            className="absolute top-0 right-0 text-primary p-2 z-20 bg-white rounded-bl-2xl scale-75 outline-squircle"
+          >
             <svg xmlns="http://www.w3.org/2000/svg" className="w-10 h-10" viewBox="0 0 24 24">
               <path
                 fill="currentColor"

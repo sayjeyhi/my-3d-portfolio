@@ -6,6 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "node --test src/components/3D/ride/ride.test.js",
+    "test:browser": "node --test tests/browser.test.mjs",
+    "check-transfer": "node scripts/check-transfer.mjs",
+    "check-size": "node scripts/check-size.mjs",
+    "lint": "eslint --ext .js,.jsx,.mjs src tests scripts",
+    "format:check": "prettier --check \"src/**/*.{js,jsx,css}\" \"{tests,scripts}/*.mjs\" vite.config.js",
     "lint:fix": "eslint --fix --ext .js,.jsx,.ts,.tsx ./src",
     "pretty": "prettier --write \"src/**/*.{js,jsx,ts,tsx,json,css,scss,md}\"",
     "preview": "vite preview"
@@ -33,6 +39,7 @@
     "eslint-plugin-react": "^7.33.2",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react-refresh": "^0.4.3",
+    "playwright": "^1.66.1",
     "postcss": "^8.4.24",
     "prettier": "3.0.3",
     "r3f-perf": "^7.1.2",

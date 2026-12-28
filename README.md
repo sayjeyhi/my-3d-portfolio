@@ -1,6 +1,20 @@
 # My new 3D portfolio
 >  Built with React, Three.js [Live Demo](https://sayjeyhi.com/)
 
+The page is a small game: ride a bike through Amsterdam, collect 12 tulips and visit the three shops
+with my projects, talks and contact details.
+
+| Key | Action |
+| --- | --- |
+| W A S D or arrows | Ride and steer |
+| Scroll | Walk, or roll the bike |
+| Space | Brake |
+| B | Bell |
+| C | Change the camera |
+| Enter | Open a shop |
+
+`/?lightweight=true` shows the same content without 3D.
+
 ## Installation
 You need to have bunjs installed, if you don't have it, install it [bun.sh](https://bun.sh)
 Then run the following command to install the dependencies
@@ -18,3 +32,10 @@ bun dev
 ## License
 [MIT](https://choosealicense.com/licenses/mit/)
 
+
+## Tests
+
+- `npm test` checks the rules of the ride and the camera on the street plan.
+- `npm run test:browser` plays a build in Chromium. Run `npx playwright install chromium` once before it. `GPU=1` draws the pictures with the graphics card, and `SHOTS=folder` then saves them.
+- `npm run check-size` checks the size of the files in `dist` after a build.
+- `npm run check-transfer -- <url>` measures the first load of a public site. The limit is 8 MB, and scripts and styles must be compressed.

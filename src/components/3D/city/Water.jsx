@@ -10,10 +10,9 @@ import {
   Vector3
 } from 'three'
 import { Water as MirrorWater } from 'three/examples/jsm/objects/Water.js'
-import { bend, CANAL, WATER_Y } from '../ride/map'
+import { bend, CANAL, WATER_Y, HORIZON } from '../ride/map'
 import { SUN } from '../Sky'
 import { createRandom } from './random'
-import { VIEW_END } from './streets'
 
 /** Normal map of small waves that repeats without a seam. */
 function createWaves() {
@@ -51,9 +50,9 @@ function createWaves() {
 export function Water({ mirror }) {
   const water = useMemo(() => {
     const outline = new Shape()
-    const parts = 60
+    const parts = 120
     const point = (i, v) => {
-      const [x, z] = bend(-VIEW_END + (2 * VIEW_END * i) / parts, v)
+      const [x, z] = bend(-HORIZON + (2 * HORIZON * i) / parts, v)
       return [x, -z]
     }
     outline.moveTo(...point(0, CANAL[0]))

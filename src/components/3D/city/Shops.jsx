@@ -1,10 +1,10 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { CylinderGeometry, DoubleSide, MeshStandardMaterial } from 'three'
-import { angleAt, bend, STOPS } from '../ride/map'
+import { DoubleSide, MeshStandardMaterial, Shape } from 'three'
+import { angleAt, bend, STOPS, STOP_WIDTH } from '../ride/map'
 import { shared } from '../ride/journey'
 import { createMesher } from './mesher'
-import { ROWS, STOP_WIDTH } from './streets'
+import { ROWS } from './streets'
 
 const WHITE = '#ffffff'
 const DARK = '#1d2126'
@@ -221,11 +221,60 @@ function buildFront(tools, color) {
 const HEIGHT = 6.1
 const SIZE = 1.25
 
+const WAYPOINT_ARROW = new Shape()
+  .moveTo(-0.075, 0.32)
+  .lineTo(0.075, 0.32)
+  .lineTo(0.075, 0.015)
+  .lineTo(0.22, 0.015)
+  .lineTo(0, -0.28)
+  .lineTo(-0.22, 0.015)
+  .lineTo(-0.075, 0.015)
+  .lineTo(-0.075, 0.32)
+
+/** A quiet waypoint: a blue downward arrow and a slow, dashed compass ring. */
+function PlaceBeacon({ position, phase }) {
+  const dashes = useRef()
+  const arrow = useRef()
+
+  useFrame(({ camera }) => {
+    dashes.current.rotation.y = shared.uTime.value * 0.22 + phase
+    arrow.current.quaternion.copy(camera.quaternion)
+  })
+
+  return (
+    <group position={[position[0], 0.035, position[1]]}>
+      <group ref={dashes}>
+        {Array.from({ length: 24 }, (_, i) => {
+          const angle = (i / 24) * Math.PI * 2
+          return (
+            <mesh
+              key={i}
+              position={[Math.sin(angle) * 0.92, 0.012, Math.cos(angle) * 0.92]}
+              rotation-y={angle}
+            >
+              <boxGeometry args={[0.035, 0.018, 0.11]} />
+              <meshBasicMaterial color="#2f80ed" toneMapped={false} />
+            </mesh>
+          )
+        })}
+      </group>
+      <mesh ref={arrow} position-y={0.72} renderOrder={2}>
+        <shapeGeometry args={[WAYPOINT_ARROW]} />
+        <meshBasicMaterial
+          color="#2f80ed"
+          side={DoubleSide}
+          toneMapped={false}
+          depthWrite={false}
+        />
+      </mesh>
+    </group>
+  )
+}
+
 /** The three shops with the content: a large turning model, banners, and a light on the street. */
 export function Shops() {
   const spinners = useRef([])
-  const rings = useRef([])
-  const [shops, materials, beam] = useMemo(() => {
+  const [shops, materials] = useMemo(() => {
     const found = Object.entries(STOPS).map(([name, { shop, color, v }]) => {
       const [front, turn] = ROWS.find(row => row[2] === name)
       const mesher = createMesher()
@@ -259,8 +308,7 @@ export function Shops() {
         model: paint({ roughness: 0.35 }),
         glow,
         banner: paint({ roughness: 0.9, side: DoubleSide })
-      },
-      new CylinderGeometry(1, 1, 1, 48, 1, true)
+      }
     ]
   }, [])
 
@@ -269,12 +317,6 @@ export function Shops() {
     spinners.current.forEach((spinner, i) => {
       spinner.rotation.y = shops[i].turn + 0.65 * Math.sin(time * 0.7 + i)
       spinner.position.y = HEIGHT + 0.12 * Math.sin(time * 1.4 + i)
-    })
-    rings.current.forEach((ring, i) => {
-      const wave = (time * 0.4 + i * 0.3) % 1
-      ring.scale.set(1.6 + wave * 1.6, 0.9 * (1 - wave) + 0.02, 1.6 + wave * 1.6)
-      ring.position.y = ring.scale.y / 2 + 0.03
-      ring.material.opacity = 0.75 * (1 - wave)
     })
   })
 
@@ -292,20 +334,7 @@ export function Shops() {
           <mesh key={part} geometry={geometry} material={materials[part]} castShadow />
         ))}
       </group>
-      {/* Waves of light at the place where the bike stops */}
-      <mesh
-        ref={item => (rings.current[i] = item)}
-        geometry={beam}
-        position={[stop[0], 0.1, stop[1]]}
-      >
-        <meshBasicMaterial
-          color={color}
-          transparent
-          side={DoubleSide}
-          depthWrite={false}
-          toneMapped={false}
-        />
-      </mesh>
+      <PlaceBeacon position={stop} phase={i * 1.8} />
     </group>
   ))
 }

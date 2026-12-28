@@ -1,16 +1,20 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { CatmullRomCurve3, Euler, MathUtils, Quaternion, Vector3 } from 'three'
+import { CatmullRomCurve3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import { avatarCurrentAnimationAtom } from '@/atoms/3d'
+import { gameAtom } from '@/atoms/game'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
-import { isAtDeskAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
+import { isAtDeskAtom, isReadyAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
 import { Avatar } from './Avatar'
 import { Bicycle } from './Bicycle'
 import { OFFICE } from './Home'
+import { tulipAt } from './ride/game'
 import { bike, journey, resetBike, shared } from './ride/journey'
-import { heightAt, START, stopAt, unbend } from './ride/map'
+import { CHASE, chaseHeight, freeDistance, hitsTram, pushOut } from './ride/chase'
+import { heightAt, START, stopAt, unbend, wrap } from './ride/map'
 import { moveBike } from './ride/physics'
+import { playTulip, updateWind } from './ride/sound'
 import { DOOR, sampleWalk } from './ride/walk'
 import { useControls } from './useControls'
 
@@ -18,9 +22,14 @@ const { clamp, damp, lerp, smoothstep, smootherstep } = MathUtils
 
 const DIVE_SECONDS = 10
 const AUTOMATIC_SECONDS = 15
+const READY_FRAMES = 6
 const EYES = 1.66
 const DESK_FOV = 50.5
-const EYES_FOV = 70
+const EYES_FOV = 74
+/** Largest turn of the head on the bike. */
+const EYES_TURN = 0.5
+/** The real lean of a fast turn looks like a fall, so the bike shows a part of it. */
+const LEAN = 0.6
 
 const fromOffice = (x, y, z) =>
   new Vector3(x, y, z).multiplyScalar(OFFICE.scale).add(new Vector3(...OFFICE.position))
@@ -42,8 +51,14 @@ const ENTRY = new CatmullRomCurve3(
 const ENTRY_TARGET = new Vector3(-1.1, 1.6, -3.5)
 const ENTRY_START = 0.72
 /** View from space: distance to the ground, angle from straight down, turn. */
-const SPACE = { distance: 27000, tilt: 0.5, turn: 0.35 }
+const SPACE = { distance: 23500, tilt: 0.36, turn: 0.35 }
 const UP = new Vector3(0, 1, 0)
+
+/** Larger angle for a narrow window, so an upright phone also sees the street next to the bike. */
+function widen(fov, aspect) {
+  const factor = clamp(1.15 / aspect, 1, 1.5)
+  return MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(fov / 2)) * factor))
+}
 
 /** Slope of the ground under the bike, positive when it goes down. */
 function slopeAt() {
@@ -63,10 +78,12 @@ export function Director() {
   const [nearStop, setNearStop] = useAtom(nearStopAtom)
   const [isAtDesk, setIsAtDesk] = useAtom(isAtDeskAtom)
   const setAnimation = useSetAtom(avatarCurrentAnimationAtom)
+  const setIsReady = useSetAtom(isReadyAtom)
   const setSection = useSetAtom(currentSectionAtom)
   const isMenuOpen = useAtomValue(isSidebarOpenedAtom)
   const isInformationOpen = useAtomValue(showFullInformationAtom)
   const panel = useAtomValue(panelAtom)
+  const [game, setGame] = useAtom(gameAtom)
   const isBlocked = Boolean(isMenuOpen || isInformationOpen || panel)
   const controls = useControls(isBlocked)
   journey.isBlocked = isBlocked
@@ -80,7 +97,17 @@ export function Director() {
       euler: new Euler(0, 0, 0, 'YXZ'),
       last: new Vector3(),
       look: { x: 0, y: 0 },
+      frames: 0,
+      /** Time that is not in the game yet, and the last tulip. */
+      seconds: 0,
+      tulip: -1,
       slope: 0,
+      /** 0 is the view from the eyes, 1 the view from behind the bike. */
+      chase: 0,
+      yaw: 0,
+      distance: CHASE.distance,
+      eye: new Vector3(),
+      matrix: new Matrix4(),
       bob: 0
     }),
     []
@@ -108,6 +135,7 @@ export function Director() {
     const { walk: progress } = journey
     const next = journey.phase
     if (next !== phase) setPhase(next)
+    updateWind(next === 'ride' ? bike.speed : 0, next === 'ride' || progress > 0.7)
     const desk = next !== 'ride' && progress < 0.05
     if (desk !== isAtDesk) {
       setIsAtDesk(desk)
@@ -118,8 +146,12 @@ export function Director() {
   })
 
   function dive(camera, step) {
-    if (shared.isStill) journey.dive = 1
-    journey.dive = Math.min(1, journey.dive + step / DIVE_SECONDS)
+    // The first frames are slow. The globe waits under its picture until they are done.
+    state.frames++
+    if (state.frames === READY_FRAMES) setIsReady(true)
+    if (state.frames > READY_FRAMES) {
+      journey.dive = shared.isStill ? 1 : Math.min(1, journey.dive + step / DIVE_SECONDS)
+    }
     const { dive: progress } = journey
     const { target, point, goal } = state
     const entry = clamp((progress - ENTRY_START) / (1 - ENTRY_START), 0, 1)
@@ -153,7 +185,7 @@ export function Director() {
       height > 1500 ? smoothstep(Math.log(height), Math.log(1500), Math.log(9000)) : 0
     camera.near = Math.max(0.05, height * 0.02)
     camera.far = height > 14 ? height * 4 + 3500 : 700
-    camera.fov = DESK_FOV
+    camera.fov = lerp(DESK_FOV, widen(DESK_FOV, camera.aspect), smoothstep(entry, 0, 1))
     camera.updateProjectionMatrix()
     if (progress === 1) journey.phase = 'walk'
   }
@@ -182,6 +214,7 @@ export function Director() {
       Object.assign(journey, { phase: 'walk', walkTarget: 1 + journey.push * 0.05, push: 0 })
       return
     }
+    const before = { ...bike }
     moveBike(
       bike,
       {
@@ -193,6 +226,23 @@ export function Director() {
       step
     )
     journey.push = 0
+    if (hitsTram(before, bike)) Object.assign(bike, before, { speed: 0 })
+
+    if (!isBlocked && !game.isFinished && Math.abs(bike.speed) > 0.1) state.seconds += step
+    const tulip = tulipAt(bike.u, bike.v, game.tulips)
+    if (tulip >= 0 && tulip !== state.tulip) {
+      state.tulip = tulip
+      playTulip()
+      saveTime({ tulips: [...game.tulips, tulip] })
+    } else if (state.seconds >= 5) saveTime()
+    if (tulip < 0) state.tulip = -1
+  }
+
+  /** The time goes to the game in steps, because each change draws the page again. */
+  function saveTime(change) {
+    const { seconds } = state
+    state.seconds = 0
+    setGame(old => ({ ...old, ...change, seconds: old.seconds + seconds }))
   }
 
   function placeAvatar(step) {
@@ -214,7 +264,11 @@ export function Director() {
 
     bicycle.current.position.set(bike.x, bike.y, bike.z)
     // The bike stands on its stand until the visitor sits on it. On a bridge it follows the slope.
-    bicycle.current.rotation.set(state.slope, bike.heading, -bike.lean - 0.09 * (1 - journey.ride))
+    bicycle.current.rotation.set(
+      state.slope,
+      bike.heading,
+      -bike.lean * LEAN - 0.09 * (1 - journey.ride)
+    )
 
     if (isRiding) {
       avatar.current.position.copy(bicycle.current.position)
@@ -236,15 +290,21 @@ export function Director() {
     const isRiding = journey.phase === 'ride'
     const [followed] = isRiding ? [1] : sampleWalk('follow', progress)
     const [behind] = isRiding ? [0] : sampleWalk('behind', progress)
-    const [pitch] = isRiding ? [-0.24] : sampleWalk('pitch', progress)
-    journey.isFirstPerson = followed === 1 && behind < 0.3
+    const [pitch] = sampleWalk('pitch', progress)
+    const isChasing = isRiding && journey.isThirdPerson
+    state.chase = damp(state.chase, isChasing ? 1 : 0, 5, step)
+    if (Math.abs(state.chase - (isChasing ? 1 : 0)) < 0.002) state.chase = isChasing ? 1 : 0
+    const chase = smoothstep(state.chase, 0, 1)
+    journey.isFirstPerson = followed === 1 && behind < 0.3 && chase < 0.2
     journey.altitude = 0
 
     // The mouse turns the head
     const { mouse } = controls
-    look.x = damp(look.x, -mouse.x * lerp(0.3, 1.3, seat), 5, step)
-    // On the bike the head goes down only a little, because the arms of the view end at the elbow
-    const nod = mouse.y > 0 ? lerp(0.2, 0.06, seat) : lerp(0.2, 0.6, seat)
+    const isSeated = seat * (1 - chase)
+    look.x = damp(look.x, -mouse.x * lerp(lerp(0.3, 1.3, seat), 2 * EYES_TURN, isSeated), 5, step)
+    // A look over the shoulder also goes up, or the own arm would fill the picture
+    const lift = 0.3 * isSeated * smoothstep(Math.abs(look.x), 0.08, EYES_TURN)
+    const nod = mouse.y > 0 ? lerp(0.2, 0.1, isSeated) : lerp(0.2, 0.6, seat)
     look.y = damp(look.y, -mouse.y * nod, 5, step)
 
     // Desk
@@ -264,25 +324,52 @@ export function Director() {
       const heading = rotation.y
       // On a bridge the eyes tilt with the bike, or the arms would move out of the picture
       point
-        .set(-behind * 0.24, EYES + bob + behind * 0.06 + 0.05 * seat, -behind - 0.6 * seat)
-        .applyEuler(euler.set(state.slope, heading, 0))
+        .set(-behind * 0.24, EYES + bob + behind * 0.06 + 0.05 * seat, 0.1 - behind - 0.32 * seat)
+        .applyEuler(euler.set(state.slope, heading, -bike.lean * LEAN * seat))
         .add(position)
       euler.set(
-        pitch + look.y - state.slope * 0.8,
+        pitch + lift + look.y - state.slope * 0.8,
         heading + Math.PI + look.x,
-        bike.lean * 0.35 * seat
+        bike.lean * 0.3 * seat
       )
       quaternion.setFromEuler(euler)
       // The way from the desk to the back of the avatar stays in the room
       camera.position.lerp(point, followed)
       camera.quaternion.slerp(quaternion, followed)
     }
+    if (chase > 0) chaseBike(camera, chase, step)
+    else state.yaw = bike.heading
 
     const wind = isRiding ? 5 * smoothstep(Math.abs(bike.speed), 2, 7.5) : 0
     camera.fov = lerp(DESK_FOV, EYES_FOV, smoothstep(followed - behind / 1.75, 0, 1)) + wind
+    camera.fov = lerp(camera.fov, CHASE.fov + wind * 1.4, chase)
+    camera.fov = widen(camera.fov, camera.aspect)
     camera.near = 0.05
     camera.far = 700
     camera.updateProjectionMatrix()
+  }
+
+  /** Moves the camera behind the bike. It follows a turn a little later, and the mouse goes around the rider. */
+  function chaseBike(camera, amount, step) {
+    const { eye, target, look, matrix, quaternion } = state
+    state.yaw += wrap(bike.heading - state.yaw) * (1 - Math.exp(-3.2 * step))
+    const angle = state.yaw + look.x * 1.6
+    const wanted = CHASE.distance + 0.09 * Math.abs(bike.speed)
+    // The camera goes to a place in front of an obstacle, and never into one. The way back is slow.
+    const free = freeDistance(bike.x, bike.z, angle, wanted, 0.45)
+    const speed = state.distance > free ? 14 : 2.5
+    const distance = damp(state.distance, free, speed, step)
+    state.distance = pushOut(bike.x, bike.z, angle, distance, wanted, 0.15)
+    eye.set(bike.x - Math.sin(angle) * state.distance, 0, bike.z - Math.cos(angle) * state.distance)
+    eye.y = chaseHeight(eye.x, eye.z, bike.y, look.y * -2.2, state.distance, wanted)
+    target.set(
+      bike.x + Math.sin(state.yaw) * 0.9,
+      bike.y + CHASE.target,
+      bike.z + Math.cos(state.yaw) * 0.9
+    )
+    camera.position.lerp(eye, amount)
+    quaternion.setFromRotationMatrix(matrix.lookAt(eye, target, UP))
+    camera.quaternion.slerp(quaternion, amount)
   }
 
   return (

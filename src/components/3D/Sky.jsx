@@ -1,7 +1,16 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
-import { useEnvironment, useTexture } from '@react-three/drei'
-import { BackSide, FogExp2, MathUtils, Object3D, sRGBEncoding, Vector3 } from 'three'
+import { useFrame, useLoader, useThree } from '@react-three/fiber'
+import { useTexture } from '@react-three/drei/core/useTexture'
+import {
+  BackSide,
+  EquirectangularReflectionMapping,
+  FogExp2,
+  MathUtils,
+  Object3D,
+  sRGBEncoding,
+  Vector3
+} from 'three'
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { createMaterial } from './material'
 import { journey, shared } from './ride/journey'
 
@@ -16,8 +25,9 @@ export function Sky({ quality }) {
   const { scene } = useThree()
   const sun = useRef()
   const dome = useRef()
-  const photo = useTexture('/textures/sky.jpg')
-  const light = useEnvironment({ files: '/textures/sky_1k.hdr' })
+  const photo = useTexture('/textures/sky.webp')
+  const light = useLoader(RGBELoader, '/textures/sky.hdr')
+  light.mapping = EquirectangularReflectionMapping
   const uniforms = useMemo(() => {
     photo.encoding = sRGBEncoding
     photo.needsUpdate = true
@@ -115,7 +125,7 @@ export function Sky({ quality }) {
     </>
   )
 }
-useTexture.preload('/textures/sky.jpg')
+useTexture.preload('/textures/sky.webp')
 
 // Balls of one cloud: [x, y, z, radius]
 const PUFFS = [

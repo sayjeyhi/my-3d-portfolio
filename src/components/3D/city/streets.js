@@ -1,14 +1,24 @@
-import { CANAL, CROSSING_HALF, CROSSINGS, END, heightAt, RADIUS, STOPS, WATER_Y } from '../ride/map'
+import {
+  CANAL,
+  CROSSING_HALF,
+  CROSSINGS,
+  END,
+  FENCE,
+  heightAt,
+  HORIZON,
+  RADIUS,
+  STOP_WIDTH,
+  STOPS,
+  VIEW_END,
+  WATER_Y
+} from '../ride/map'
 import { addHouse } from './houses'
 import { createMesher } from './mesher'
+import { isInStairs } from './places'
 import { createRandom } from './random'
 
-/** The streets go on behind the last bollards, until the haze hides them. */
-export const VIEW_END = 168
 /** Width of the house with the office, in metres. */
 export const HOME_WIDTH = 5.4
-/** Width of the shops with the content. */
-export const STOP_WIDTH = 8
 
 const STREET = '#6d4a3d'
 const PAVEMENT = '#8b8780'
@@ -17,12 +27,25 @@ const ASPHALT = '#4a4b4c'
 const RED = '#8c3a30'
 const IRON = '#15181a'
 
-/** Parts of the map between the crossings: [from u, to u]. */
-const SEGMENTS = [
-  -VIEW_END,
-  ...CROSSINGS.flatMap(u => [u - CROSSING_HALF, u + CROSSING_HALF]),
-  VIEW_END
-].reduce((pairs, u, i, all) => (i % 2 ? [...pairs, [all[i - 1], u]] : pairs), [])
+/** Parts of the map between the crossings, up to `end`: [from u, to u]. */
+const segments = end =>
+  [-end, ...CROSSINGS.flatMap(u => [u - CROSSING_HALF, u + CROSSING_HALF]), end].reduce(
+    (pairs, u, i, all) => (i % 2 ? [...pairs, [all[i - 1], u]] : pairs),
+    []
+  )
+const SEGMENTS = segments(VIEW_END)
+const GROUND = segments(HORIZON)
+
+/**
+ * A street that crosses the canal ends at a small street with houses: [end of the crossing, front of the houses,
+ * turn of the houses].
+ */
+const CLOSINGS = [
+  [-30, -45, 0],
+  [61.4, 78, Math.PI]
+]
+/** Half of the length of such a row of houses. */
+export const CLOSING_HALF = 14
 
 /** Rows of houses: [front v, turn, stop in this row]. */
 export const ROWS = [
@@ -78,6 +101,21 @@ function upright({ quad }, material, [u0, u1], v, [y0, y1], side, color) {
   }
 }
 
+/** Upright face across the street at u. `side` 1 faces +u. */
+function across({ quad }, material, u, [v0, v1], [y0, y1], side, color) {
+  const [near, far] = side > 0 ? [v1, v0] : [v0, v1]
+  quad(
+    material,
+    [
+      [u, y0, near],
+      [u, y0, far],
+      [u, y1, far],
+      [u, y1, near]
+    ],
+    color
+  )
+}
+
 /** Raised pavement with a kerb. `side` is the side of the street. */
 function pavement(tools, range, [v0, v1], side) {
   const kerb = side > 0 ? v1 : v0
@@ -85,11 +123,19 @@ function pavement(tools, range, [v0, v1], side) {
   strip(tools, 'pavement', range, [low, high], 0.08, PAVEMENT)
   strip(tools, 'stone', range, side > 0 ? [high, kerb] : [kerb, low], 0.08, KERB)
   upright(tools, 'stone', range, kerb, [-0.02, 0.08], side, KERB)
+  across(tools, 'stone', range[0], [v0, v1], [-0.02, 0.08], -1, KERB)
+  across(tools, 'stone', range[1], [v0, v1], [-0.02, 0.08], 1, KERB)
 }
 
 function buildGround(mesher) {
   const { plan } = mesher
-  for (const range of SEGMENTS) {
+  // A layer under everything, so no gap between two parts shows the sky or the water
+  const under = [
+    [-64, CANAL[0] - 0.2],
+    [CANAL[1] + 0.2, 100]
+  ]
+  for (const range of under) strip(plan, 'street', [-HORIZON, HORIZON], range, -0.12, '#574840')
+  for (const range of GROUND) {
     // Back street
     pavement(plan, range, [-30, -28.7], 1)
     strip(plan, 'street', range, [-28.7, -23.3], 0, STREET)
@@ -112,10 +158,10 @@ function buildGround(mesher) {
     [1, CANAL[0]],
     [-1, CANAL[1]]
   ]) {
-    const all = [-VIEW_END, VIEW_END]
+    const all = [-HORIZON, HORIZON]
     const inner = edge - side * 0.36
     upright(plan, 'brick', all, edge, [WATER_Y - 1.5, 0.02], side, '#53443b')
-    for (const range of SEGMENTS) {
+    for (const range of GROUND) {
       strip(
         plan,
         'stone',
@@ -128,8 +174,14 @@ function buildGround(mesher) {
       upright(plan, 'stone', range, edge + side * 0.05, [-0.2, 0.14], side, KERB)
     }
   }
-  const long = [-VIEW_END, VIEW_END]
-  strip(plan, 'asphalt', long, [54.5, 59.5], 0, ASPHALT)
+  const long = [-HORIZON, HORIZON]
+  strip(plan, 'asphalt', [-FENCE, FENCE], [54.5, 59.5], 0, ASPHALT)
+  // Behind the fences the trams go on through grass, where no bike can ride
+  for (const range of [
+    [-HORIZON, -FENCE],
+    [FENCE, HORIZON]
+  ])
+    strip(plan, 'grass', range, [54.5, 59.5], 0, '#55703a')
   strip(plan, 'asphalt', long, [52.6, 54.4], 0.004, RED)
   strip(plan, 'asphalt', long, [59.6, 61.4], 0.004, RED)
   strip(plan, 'stone', long, [54.4, 54.5], 0.006, '#c9c6bd')
@@ -159,6 +211,8 @@ function buildGround(mesher) {
       for (const side of [-1, 1]) {
         const walk = side < 0 ? [u - 4, u - 3] : [u + 3, u + 4]
         strip(plan, 'pavement', walk, range, 0.08, PAVEMENT)
+        upright(plan, 'stone', walk, range[0], [-0.02, 0.08], -1, KERB)
+        upright(plan, 'stone', walk, range[1], [-0.02, 0.08], 1, KERB)
         const edge = u + side * 3
         // The kerb looks to the middle of the street
         const [near, far] = side > 0 ? range : [range[1], range[0]]
@@ -173,6 +227,35 @@ function buildGround(mesher) {
           KERB
         )
       }
+    }
+    for (const [end, front, turn] of CLOSINGS) {
+      const side = turn ? -1 : 1
+      const kerb = front + side * 1.5
+      const row = [u - CLOSING_HALF, u + CLOSING_HALF]
+      // From the crossing along the corner houses, and the small street in front of the row
+      const corner = turn ? 73 : -40
+      strip(
+        plan,
+        'street',
+        [u - 4, u + 4],
+        [end, corner].sort((a, b) => a - b),
+        0.002,
+        STREET
+      )
+      strip(
+        plan,
+        'street',
+        row,
+        [corner, kerb].sort((a, b) => a - b),
+        0.002,
+        STREET
+      )
+      pavement(
+        plan,
+        row,
+        [front, kerb].sort((a, b) => a - b),
+        side
+      )
     }
     // A zebra at both ends of the tram street
     for (let i = 0; i < 6; i++)
@@ -190,7 +273,27 @@ function buildBridge({ plan }, u, lane) {
   strip(plan, 'street', lane, [from, to], 0.004, STREET)
   for (const side of [-1, 1]) {
     const edge = u + side * 4
-    strip(plan, 'pavement', side < 0 ? [edge, u - 3] : [u + 3, edge], [from, to], 0.1, PAVEMENT)
+    const walk = side < 0 ? [edge, u - 3] : [u + 3, edge]
+    strip(plan, 'pavement', walk, [from, to], 0.1, PAVEMENT)
+    upright(plan, 'stone', walk, from, [-0.05, 0.1], -1, KERB)
+    upright(plan, 'stone', walk, to, [-0.05, 0.1], 1, KERB)
+    // The outer side, where the bridge is above the street
+    for (const [a, b] of [
+      [from, CANAL[0]],
+      [CANAL[1], to]
+    ]) {
+      const [p, q] = side > 0 ? [b, a] : [a, b]
+      plan.quad(
+        'stone',
+        [
+          [edge, -0.05, p],
+          [edge, -0.05, q],
+          [edge, heightAt(u, q) + 0.1, q],
+          [edge, heightAt(u, p) + 0.1, p]
+        ],
+        KERB
+      )
+    }
   }
   // Kerbs between the pavements and the street
   for (let i = 0; i < 24; i++) {
@@ -336,10 +439,18 @@ function splitRow(random, from, to) {
   })
 }
 
-/** All solid parts of the city that do not move, in blocks. The camera skips blocks that it does not see. */
+/**
+ * All solid parts of the city that do not move, in blocks. The camera skips blocks that it does not see.
+ * `doors` are the places [u, v, half of the width, depth of the stairs] that must stay free.
+ */
 export function buildBlocks() {
   const random = createRandom(29)
   const blocks = []
+  const doors = []
+  const house = (mesher, u, front, turn, y, options) => {
+    const { x, half, out } = addHouse(mesher.standing(u, front, turn, y), random, options)
+    doors.push([u + (Math.cos(turn) * x * RADIUS) / (RADIUS + front), front, half, out])
+  }
 
   const ground = createMesher()
   buildGround(ground)
@@ -361,7 +472,7 @@ export function buildBlocks() {
         const [start, end] = parts[index]
         const [left, right] = [stop.shop - STOP_WIDTH / 2, stop.shop + STOP_WIDTH / 2]
         parts.splice(index, 1, [start, left], [right, end])
-        addHouse(mesher.standing(stop.shop, front, turn), random, {
+        house(mesher, stop.shop, front, turn, 0, {
           width: (STOP_WIDTH * (RADIUS + front)) / RADIUS - 0.03,
           ground: 'shop',
           sign: stop.label.toUpperCase(),
@@ -376,7 +487,7 @@ export function buildBlocks() {
             c => Math.abs(Math.abs(u - c) - width / 2 - CROSSING_HALF) < 0.1
           )
           const shops = row >= 4 ? 0.75 : row === 3 ? 0.35 : 0.14
-          addHouse(mesher.standing(u, front, turn, random.between(-0.02, 0)), random, {
+          house(mesher, u, front, turn, random.between(-0.02, 0), {
             width: (width * (RADIUS + front)) / RADIUS - 0.03,
             ground: random.chance(shops) ? 'shop' : 'house',
             corner: isCorner
@@ -386,6 +497,18 @@ export function buildBlocks() {
       blocks.push(mesher.build())
     }
   })
+
+  for (const crossing of CROSSINGS) {
+    const mesher = createMesher()
+    for (const [, front, turn] of CLOSINGS) {
+      splitRow(random, crossing - CLOSING_HALF, crossing + CLOSING_HALF).forEach(({ u, width }) => {
+        house(mesher, u, front, turn, 0, {
+          width: (width * (RADIUS + front)) / RADIUS - 0.03
+        })
+      })
+    }
+    blocks.push(mesher.build())
+  }
 
   // Walls that close the gardens
   const walls = createMesher()
@@ -405,6 +528,7 @@ export function buildBlocks() {
   }
   // Iron posts of Amsterdam along the pavements, and a row that closes each street
   const post = (u, v) => {
+    if (isInStairs(doors, u, v, 0.085)) return
     const tools = walls.standing(u, v)
     tools.pipe(
       'paint',
@@ -412,9 +536,10 @@ export function buildBlocks() {
         [0, 0, 0],
         [0, 0.78, 0],
         [0, 0.86, 0],
-        [0, 0.95, 0]
+        [0, 0.95, 0],
+        [0, 0.96, 0]
       ],
-      [0.085, 0.07, 0.085, 0.04],
+      [0.085, 0.07, 0.085, 0.04, 0],
       '#5a2320',
       8
     )
@@ -426,101 +551,61 @@ export function buildBlocks() {
     if (Math.abs(u) > 3 && isFree(STOPS.contact)) post(u, 1.5)
     if (isFree(STOPS.projects)) post(u, 27.5)
   }
-  for (const u of [-END + 2.6, END - 2.6]) {
-    for (const [from, to] of [
-      [-28.4, -23.6],
-      [2, 7],
-      [22, 27],
-      [52.8, 61.2]
+  /** Red and white board between two posts. `part` is a sixth of its length. */
+  const board = ({ box }, part) => {
+    for (let i = 0; i < 6; i++)
+      box(
+        'paint',
+        [(i - 3) * part, 0.5, -0.025],
+        [(i - 2) * part, 0.72, 0.025],
+        i % 2 ? '#f1ede4' : '#c8402f'
+      )
+  }
+  // Fences close the streets for bikes. Walkers pass beside them, trams pass between them
+  for (const side of [-1, 1]) {
+    for (const [from, count] of [
+      [-28.4, 4],
+      [2.9, 3],
+      [22.4, 3],
+      [52.95, 1],
+      [59.85, 1]
     ]) {
-      for (let v = from; v <= to; v += 1.2) {
-        if (TRACKS.every(track => Math.abs(v - track) > 1)) post(u, v)
+      for (let i = 0; i <= count; i++) post(side * FENCE, from + i * 1.2)
+      for (let i = 0; i < count; i++)
+        board(walls.standing(side * FENCE, from + (i + 0.5) * 1.2, Math.PI / 2), 0.2)
+    }
+    // No entry: a red sign with a white bar on both sides of the tracks
+    for (const v of [54.3, 59.7]) {
+      const sign = walls.standing(side * (END + 0.5), v, (-side * Math.PI) / 2)
+      const disc = Array.from({ length: 24 }, (_, i) => {
+        const angle = (i / 24) * Math.PI * 2
+        return [0.3 * Math.cos(angle), 2.2 + 0.3 * Math.sin(angle)]
+      })
+      sign.pipe(
+        'metal',
+        [
+          [0, 0, 0],
+          [0, 2.45, 0]
+        ],
+        0.03,
+        '#8d9196'
+      )
+      sign.face('paint', disc, 0.04, '#c4202b')
+      sign.face('paint', disc, 0.035, '#8d9196', true)
+      sign.box('paint', [-0.21, 2.15, 0.04], [0.21, 2.25, 0.046], '#f4f2ec', 'b')
+    }
+  }
+  // The small streets behind the tram street and behind the back street are closed for bikes
+  for (const u of CROSSINGS) {
+    for (const v of [-30.3, 63.1]) {
+      // The posts stand on the curve, so the space between two of them depends on v
+      const part = (0.4 * (RADIUS + v)) / RADIUS
+      for (const side of [-3.6, -1.2, 1.2, 3.6]) post(u + side, v)
+      for (const side of [-2.4, 0, 2.4]) {
+        board(walls.standing(u + side, v), part)
       }
     }
   }
   blocks.push(walls.build())
-  return blocks
-}
-
-/** Places [u, v, turn, size] of trees and objects along the streets. */
-export function placeObjects() {
-  const random = createRandom(7)
-  const places = {
-    trees: [],
-    lamps: [],
-    bikes: [],
-    cars: [],
-    benches: [],
-    planters: [],
-    plants: [],
-    tables: [],
-    carts: [],
-    barrels: []
-  }
-  const isBlocked = u => CROSSINGS.some(crossing => Math.abs(u - crossing) < 5.5)
-
-  for (const [v, water] of [
-    [6.7, 1],
-    [22.3, -1]
-  ]) {
-    let i = 0
-    for (let u = -VIEW_END + 4; u < VIEW_END - 4; u += 3.1, i++) {
-      if (isBlocked(u) || (v < 10 ? Math.abs(u) < 2 : Math.abs(u - 3) < 6)) continue
-      const shop = v < 10 ? STOPS.contact.shop : STOPS.projects.shop
-      const slot = i % 6
-      if (Math.abs(u - shop) < 8 && slot !== 5) continue
-      if (slot === 0 || slot === 3)
-        places.trees.push([u, v, random.between(0, 6), random.between(0.85, 1.2)])
-      else if (slot === 5) places.lamps.push([u, v, water > 0 ? Math.PI : 0, 1])
-      else if (slot === 1 && random.chance(0.2))
-        places.benches.push([u, v, water > 0 ? 0 : Math.PI, 1])
-      else if (slot === 4 && random.chance(0.22))
-        places.cars.push([u - 1.2, v - water * 0.55, Math.PI / 2, 1])
-      else {
-        // A group of parked bikes against the edge
-        const count = Math.floor(random.between(1, 5))
-        for (let k = 0; k < count; k++) {
-          places.bikes.push([
-            u - 0.9 + k * 0.55,
-            v - water * 0.1,
-            (water > 0 ? 0 : Math.PI) + random.between(-0.25, 0.25),
-            1
-          ])
-        }
-      }
-    }
-  }
-  for (const u of CROSSINGS) {
-    // Bikes against the railings of the bridges
-    for (const side of [-1, 1]) {
-      for (const v of [11, 12.9, 16, 18.2])
-        if (random.chance(0.7))
-          places.bikes.push([u + side * 3.65, v, random.chance(0.5) ? 0 : Math.PI, 1])
-    }
-  }
-  for (let u = -END; u < END; u += 4.2) {
-    if (isBlocked(u) || Math.abs(u) < 5) continue
-    if (Object.values(STOPS).some(({ shop }) => Math.abs(shop - u) < STOP_WIDTH / 2 + 1)) continue
-    for (const [v, turn] of [
-      [0.35, 0],
-      [28.65, Math.PI],
-      [51.4, 0],
-      [62.6, Math.PI]
-    ]) {
-      const kind = random.next()
-      if (kind < 0.16) places.planters.push([u, v, turn, 1])
-      else if (kind < 0.34)
-        places.plants.push([u, v, random.between(0, 6), random.between(0.8, 1.1)])
-      else if (kind < 0.42 && v > 20) places.tables.push([u, v, turn + Math.PI / 2, 1])
-      else if (kind < 0.46) places.barrels.push([u, v, random.between(0, 6), 0.8])
-      else if (kind < 0.6)
-        places.bikes.push([u, v + (turn ? -0.1 : 0.1), Math.PI / 2 + random.between(-0.1, 0.1), 1])
-    }
-  }
-  for (let u = -VIEW_END + 8; u < VIEW_END; u += 24) {
-    if (isBlocked(u)) continue
-    places.lamps.push([u, 52.45, 0, 1], [u + 8, 61.55, Math.PI, 1])
-  }
-  places.carts.push([52.5, 28.1, Math.PI, 1], [-29, 51.9, 0, 1])
-  return places
+  return { blocks, doors }
 }

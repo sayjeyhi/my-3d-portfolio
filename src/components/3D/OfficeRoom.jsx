@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { RoundedBox } from '@react-three/drei'
+import { RoundedBox } from '@react-three/drei/core/RoundedBox'
 import { MathUtils } from 'three'
 import { createMaterial } from './material'
 import { ParticleField } from './ParticleField'

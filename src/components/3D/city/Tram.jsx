@@ -1,13 +1,16 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { angleAt, bend } from '../ride/map'
+import { angleAt, bend, HORIZON, RADIUS } from '../ride/map'
+import { obstacles } from '../ride/chase'
 import { bike, shared } from '../ride/journey'
 import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
-import { TRACKS, VIEW_END } from './streets'
+import { TRACKS } from './streets'
 
 const CAR = 7.6
 const SPEED = 7
+/** Middles of the circles that keep the camera out of a car. */
+const PARTS = [-2.9, -1.45, 0, 1.45, 2.9]
 
 function buildCar(kind) {
   const mesher = createMesher()
@@ -66,18 +69,21 @@ function buildCar(kind) {
         '#ffffff'
       )
     }
-  } else
-    quad(
-      'cloth',
-      [
-        [half, 0.4, 1.05],
-        [half, 0.4, -1.05],
-        [half, 2.9, -1.05],
-        [half, 2.9, 1.05]
-      ],
-      '#26282a'
-    )
+  }
   if (kind === 'middle') {
+    // Folded bellows to both other cars. They are narrower than the cars and end inside of them,
+    // so no two faces share a plane.
+    for (const end of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const [x, wide] = [half - 0.04 + i * 0.1, i % 2 ? 1 : 1.07]
+        box(
+          'cloth',
+          [end > 0 ? x : -x - 0.1, 1.95 - 1.3 - wide * 0.2, -wide],
+          [end > 0 ? x + 0.1 : -x, 1.95 + 0.75 + (wide - 1), wide],
+          i % 2 ? '#1d1f21' : '#2c2f32'
+        )
+      }
+    }
     pipe(
       'metal',
       [
@@ -124,6 +130,14 @@ export function Trams() {
     { u: 95, speed: SPEED, direction: -1, v: TRACKS[0] }
   ])
 
+  useEffect(() => {
+    obstacles.trams = Array.from({ length: 6 * PARTS.length }, () => ({
+      x: 1e6,
+      z: 1e6,
+      radius: 1.4
+    }))
+  }, [])
+
   useFrame((_, delta) => {
     const step = shared.isStill ? 0 : Math.min(delta, 0.1)
     state.current.forEach((tram, i) => {
@@ -132,14 +146,20 @@ export function Trams() {
       tram.speed +=
         ((isBlocked ? 0 : SPEED) - tram.speed) * (1 - Math.exp(-(isBlocked ? 3 : 0.8) * step))
       tram.u += tram.speed * tram.direction * step
-      if (tram.u * tram.direction > VIEW_END) tram.u = -VIEW_END * tram.direction
+      if (tram.u * tram.direction > HORIZON) tram.u = -HORIZON * tram.direction
+      // The street is a wide arc, so a metre on the plan is more than a metre on the ground
+      const metre = RADIUS / (RADIUS + tram.v)
       for (let k = 0; k < 3; k++) {
         const group = groups.current[i * 3 + k]
         // Car 0 leads, car 2 looks back
-        const u = tram.u + (1 - k) * CAR * tram.direction
+        const u = tram.u + (1 - k) * CAR * metre * tram.direction
         const [x, z] = bend(u, tram.v)
         const looksForward = k < 2 === tram.direction > 0
         group.position.set(x, 0, z)
+        PARTS.forEach((offset, n) => {
+          const [cx, cz] = bend(u + offset * metre, tram.v)
+          Object.assign(obstacles.trams[(i * 3 + k) * PARTS.length + n] ?? {}, { x: cx, z: cz })
+        })
         group.rotation.y = angleAt(u) + (looksForward ? 0 : Math.PI)
       }
     })

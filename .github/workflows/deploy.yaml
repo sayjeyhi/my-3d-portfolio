@@ -28,10 +28,26 @@ jobs:
       - name: Install packages
         run: bun i
 
+      - name: Check the code style
+        run: |
+          bun run lint
+          bun run format:check
+
+      - name: Test
+        run: node --test src/components/3D/ride/ride.test.js
+
+      - name: Test in a browser
+        run: |
+          bunx playwright install --with-deps chromium
+          bun run test:browser
+
       - name: Build 🧩
         run: bun run build
         env:
           CI: true
+
+      - name: Check the size of the first load and the public files
+        run: node scripts/check-size.mjs
 
       - name: Deploy 🚀
         uses: JamesIves/github-pages-deploy-action@3.6.2
@@ -40,3 +56,6 @@ jobs:
           BRANCH: gh-pages
           FOLDER: dist
           CLEAN: true # Automatically remove deleted files from the deploy branch
+
+      - name: Check the first load of the public site
+        run: node scripts/check-transfer.mjs "https://$(cat public/CNAME)/" dist

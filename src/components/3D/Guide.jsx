@@ -12,12 +12,16 @@ import {
   Vector2,
   Vector3
 } from 'three'
+import { obstacles } from './ride/chase'
 import { bike, journey, shared } from './ride/journey'
 import { angleAt, bend, heightAt, isFree, routeTo, STOPS, stopAt, unbend, wrap } from './ride/map'
 
 /** Seconds without a move before the directions appear. */
 const WAIT = 3
-/** Thickness of an arrow in metres. */
+/** Seconds that the arrows stay after the bike starts, so the visitor can follow them. */
+const STAY = 2.5
+/** Height of the arrows above the street. */
+const FLOAT = 0.35
 const THICKNESS = 0.08
 /** Metres of the way that have arrows, and metres between two arrows. */
 const LENGTH = 46
@@ -109,13 +113,16 @@ const forward = new Vector3()
 
 /**
  * Directions for a visitor who stands still: a signpost in front of the bike and arrows on the street to each stop.
- * They come out of the ground after three seconds and go away when the bike moves.
+ * They appear after three seconds. When the bike moves, the post goes away at once and the arrows a little later.
  */
 export function Guide() {
   const arrows = useRef()
   const post = useRef()
   const boards = useRef([])
-  const state = useMemo(() => ({ idle: 0, amount: 0, isShown: false, places: [] }), [])
+  const state = useMemo(
+    () => ({ idle: 0, amount: 0, arrows: 0, moving: 0, isShown: false, places: [] }),
+    []
+  )
   const uniforms = useMemo(() => ({ uAmount: { value: 0 }, uTime: shared.uTime }), [])
   const geometry = useMemo(createArrow, [])
   const labels = useMemo(
@@ -154,7 +161,7 @@ export function Guide() {
           // On a bridge the arrows lie on the slope
           const [du, dv] = [Math.sin(turn) * 0.4, Math.cos(turn) * 0.4]
           const rise = heightAt(u + du, v + dv) - heightAt(u - du, v - dv)
-          dummy.position.set(x, heightAt(u, v) + 0.06, z)
+          dummy.position.set(x, heightAt(u, v) + FLOAT, z)
           dummy.rotation.set(-Math.atan2(rise, 0.8), turn + angleAt(u), 0, 'YXZ')
         } else dummy.position.set(0, -50, 0)
         dummy.updateMatrix()
@@ -173,18 +180,19 @@ export function Guide() {
     arrows.current.instanceColor.needsUpdate = true
 
     // The post stands where the visitor looks, a little to the left. At a wall it comes closer.
+    // In the view from behind it stands in front of the rider.
     camera.getWorldDirection(forward)
-    const angle = Math.atan2(forward.x, forward.z) + 0.13
-    let away = 4.6
+    const { isThirdPerson } = journey
+    const from = isThirdPerson ? bike : camera.position
+    const angle = (isThirdPerson ? bike.heading : Math.atan2(forward.x, forward.z)) + 0.13
+    let away = isThirdPerson ? 4 : 4.6
     let [x, z] = [0, 0]
     do {
-      ;[x, z] = [
-        camera.position.x + Math.sin(angle) * away,
-        camera.position.z + Math.cos(angle) * away
-      ]
+      ;[x, z] = [from.x + Math.sin(angle) * away, from.z + Math.cos(angle) * away]
       away -= 0.3
-    } while (away > 2.6 && !isFree(...unbend(x, z)))
+    } while (away > (isThirdPerson ? 2 : 2.6) && !isFree(...unbend(x, z)))
     post.current.position.set(x, heightAt(...unbend(x, z)), z)
+    obstacles.signs = [{ x, z, radius: BOARD[0] / 2 }]
     post.current.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z)
   }
 
@@ -203,8 +211,14 @@ export function Guide() {
       ? 0
       : MathUtils.damp(state.amount, isShown ? 1 : 0, isShown ? 3.5 : 7, step)
     const { amount } = state
-    uniforms.uAmount.value = amount
-    arrows.current.visible = post.current.visible = amount > 0.01
+    state.moving = isShown ? 0 : state.moving + step
+    if (journey.travel || journey.phase !== 'ride') state.arrows = 0
+    else if (isShown || state.moving > STAY)
+      state.arrows = MathUtils.damp(state.arrows, isShown ? 1 : 0, 3.5, step)
+    uniforms.uAmount.value = state.arrows
+    arrows.current.visible = state.arrows > 0.01
+    post.current.visible = amount > 0.01
+    if (!post.current.visible) obstacles.signs = []
     // The post grows a little too far and comes back
     post.current.scale.setScalar(Math.max(0.001, amount * (1 + 0.35 * Math.sin(amount * Math.PI))))
   })

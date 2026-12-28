@@ -15,11 +15,12 @@ import {
   Vector3
 } from 'three'
 import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { angleAt, bend, heightAt, unbend } from '../ride/map'
+import { angleAt, bend, FENCE, heightAt, unbend, VIEW_END } from '../ride/map'
+import { obstacles } from '../ride/chase'
 import { bike as rider, shared } from '../ride/journey'
 import { buildStreetBike } from '../Bicycle'
+import { walkWay } from './places'
 import { createRandom } from './random'
-import { VIEW_END } from './streets'
 
 const COATS = [
   '#2b3440',
@@ -293,6 +294,33 @@ function createPersonMaterials(isRiding) {
   return [material, depth]
 }
 
+/** Material of the bikes on the street. The pedals and the wheels turn with the phase of the legs. */
+function createBikeMaterial() {
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 })
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec3 aSpin;
+        attribute float aPhase;
+        vec2 spin(vec2 p) {
+          float s = sin(aPhase * aSpin.z), c = cos(aPhase * aSpin.z);
+          return vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+        }`
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        '#include <beginnormal_vertex>\nobjectNormal.yz = spin(objectNormal.yz);'
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\ntransformed.yz = aSpin.xy + spin(transformed.yz - aSpin.xy);'
+      )
+  }
+  return material
+}
+
 // [v, direction along u] of the lanes. Traffic keeps to the right.
 const WALKERS = [
   [2.05, 1],
@@ -309,30 +337,50 @@ const CYCLISTS = [
   [2.75, -1],
   [26, 1],
   [24.2, -1],
-  [60.5, 1],
-  [53.4, -1],
-  [60.5, 1],
-  [53.4, -1]
+  [60.4, 1],
+  [53.6, -1],
+  [60.4, 1],
+  [53.6, -1]
+]
+/** Cyclists turn around before the fences and ride back in the other lane of their street. */
+const CYCLE_END = FENCE - 7
+const otherLane = lane => CYCLISTS[CYCLISTS.findIndex(([v]) => v === lane) ^ 1][0]
+/** The pavements: [front of the houses, side of the street, distance from the wall to the street]. */
+const PAVEMENTS = [
+  [0, 1, 1.7],
+  [29, -1, 1.7],
+  [51, 1, 1.6],
+  [63, -1, 1.6]
 ]
 
-function createCrowd(count, lanes, speeds, seed) {
+function createCrowd(count, lanes, speeds, seed, radius, end) {
   const random = createRandom(seed)
   return Array.from({ length: count }, (_, i) => {
     const [v, direction] = lanes[i % lanes.length]
     return {
-      u: random.between(-VIEW_END, VIEW_END),
+      u: random.between(-end, end),
       v: v + random.between(-0.15, 0.15),
-      lane: v * direction,
+      home: v,
+      /** Share of the turn at the end of the street that is done, or null. */
+      turn: null,
+      from: 0,
       direction,
       pace: random.between(...speeds),
       speed: 1,
       size: random.between(0.94, 1.06),
       phase: random.between(0, 6),
       aside: 0,
+      // Place in the world, for the camera
+      x: 1e6,
+      z: 1e6,
+      radius,
       colors: COLORS.map(random.pick)
     }
   })
 }
+
+const pavementOf = v =>
+  PAVEMENTS.findIndex(([front, side]) => (v - front) * side > 0 && Math.abs(v - front) < 3)
 
 const dummy = new Object3D()
 const INSTANCED = ['aPhase', 'aCoat', 'aLeg', 'aSkin', 'aHair']
@@ -344,14 +392,27 @@ function gapSpeed(people, person, isRiding) {
   if (!isRiding) return 1
   let gap = Infinity
   for (const other of people) {
-    if (other === person || other.lane !== person.lane) continue
+    if (other === person || other.home !== person.home) continue
     const ahead = (other.u - person.u) * person.direction
     if (ahead >= 0) gap = Math.min(gap, ahead)
   }
   return (gap - 2.4) / 2
 }
 
-function Crowd({ people, isRiding, children }) {
+/** True when nobody else turns at this end of the street and no tram comes. */
+function canTurn(people, { home, u }) {
+  const lanes = [home, otherLane(home)]
+  if (people.some(other => other.turn !== null && lanes.includes(other.home) && other.u * u > 0))
+    return false
+  const middle = (lanes[0] + lanes[1]) / 2
+  if (middle < 50) return true
+  const [x, z] = bend(u, middle)
+  return obstacles.trams.every(tram => Math.hypot(tram.x - x, tram.z - z) > 25)
+}
+
+function Crowd({ people, isRiding, taken, children }) {
+  const ways = useMemo(() => taken && PAVEMENTS.map(([front]) => walkWay(taken, front)), [taken])
+
   const mesh = useRef()
   const extra = useRef()
   const [geometry, [material, depth]] = useMemo(() => {
@@ -368,9 +429,12 @@ function Crowd({ people, isRiding, children }) {
     return [person, createPersonMaterials(isRiding)]
   }, [])
   useLayoutEffect(() => {
+    obstacles[isRiding ? 'cyclists' : 'walkers'] = people
     extra.current = mesh.current.parent.children.find(
       child => child !== mesh.current && child.isInstancedMesh
     )
+    // The pedals turn with the legs
+    extra.current?.geometry.setAttribute('aPhase', geometry.attributes.aPhase)
   }, [])
 
   useFrame(({ camera }, delta) => {
@@ -382,32 +446,70 @@ function Crowd({ people, isRiding, children }) {
     // The haze hides people who are far away. They walk on, but nobody draws them.
     let i = 0
     people.forEach(person => {
+      const isAtEnd = isRiding && person.turn === null && person.u * person.direction > CYCLE_END
+      const isWaiting = isAtEnd && !canTurn(people, person)
+      if (isAtEnd && !isWaiting) {
+        const lane = otherLane(person.home)
+        Object.assign(person, {
+          turn: 0,
+          from: person.v,
+          v: person.v - person.home + lane,
+          home: lane,
+          direction: -person.direction
+        })
+      }
       const { direction, v } = person
       const ahead = (rider.u - person.u) * direction
       const beside = rider.v - v
       // People step aside, cyclists wait behind the visitor
       const isClose = Math.abs(ahead) < 4 && Math.abs(beside) < 1.3
       const isBehind = isRiding && ahead > 0 && ahead < 6 && Math.abs(beside) < 1.1
-      const limit = isBehind ? rider.speed / person.pace : gapSpeed(people, person, isRiding)
+      const limit = isWaiting
+        ? 0
+        : isBehind
+        ? rider.speed / person.pace
+        : gapSpeed(people, person, isRiding)
       person.speed += (Math.min(1, Math.max(0, limit)) - person.speed) * Math.min(1, 3 * step)
-      const outside = isRiding
-        ? Math.sign(-beside || 1)
-        : [2.05, 52.05].some(lane => Math.abs(v - lane) < 1)
-        ? -1
-        : 1
+      const outside = isRiding ? Math.sign(-beside || 1) : -PAVEMENTS[pavementOf(v)][1]
       person.aside +=
         ((isClose ? outside * (isRiding ? 0.8 : 1) : 0) - person.aside) * Math.min(1, 4 * step)
       const move = person.pace * person.speed * step
-      person.u += move * direction
+      if (person.turn === null) person.u += move * direction
+      else {
+        person.turn += move / ((Math.PI / 2) * Math.abs(v - person.from))
+        if (person.turn >= 1) person.turn = null
+      }
       if (person.u * direction > VIEW_END) person.u = -VIEW_END * direction
       // One turn of the phase is two steps, or one turn of the pedals
       person.phase = (person.phase + move * (isRiding ? 1.25 : 4.2)) % (Math.PI * 2)
-      const lane = v + person.aside
-      if (Math.abs(person.u - eyeU) > SIGHT || Math.abs(lane - eyeV) > SIGHT) return
-      const [x, z] = bend(person.u, lane)
-      const onPavement = !isRiding && (lane < 1.7 || lane > 27.3) && (lane < 52.6 || lane > 61.4)
-      dummy.position.set(x, heightAt(person.u, lane) + (onPavement ? 0.08 : 0), z)
-      dummy.rotation.set(0, angleAt(person.u) + (direction * Math.PI) / 2, 0)
+      let { u } = person
+      let lane = v + person.aside
+      let heading = (direction * Math.PI) / 2
+      let raised = 0
+      if (person.turn !== null) {
+        // Half a circle from the old lane to the new one
+        const angle = person.turn * Math.PI
+        const radius = (v - person.from) / 2
+        u -= direction * Math.abs(radius) * Math.sin(angle)
+        lane = person.from + radius * (1 - Math.cos(angle)) + person.aside
+        heading = Math.atan2(-direction * Math.cos(angle), Math.sign(radius) * Math.sin(angle))
+      } else if (!isRiding) {
+        // Around the stairs, the lamps and the objects at the wall
+        const index = pavementOf(v)
+        const [front, side, kerb] = PAVEMENTS[index]
+        const way = at => Math.max(side * (v + person.aside - front), ways[index](at))
+        lane = front + side * way(u)
+        heading = Math.atan2(
+          direction * 0.6,
+          side * (way(u + direction * 0.3) - way(u - direction * 0.3))
+        )
+        raised = 0.08 * MathUtils.clamp((kerb - way(u)) / 0.2 + 0.5, 0, 1)
+      }
+      if (Math.abs(u - eyeU) > SIGHT || Math.abs(lane - eyeV) > SIGHT) return
+      const [x, z] = bend(u, lane)
+      Object.assign(person, { x, z })
+      dummy.position.set(x, heightAt(u, lane) + raised, z)
+      dummy.rotation.set(0, angleAt(u) + heading, 0)
       dummy.scale.setScalar(person.size)
       dummy.updateMatrix()
       mesh.current.setMatrixAt(i, dummy.matrix)
@@ -438,17 +540,15 @@ function Crowd({ people, isRiding, children }) {
   )
 }
 
-export function People() {
-  const walkers = useMemo(() => createCrowd(72, WALKERS, [1.05, 1.6], 91), [])
-  const cyclists = useMemo(() => createCrowd(26, CYCLISTS, [3.6, 5.2], 53), [])
+/** `taken` are the parts of the walls with stairs and objects, from `placeObjects`. */
+export function People({ taken }) {
+  const walkers = useMemo(() => createCrowd(72, WALKERS, [1.05, 1.6], 91, 0.4, VIEW_END), [])
+  const cyclists = useMemo(() => createCrowd(16, CYCLISTS, [3.6, 5.2], 53, 0.6, CYCLE_END), [])
   const bikeModel = useMemo(() => buildStreetBike(), [])
-  const bikeMaterial = useMemo(
-    () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }),
-    []
-  )
+  const bikeMaterial = useMemo(createBikeMaterial, [])
   return (
     <>
-      <Crowd people={walkers} />
+      <Crowd people={walkers} taken={taken} />
       <Crowd people={cyclists} isRiding>
         <instancedMesh
           args={[bikeModel, bikeMaterial, cyclists.length]}

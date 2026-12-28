@@ -1,7 +1,40 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import { bend, CROSSINGS, heightAt, isFree, routeTo, START, stopAt, STOPS, unbend } from './map.js'
+import test, { after } from 'node:test'
+import { createServer } from 'vite'
+import { isInStairs, placeObjects, walkWay } from '../city/places.js'
+import {
+  CHASE,
+  chaseHeight,
+  fixObstacles,
+  freeDistance,
+  hitsTram,
+  NEAREST,
+  obstacles,
+  pushOut
+} from './chase.js'
+import { isComplete, newGame, readGame, tulipAt, TULIPS } from './game.js'
+import {
+  angleAt,
+  bend,
+  CROSSINGS,
+  heightAt,
+  isFree,
+  isOpen,
+  routeTo,
+  START,
+  stopAt,
+  STOPS,
+  STREETS,
+  unbend,
+  wrap
+} from './map.js'
 import { createBike, MAX_SPEED, moveBike } from './physics.js'
+
+// The code of the houses needs Vite to load. It knows where the doors are
+const vite = await createServer({ server: { middlewareMode: true, ws: false }, logLevel: 'error' })
+after(() => vite.close())
+const { buildBlocks } = await vite.ssrLoadModule('/src/components/3D/city/streets.js')
+const { doors } = buildBlocks()
 
 const near = (a, b, distance = 1e-6) => assert.ok(Math.abs(a - b) < distance, `${a} is not ${b}`)
 
@@ -53,6 +86,31 @@ test('without steering the bike follows the curve of the quay', () => {
   assert.ok(bike.speed > 6)
 })
 
+test('the bike can make a U-turn on every street, at any speed and to both sides', () => {
+  for (const [name, [from, to]] of Object.entries(STREETS)) {
+    for (const v of [from, (from + to) / 2, to]) {
+      for (const speed of [0, 3, MAX_SPEED]) {
+        for (const steer of [-1, 1]) {
+          const bike = createBike({ u: 45, v, turn: Math.PI / 2 })
+          bike.speed = speed
+          const goal = bike.heading + Math.PI
+          let time = 0
+          while (Math.abs(wrap(goal - bike.heading)) > 0.15 && time < 10) {
+            moveBike(bike, { throttle: 1, steer }, 1 / 60)
+            time += 1 / 60
+          }
+          const label = `${name}, v ${v}, speed ${speed}, steer ${steer}`
+          assert.ok(time < 3, `${label}: ${time.toFixed(1)} s`)
+          // After the turn the bike rides back
+          const { u } = bike
+          for (let k = 0; k < 120; k++) moveBike(bike, { throttle: 1 }, 1 / 60)
+          assert.ok(bike.u < u - 4, `${label}: did not ride back`)
+        }
+      }
+    }
+  }
+})
+
 test('a bike in front of a wall stops and can go back', () => {
   const bike = createBike({ u: 0, v: 4, turn: Math.PI })
   for (let k = 0; k < 300; k++) moveBike(bike, { throttle: 1 }, 1 / 60)
@@ -96,5 +154,219 @@ test('a route stays on the streets and ends at the shop', () => {
           assert.ok(isFree(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t), `${name} from ${u}, ${v}`)
       }
     }
+  }
+})
+
+test('every tulip is on a street, and a bike there finds it once', () => {
+  TULIPS.forEach(([u, v], i) => {
+    assert.ok(isFree(u, v), `tulip ${i} is not on a street`)
+    assert.equal(tulipAt(u, v, []), i)
+    assert.equal(tulipAt(u, v, [i]), -1)
+  })
+})
+
+test('the game is complete with all tulips and all stops', () => {
+  const game = { ...newGame(), tulips: TULIPS.map((_, i) => i), stops: Object.keys(STOPS) }
+  assert.ok(isComplete(game))
+  assert.ok(!isComplete({ ...game, stops: ['talks'] }))
+  assert.ok(!isComplete({ ...game, tulips: [0] }))
+})
+
+test('a damaged save gives a clean game', () => {
+  for (const saved of [null, 'text', 4, [], { tulips: 'x', seconds: -3, stops: { a: 1 } }]) {
+    assert.deepEqual(readGame(saved), newGame())
+  }
+  assert.deepEqual(
+    readGame({ tulips: [1, 1, 99, 'length'], stops: ['talks', 'toString'], seconds: 12 }),
+    {
+      tulips: [1],
+      stops: ['talks'],
+      seconds: 12,
+      isFinished: false
+    }
+  )
+  assert.equal(readGame({ isFinished: true }).isFinished, false)
+})
+
+test('the camera can stand in the streets and above the canal, not in the houses', () => {
+  assert.ok(isOpen(START.u, START.v))
+  assert.ok(isOpen(0, 14))
+  assert.ok(!isOpen(0, -10))
+  assert.ok(!isOpen(50, 40))
+})
+
+/** Checks the view from behind for a rider at u, v: each view that the mouse can give, in both directions. */
+function sweepCamera(u, v) {
+  const [x, z] = bend(u, v)
+  let nearest = Infinity
+  for (const heading of [Math.PI / 2, -Math.PI / 2, 0, Math.PI]) {
+    for (let look = -1.05; look <= 1.05; look += 0.05) {
+      const angle = heading + look
+      const distance = freeDistance(x, z, angle, CHASE.distance, 0.15)
+      const start = 0.8 + (((look + 1.05) * 7.3) % 2.5)
+      const pushed = pushOut(x, z, angle, start, CHASE.distance, 0.15)
+      for (const metres of [distance, pushed]) {
+        const [cx, cz] = [x - Math.sin(angle) * metres, z - Math.cos(angle) * metres]
+        const where = `rider ${u}, ${v}, view ${angle.toFixed(2)}`
+        assert.ok(distance >= NEAREST && distance <= CHASE.distance, where)
+        assert.ok(isOpen(...unbend(cx, cz)), `${where}: in a house`)
+        for (const thing of Object.values(obstacles).flat()) {
+          const gap = Math.hypot(thing.x - cx, thing.z - cz) - thing.radius
+          const isAbove =
+            thing.isLow && chaseHeight(cx, cz, heightAt(u, v), -0.66, metres, CHASE.distance) > 2.05
+          assert.ok(gap > 0.05 || isAbove, `${where}: in an object`)
+        }
+      }
+      nearest = Math.min(nearest, distance)
+    }
+  }
+  return nearest
+}
+
+test('the camera behind the rider never enters a tree, a lamp, a cart or a house', () => {
+  fixObstacles(placeObjects(doors))
+  assert.ok(obstacles.fixed.length > 50)
+  for (let u = -110; u <= 110; u += 0.7) {
+    for (const v of [2, 3.4, 4.8, 24.2, 25.6, 27, 53.4, 60.5]) if (isFree(u, v)) sweepCamera(u, v)
+  }
+})
+
+test('the camera stays in front of a person and a tram behind the rider', () => {
+  const [u, v] = [START.u, START.v]
+  for (const list of ['walkers', 'cyclists', 'trams', 'signs']) {
+    const [x, z] = bend(u - 2.6, v)
+    obstacles[list] = [{ x, z, radius: list === 'trams' ? 1.4 : 0.6 }]
+    assert.ok(sweepCamera(u, v) < 2.6, list)
+    obstacles[list] = []
+  }
+})
+
+test('the camera is always above the parked bikes and the cars, also on a bridge', () => {
+  const { bikes, cars } = placeObjects(doors)
+  for (const [list, height] of [
+    [bikes, 1.2],
+    [cars, 1.5]
+  ]) {
+    for (const [u, v] of list) {
+      const [x, z] = bend(u, v)
+      // The lowest view: the mouse is at the bottom of the window, and the rider is on the street
+      assert.ok(chaseHeight(x, z, 0, -0.66, 3.3, 3.3) > heightAt(u, v) + height + 0.1)
+    }
+  }
+})
+
+test('a bike cannot ride into a tram, but it can ride away from it', () => {
+  obstacles.trams = [{ x: 0, z: 0, radius: 1.4 }]
+  assert.ok(hitsTram({ x: 2, z: 0 }, { x: 1.8, z: 0 }))
+  assert.ok(!hitsTram({ x: 1.8, z: 0 }, { x: 2, z: 0 }))
+  assert.ok(!hitsTram({ x: 2.4, z: 0 }, { x: 2.4, z: 0.2 }))
+  obstacles.trams = []
+})
+
+test('parked bikes touch no other bike, no tree and no railing', () => {
+  const { bikes, trees, cars } = placeObjects(doors)
+  // Points along the length of an object, in metres on the ground
+  const points = ([u, v, turn], half) =>
+    [-1, -0.5, 0, 0.5, 1].map(t => {
+      const [x, z] = bend(u, v)
+      const angle = turn + angleAt(u)
+      return [x + Math.sin(angle) * half * t, z + Math.cos(angle) * half * t]
+    })
+  const gap = (a, b) =>
+    Math.min(...a.flatMap(p => b.map(q => Math.hypot(p[0] - q[0], p[1] - q[1]))))
+  const shapes = bikes.map(place => points(place, 0.88))
+  shapes.forEach((shape, i) => {
+    for (let k = i + 1; k < shapes.length; k++)
+      assert.ok(gap(shape, shapes[k]) > 0.12, `bikes at ${bikes[i]} and ${bikes[k]}`)
+    for (const tree of trees)
+      assert.ok(gap(shape, [bend(tree[0], tree[1])]) > 0.25, `bike ${bikes[i]} and tree ${tree}`)
+    for (const car of cars)
+      assert.ok(gap(shape, points(car, 2.2)) > 0.6, `bike ${bikes[i]} and car ${car}`)
+  })
+  for (const [u, v] of bikes) {
+    const beside = Math.min(...CROSSINGS.map(crossing => Math.abs(u - crossing)))
+    // Half of a handlebar is 0.37 m, the railing stands at 3.92 m
+    if (v > 7.2 && v < 21.8) assert.ok(beside < 3.55 && beside > 3, `bike on the bridge at ${u}`)
+  }
+})
+
+test('nothing stands in the stairs or in front of a door', () => {
+  const places = placeObjects(doors)
+  const atWalls = {
+    planters: 0.46,
+    plants: 0.35,
+    tables: 0.8,
+    barrels: 0.3,
+    bikes: 0.88,
+    carts: 1.5
+  }
+  for (const [list, half] of Object.entries(atWalls)) {
+    assert.ok(places[list].length, list)
+    for (const [u, v] of places[list])
+      for (const [door, front, width] of doors)
+        if (Math.abs(front - v) < 1)
+          assert.ok(Math.abs(door - u) > half + width, `${list} at ${u}, ${v} and door ${door}`)
+  }
+  for (const [u, v] of places.lamps) assert.ok(!isInStairs(doors, u, v, 0.2), `lamp ${u}, ${v}`)
+})
+
+test('bikes on a pavement stand on it', () => {
+  for (const [u, v, , , raised = 0] of placeObjects(doors).bikes) {
+    const isAtWall = [0, 29, 51, 63].some(front => Math.abs(front - v) < 1)
+    assert.equal(raised, isAtWall ? 0.08 : heightAt(u, v) > 0 ? 0.1 : 0)
+  }
+})
+
+test('at the end of each street the bike turns around, also with the scroll wheel only', () => {
+  for (const [name, [from, to]] of Object.entries(STREETS)) {
+    for (const v of [from, (from + to) / 2, to]) {
+      for (const side of [-1, 1]) {
+        for (const isScroll of [false, true]) {
+          const bike = createBike({ u: side * 85, v, turn: (side * Math.PI) / 2 })
+          let furthest = 0
+          for (let k = 0; k < 60 * 30 && (furthest < 100 || side * bike.u > 94); k++) {
+            const push = isScroll && k % 20 === 0 ? 0.8 : 0
+            moveBike(bike, { throttle: isScroll ? 0 : 1, push }, 1 / 60)
+            furthest = Math.max(furthest, side * bike.u)
+          }
+          const label = `${name}, v ${v}, side ${side}, scroll ${isScroll}`
+          assert.ok(furthest > 100, `${label}: turned at ${furthest}`)
+          assert.ok(side * bike.u < 95, `${label}: still at ${bike.u}`)
+          assert.ok(isFree(bike.u, bike.v), label)
+        }
+      }
+    }
+  }
+})
+
+test('the brake still stops the bike at the end of a street', () => {
+  const bike = createBike({ u: 104, v: 57, turn: Math.PI / 2 })
+  bike.speed = 3
+  for (let k = 0; k < 120; k++) moveBike(bike, { brake: true }, 1 / 60)
+  assert.equal(bike.speed, 0)
+})
+
+test('walkers go around the stairs, the lamps and the objects', () => {
+  const { taken } = placeObjects(doors)
+  for (const front of [0, 29, 51, 63]) {
+    const way = walkWay(taken, front)
+    for (let u = -160; u <= 160; u += 0.1) {
+      for (const [wall, middle, half, out] of taken)
+        if (wall === front && Math.abs(middle - u) < half + 0.25)
+          assert.ok(way(u) > out + 0.24, `way at ${u}, front ${front}: ${way(u)}, object ${out}`)
+      assert.ok(way(u) < 1.9, `way at ${u}, front ${front} is in the bike lane`)
+    }
+  }
+})
+
+test('the lamps of the tram street stand on the pavement, next to stairs and carts', () => {
+  const { lamps, carts } = placeObjects(doors)
+  const atTram = lamps.filter(([, v]) => v > 50)
+  assert.ok(atTram.length > 10)
+  for (const [u, v, , , raised] of atTram) {
+    assert.ok(Math.min(v - 51, 63 - v) + 0.2 <= 1.6, `lamp ${u}, ${v} is over the kerb`)
+    assert.equal(raised, 0.08)
+    for (const cart of carts)
+      assert.ok(Math.abs(cart[1] - v) > 2 || Math.abs(cart[0] - u) > 1.75, `lamp ${u} in a cart`)
   }
 })

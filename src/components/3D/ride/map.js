@@ -19,20 +19,28 @@ export const CANAL = [7.5, 21.5]
 export const CROSSINGS = [-70, 22, 74]
 export const CROSSING_HALF = 4
 export const END = 112
+/** Trees, people and houses with details go on behind the last bollards. */
+export const VIEW_END = 168
+/** The streets, the canal and simple houses go on until the haze hides them. */
+export const HORIZON = 330
+/** Width of the shops with the content. */
+export const STOP_WIDTH = 8
 const BRIDGE_RISE = 1.2
 const BRIDGE_RAMP = 1.5
 
-/** [name, from v, to v] of the parts of the streets where a bike can go. */
+/** [from v, to v] of the parts of the streets where the middle of the bike can go. The parked bikes start 0.8 m further. */
 export const STREETS = {
   back: [-29, -23],
-  quayA: [1.9, 6],
-  quayB: [23, 27.1],
+  quayA: [1.9, 4.9],
+  quayB: [24.1, 27.1],
   tram: [52.8, 61.2]
 }
-const RIDE_END = END - 4
+/** The middle of the bike cannot go further. The fences stand behind it. */
+export const RIDE_END = END - 4
+export const FENCE = END - 2.6
 const FREE = [
   ...Object.values(STREETS).map(([from, to]) => [-RIDE_END, RIDE_END, from, to]),
-  ...CROSSINGS.map(u => [u - 3, u + 3, STREETS.back[0], STREETS.tram[1]])
+  ...CROSSINGS.map(u => [u - 2.7, u + 2.7, STREETS.back[0], STREETS.tram[1]])
 ]
 
 /** Where the parked bike waits. `turn` is the heading of the bike in the plan. */
@@ -59,6 +67,19 @@ export function unbend(x, z) {
 
 export const isFree = (u, v) =>
   FREE.some(([left, right, from, to]) => u >= left && u <= right && v >= from && v <= to)
+
+// Between the fronts of the houses, with some space to the walls
+const OPEN = [
+  ...[
+    [-29.4, -22.6],
+    [0.5, 28.5],
+    [51.5, 62.5]
+  ].map(([from, to]) => [-END, END, from, to]),
+  ...CROSSINGS.map(u => [u - 3.5, u + 3.5, -29.4, 62.5])
+]
+/** The camera can be here: there is no house. */
+export const isOpen = (u, v) =>
+  OPEN.some(([left, right, from, to]) => u >= left && u <= right && v >= from && v <= to)
 
 /** Height of the ground. Only the bridges are higher than the streets. */
 export function heightAt(u, v) {
