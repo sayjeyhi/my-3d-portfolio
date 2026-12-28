@@ -133,13 +133,21 @@ export function createMesher() {
         last = side
         const up = unit(cross(along, side))
         const size = Array.isArray(radius) ? radius[i] : radius
+        // Where the pipe gets thinner its side looks along the pipe, so a dome is round in the light
+        const [before, after] = [Math.max(i - 1, 0), Math.min(i + 1, points.length - 1)]
+        const rise = Array.isArray(radius) ? radius[after] - radius[before] : 0
+        const tilt = Math.atan2(rise, Math.hypot(...along))
         return Array.from({ length: sides + 1 }, (_, k) => {
           const angle = (k / sides) * Math.PI * 2
-          const normal = side.map(
+          const away = side.map(
             (value, axis) => value * Math.cos(angle) + up[axis] * Math.sin(angle)
           )
-          const corner = place(...point.map((value, axis) => value + size * normal[axis]))
-          const outside = place(...point.map((value, axis) => value + (size + 1) * normal[axis]))
+          const normal = away.map(
+            (value, axis) => value * Math.cos(tilt) - way[axis] * Math.sin(tilt)
+          )
+          const ring = point.map((value, axis) => value + size * away[axis])
+          const corner = place(...ring)
+          const outside = place(...ring.map((value, axis) => value + normal[axis]))
           return { corner, normal: subtract(outside, corner) }
         })
       })

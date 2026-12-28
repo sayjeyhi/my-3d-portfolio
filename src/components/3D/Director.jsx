@@ -14,7 +14,7 @@ import { bike, journey, resetBike, shared } from './ride/journey'
 import { CHASE, chaseHeight, freeDistance, hitsTram, pushOut } from './ride/chase'
 import { heightAt, START, stopAt, unbend, wrap } from './ride/map'
 import { moveBike } from './ride/physics'
-import { playTulip, updateWind } from './ride/sound'
+import { playTulip, updateBikeSound, updateWind } from './ride/sound'
 import { DOOR, sampleWalk } from './ride/walk'
 import { useControls } from './useControls'
 
@@ -29,7 +29,7 @@ const EYES_FOV = 74
 /** Largest turn of the head on the bike. */
 const EYES_TURN = 0.5
 /** The real lean of a fast turn looks like a fall, so the bike shows a part of it. */
-const LEAN = 0.6
+const LEAN = 0.75
 
 const fromOffice = (x, y, z) =>
   new Vector3(x, y, z).multiplyScalar(OFFICE.scale).add(new Vector3(...OFFICE.position))
@@ -135,6 +135,7 @@ export function Director() {
     const { walk: progress } = journey
     const next = journey.phase
     if (next !== phase) setPhase(next)
+    updateBikeSound(bike, next === 'ride')
     updateWind(next === 'ride' ? bike.speed : 0, next === 'ride' || progress > 0.7)
     const desk = next !== 'ride' && progress < 0.05
     if (desk !== isAtDesk) {
@@ -262,10 +263,12 @@ export function Director() {
       wall - Math.sin(angle) * (width - 0.1) - 0.1
     )
 
-    bicycle.current.position.set(bike.x, bike.y, bike.z)
+    // Visitors who prefer reduced motion do not feel the stones
+    const shake = shared.isStill || !isRiding ? 0 : 1
+    bicycle.current.position.set(bike.x, bike.y + shake * (bike.bump + bike.shock), bike.z)
     // The bike stands on its stand until the visitor sits on it. On a bridge it follows the slope.
     bicycle.current.rotation.set(
-      state.slope,
+      state.slope + shake * bike.pitch,
       bike.heading,
       -bike.lean * LEAN - 0.09 * (1 - journey.ride)
     )
@@ -322,15 +325,19 @@ export function Director() {
       const bob = isRiding ? 0 : 0.018 * Math.sin(state.bob) * Math.min(1, journey.speed)
       state.slope = isRiding ? damp(state.slope, slopeAt(), 12, step) : 0
       const heading = rotation.y
+      const isShaken = isRiding && !shared.isStill
+      const tilt = state.slope + (isShaken ? bike.pitch : 0)
+      // The body moves from one pedal to the other
+      const sway = isShaken ? 0.0055 * Math.sin(bike.crank) * Math.min(1, bike.speed / 3) : 0
       // On a bridge the eyes tilt with the bike, or the arms would move out of the picture
       point
         .set(-behind * 0.24, EYES + bob + behind * 0.06 + 0.05 * seat, 0.1 - behind - 0.32 * seat)
-        .applyEuler(euler.set(state.slope, heading, -bike.lean * LEAN * seat))
+        .applyEuler(euler.set(tilt, heading, -bike.lean * LEAN * seat))
         .add(position)
       euler.set(
-        pitch + lift + look.y - state.slope * 0.8,
+        pitch + lift + look.y - tilt * 0.8,
         heading + Math.PI + look.x,
-        bike.lean * 0.3 * seat
+        bike.lean * 0.42 * seat + sway
       )
       quaternion.setFromEuler(euler)
       // The way from the desk to the back of the avatar stays in the room

@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { BIKE, PEDAL_RATIO, pedalPosition, steerAngle, turnWithBar } from './Bicycle'
+import { BIKE, pedalPosition, steerAngle, turnWithBar } from './Bicycle'
 
 const HIPS = new Vector3(0, BIKE.saddle[1] + 0.1, BIKE.saddle[2] + 0.02)
 const FORWARD = new Vector3(0, 0, 1)
@@ -210,7 +210,7 @@ export function applyRidingPose(root, nodes, weight, bike) {
   root.localToWorld(goal.set(0, 2, BIKE.saddle[2] + 0.22))
   aim(Spine, nodes.Neck, goal, weight)
 
-  const crank = bike.ridden * PEDAL_RATIO
+  const crank = bike.crank
   const steering = steerAngle(bike)
   for (const [name, side] of [
     ['Left', 1],

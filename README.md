@@ -32,10 +32,12 @@ bun dev
 ## License
 [MIT](https://choosealicense.com/licenses/mit/)
 
+The people on the street are avatars of the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT licence, Copyright (c) Microsoft Corporation. `node scripts/bake-people.mjs <folder>` makes the files in `public/models/people` from the original FBX and TGA files. Run `npm i --no-save meshoptimizer` once before it.
+
 
 ## Tests
 
 - `npm test` checks the rules of the ride and the camera on the street plan.
 - `npm run test:browser` plays a build in Chromium. Run `npx playwright install chromium` once before it. `GPU=1` draws the pictures with the graphics card, and `SHOTS=folder` then saves them.
 - `npm run check-size` checks the size of the files in `dist` after a build.
-- `npm run check-transfer -- <url>` measures the first load of a public site. The limit is 8 MB, and scripts and styles must be compressed.
+- `npm run check-transfer -- <url>` measures the first load of a public site. The limit is 12.5 MB, and scripts and styles must be compressed.

@@ -22,14 +22,15 @@ const assets = [
   join(dist, 'animations/avatar.json'),
   join(dist, 'textures/sky.hdr'),
   ...list('models/street', /\.glb$/),
+  ...list('models/people', /\.(bin|webp)$/),
   ...list('textures', /\.webp$/)
 ]
 
 const kB = bytes => Math.round(bytes / 1000)
 const budgets = [
   ['First page, gzip', shell, gzip(shell), 115],
-  ['Ride code, gzip', ride, gzip(ride), 285],
-  ['Models, textures and animations', assets, raw(assets), 7500]
+  ['Ride code, gzip', ride, gzip(ride), 300],
+  ['Models, textures and animations', assets, raw(assets), 11_500]
 ]
 for (const [name, files, size, limit] of budgets) {
   const isGood = files.length > 0 && kB(size) <= limit

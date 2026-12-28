@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { journey } from './ride/journey'
-import { playBell, startSound } from './ride/sound'
+import { journey, ringBell } from './ride/journey'
+import { startSound } from './ride/sound'
 
 const KEYS = {
   ArrowUp: 'forward',
@@ -54,7 +54,7 @@ export function useControls(isBlocked) {
         if (controls.isBlocked || event.metaKey || event.ctrlKey || event.altKey || isTyping(event))
           return
         const key = KEYS[event.code]
-        if (event.code === 'KeyB' && !event.repeat && journey.phase === 'ride') playBell()
+        if (event.code === 'KeyB' && !event.repeat && journey.phase === 'ride') ringBell()
         if (event.code === 'KeyC' && !event.repeat) changeCamera()
         // The space bar presses a button that has the focus
         if (!key || (key === 'brake' && event.target.closest?.('button, a'))) return

@@ -20,16 +20,16 @@ import { angleAt, bend, heightAt, isFree, routeTo, STOPS, stopAt, unbend, wrap }
 const WAIT = 3
 /** Seconds that the arrows stay after the bike starts, so the visitor can follow them. */
 const STAY = 2.5
-/** Height of the arrows above the street. */
-const FLOAT = 0.35
-const THICKNESS = 0.08
+/** Height of the arrows above the street. They look like paint on it. */
+const FLOAT = 0.025
+const THICKNESS = 0.012
 /** Metres of the way that have arrows, and metres between two arrows. */
 const LENGTH = 46
 const GAP = 1.5
 const PER_STOP = Math.floor(LENGTH / GAP)
 const NAMES = Object.keys(STOPS)
 const [WIDTH, HEIGHT] = [768, 176]
-const BOARD = [1.5, (1.5 * HEIGHT) / WIDTH]
+const BOARD = [1.05, (1.05 * HEIGHT) / WIDTH]
 
 /** Arrow head above the street that points to +z. */
 function createArrow() {
@@ -243,14 +243,13 @@ export function Guide() {
               // A wave of light runs along the way
               float wave = pow(0.5 + 0.5 * cos(aShow * 0.55 - uTime * 5.0), 3.0);
               float isOut = smoothstep(aShow - 4.0, aShow, uAmount * ${(PER_STOP + 5).toFixed(1)});
-              vAlpha = step(0.5, aShow) * isOut * (0.86 + 0.14 * wave) * smoothstep(${PER_STOP}.0, ${
+              vAlpha = step(0.5, aShow) * isOut * (0.42 + 0.2 * wave) * smoothstep(${PER_STOP}.0, ${
                 PER_STOP - 10
               }.0, aShow);
-              vTint = mix(vTint, vec3(1.0), 0.22 * wave);
+              vTint = mix(vTint, vec3(0.8), 0.45);
               // The sides are darker than the top
               vTint *= normal.y > 0.5 ? 1.0 : 0.55;
-              vec3 p = position * (1.0 + 0.18 * wave);
-              p.y += 0.05 * wave;
+              vec3 p = position;
               gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);
             }
           `}
@@ -273,7 +272,7 @@ export function Guide() {
         {labels.map(({ texture }, n) => (
           <mesh key={NAMES[n]} ref={item => (boards.current[n] = item)} position-z={0.05}>
             <planeGeometry args={BOARD} />
-            <meshBasicMaterial map={texture} transparent toneMapped={false} />
+            <meshStandardMaterial map={texture} transparent color="#d6d0c4" roughness={0.55} />
           </mesh>
         ))}
       </group>

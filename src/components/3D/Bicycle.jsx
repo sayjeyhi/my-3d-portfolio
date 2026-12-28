@@ -9,6 +9,7 @@ import {
   Vector3
 } from 'three'
 import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { gameAtom } from '@/atoms/game'
 import { createMesher } from './city/mesher'
 import { TULIPS } from './ride/game'
@@ -38,17 +39,17 @@ const HEAD = new Vector3(0, 0.76, 0.385)
 const HEAD_AXIS = new Vector3(0, 0.98, 0.33).sub(HEAD).normalize()
 
 /** Angle of the handlebar, positive to the left. A fast bike needs less of it for the same turn. */
-export const steerAngle = ({ steer, speed }) =>
-  Math.atan((1.08 * steer) / (2.2 + 0.55 * Math.abs(speed)))
+export const steerAngle = ({ steer, speed, wobble }) =>
+  Math.atan((1.08 * steer) / (2.2 + 0.55 * Math.abs(speed))) + wobble
 
 /** Turns a point of the bike along with the handlebar. */
 export const turnWithBar = (point, angle) =>
   point.sub(HEAD).applyAxisAngle(HEAD_AXIS, angle).add(HEAD)
-/** Turn of the crank for each metre. */
-export const PEDAL_RATIO = 1.1
 const BLACK = '#17191b'
 const STEEL = '#b9bec2'
 const LEATHER = '#6b4226'
+const RUBBER = '#1a1a1b'
+const BRASS = '#b98a35'
 const CRATE = [0, 0.86, 0.66]
 const FLOWERS = 28
 /** Flowers in the crate at the start of the game. */
@@ -342,6 +343,68 @@ function addFrame(tools, color, fine) {
   )
 }
 
+/** Rubber grip with rings, between two points. */
+function addGrip(tube, inner, outer) {
+  const rings = 34
+  const points = Array.from({ length: rings + 1 }, (_, i) =>
+    inner.map((value, axis) => value + ((outer[axis] - value) * i) / rings)
+  )
+  const isEnd = i => i < 3 || i > rings - 3
+  tube(
+    points,
+    points.map((_, i) => (isEnd(i) ? 0.021 : i % 2 ? 0.0168 : 0.0185)),
+    RUBBER
+  )
+}
+
+/** Clamps of the brakes and the shifter, and the cables that go down to the wheels. */
+function addControls(tube, mirror) {
+  const clamp = (x, wide, radius, paint) =>
+    tube(
+      [
+        [x, 1.139, 0.361],
+        [x + wide, 1.1365, 0.357]
+      ].map(mirror),
+      radius,
+      paint
+    )
+  clamp(0.166, 0.02, 0.019, '#232527')
+  clamp(0.196, 0.012, 0.0165, '#3a3d40')
+  clamp(0.216, 0.014, 0.0195, '#1b1c1e')
+  tube(
+    [
+      [0.176, 1.137, 0.368],
+      [0.178, 1.13, 0.392]
+    ].map(mirror),
+    [0.012, 0.009],
+    '#232527'
+  )
+  // The outer cable is for the brake, the inner one for the gears
+  tube(
+    [
+      [0.178, 1.13, 0.39],
+      [0.15, 1.155, 0.445],
+      [0.09, 1.15, 0.475],
+      [0.045, 1.08, 0.462],
+      [0.028, 0.98, 0.43],
+      [0.02, 0.86, 0.41]
+    ].map(mirror),
+    0.0036,
+    BLACK
+  )
+  tube(
+    [
+      [0.2, 1.14, 0.372],
+      [0.165, 1.172, 0.425],
+      [0.1, 1.168, 0.45],
+      [0.05, 1.1, 0.44],
+      [0.034, 0.98, 0.415]
+    ].map(mirror),
+    0.003,
+    '#26282a'
+  )
+}
+
 /** Everything that turns with the handlebar, without the wheel. */
 function addFront({ pipe, quad, at }, color, fine) {
   const { frontWheel, grip } = BIKE
@@ -376,7 +439,8 @@ function addFront({ pipe, quad, at }, color, fine) {
       0.011,
       STEEL
     )
-    tube([inner, middle, outer], [0.017, 0.019, 0.018], LEATHER)
+    if (fine) addGrip(tube, inner, outer)
+    else tube([inner, middle, outer], [0.017, 0.019, 0.018], LEATHER)
     // Brake lever
     tube(
       [
@@ -384,9 +448,10 @@ function addFront({ pipe, quad, at }, color, fine) {
         [0.26, 1.106, 0.395],
         [0.35, 1.09, 0.355]
       ].map(mirror),
-      0.005,
-      STEEL
+      fine ? [0.008, 0.0065, 0.005] : 0.005,
+      fine ? '#2b2d2f' : STEEL
     )
+    if (fine) addControls(tube, mirror)
   }
   // Light
   tube(
@@ -453,18 +518,20 @@ function addFront({ pipe, quad, at }, color, fine) {
     0.012,
     STEEL
   )
+  const dome = Array.from({ length: 9 }, (_, i) => (i / 8) * (Math.PI / 2))
+  tube(
+    [[0.13, 1.166, 0.33], ...dome.map(angle => [0.13, 1.17 + 0.026 * Math.sin(angle), 0.33])],
+    [0.027, ...dome.map(angle => 0.0005 + 0.031 * Math.cos(angle))],
+    BRASS
+  )
   tube(
     [
-      [0.13, 1.17, 0.33],
-      [0.13, 1.18, 0.33],
-      [0.13, 1.196, 0.33],
-      [0.13, 1.203, 0.33]
+      [0.1, 1.166, 0.318],
+      [0.088, 1.172, 0.306]
     ],
-    [0.031, 0.031, 0.02, 0.001],
-    '#c9973c'
+    [0.005, 0.008],
+    STEEL
   )
-  // Case of the display
-  at(0, 1.165, 0.3).box('bike', [-0.05, -0.02, -0.032], [0.05, 0.004, 0.032], BLACK)
 }
 
 /** Whole bike as one simple geometry, for the bikes of other people. */
@@ -601,6 +668,8 @@ export function Bicycle() {
     []
   )
   const display = useMemo(createDisplay, [])
+  const displayCase = useMemo(() => new RoundedBoxGeometry(0.15, 0.026, 0.1, 5, 0.011), [])
+  const plastic = useMemo(() => new MeshStandardMaterial({ color: '#141516', roughness: 0.55 }), [])
   const flowers = useMemo(buildFlowers, [])
   const { tulips } = useAtomValue(gameAtom)
   const shown =
@@ -613,7 +682,7 @@ export function Bicycle() {
 
   useFrame(() => {
     front.current.rotation.x = back.current.rotation.x = bike.ridden / BIKE.wheelRadius
-    pedals.current.rotation.x = bike.ridden * PEDAL_RATIO
+    pedals.current.rotation.x = bike.crank
     steering.current.quaternion.setFromAxisAngle(HEAD_AXIS, steerAngle(bike))
     display.show(journey.phase === 'ride' ? Math.round(Math.abs(bike.speed) * 3.6) : 0)
   })
@@ -634,10 +703,19 @@ export function Bicycle() {
             material={material}
             position={BIKE.frontWheel}
           />
-          <mesh position={[0, 1.17, 0.3]} rotation={[-Math.PI / 2, 0, Math.PI]}>
-            <planeGeometry args={[0.092, 0.056]} />
-            <meshBasicMaterial map={display.texture} toneMapped={false} />
-          </mesh>
+          <group position={[0, 1.168, 0.302]} rotation-x={-0.42}>
+            <mesh castShadow geometry={displayCase} material={plastic} />
+            <mesh position-y={0.0133} rotation={[-Math.PI / 2, 0, Math.PI]}>
+              <planeGeometry args={[0.112, 0.066]} />
+              <meshStandardMaterial
+                map={display.texture}
+                emissiveMap={display.texture}
+                emissive="#ffffff"
+                emissiveIntensity={0.85}
+                roughness={0.12}
+              />
+            </mesh>
+          </group>
         </group>
       </group>
     </>
@@ -657,16 +735,25 @@ function createDisplay() {
     show(speed) {
       if (speed === shown) return
       shown = speed
-      context.fillStyle = '#0b1210'
+      context.fillStyle = '#07090a'
       context.fillRect(0, 0, 256, 156)
-      context.fillStyle = '#e8fff4'
+      context.fillStyle = '#f2f5f4'
       context.textAlign = 'right'
-      context.font = '700 118px Inter, Arial, sans-serif'
-      context.fillText(speed, 160, 118)
+      context.font = '700 112px Inter, Arial, sans-serif'
+      context.fillText(speed, 158, 116)
       context.textAlign = 'left'
-      context.font = '600 34px Inter, Arial, sans-serif'
-      context.fillStyle = '#7fd6b0'
-      context.fillText('km/h', 170, 116)
+      context.font = '600 33px Inter, Arial, sans-serif'
+      context.fillText('km/h', 168, 114)
+      // Battery, and a line that grows with the speed
+      context.strokeStyle = '#f2f5f4'
+      context.lineWidth = 3
+      context.strokeRect(176, 32, 50, 24)
+      context.fillRect(228, 38, 5, 12)
+      context.fillRect(181, 37, 34, 14)
+      context.fillStyle = '#2c3231'
+      context.fillRect(18, 134, 220, 6)
+      context.fillStyle = '#f2f5f4'
+      context.fillRect(18, 134, Math.min(1, speed / 27) * 220, 6)
       texture.needsUpdate = true
     }
   }

@@ -12,6 +12,19 @@ import {
 
 export const MAX_SPEED = 7.5
 const REVERSE_SPEED = 1.4
+/** The rider pushes with this many m/s2 at most, and with this power for each kilo. So a start is strong and the last km/h are slow. */
+const PUSH = 2.9
+const POWER = 12.9
+/** Slowing down by the tyres and by the air. */
+const ROLLING = 0.16
+const AIR = 0.028
+const BRAKES = 9.5
+/** Share of the real weight on a slope. The bridges are short, so the full weight would feel like a wall. */
+const WEIGHT = 0.7
+/** Turn of the crank for each metre. */
+const PEDAL_RATIO = 1.1
+/** The v of the four tram rails. A wheel that goes over one gets a knock. */
+const RAILS = [55.08, 56.52, 57.48, 58.92]
 // The free lane of a quay is 3 m wide. In a turn the rider slows down to this part of the speed,
 // and pushes off with a foot when the bike is slower than TURN_PACE. So a U-turn fits in every street.
 const TURN_SPEED = 0.4
@@ -32,6 +45,20 @@ export function createBike({ u, v, turn }) {
     speed: 0,
     steer: 0,
     lean: 0,
+    leanSpeed: 0,
+    /** Turn of the pedals. They stand still while the bike rolls. */
+    crank: 0,
+    /** How hard the brakes are pulled, 0 to 1. */
+    braking: 0,
+    /** The nose goes down when the bike brakes, in radians. */
+    pitch: 0,
+    /** Height in metres that the stones and the rails add. */
+    bump: 0,
+    shock: 0,
+    shockSpeed: 0,
+    /** A slow bike is hard to keep straight: extra angle of the handlebar. */
+    wobble: 0,
+    time: 0,
     ridden: 0,
     endTurn: 0
   }
@@ -68,20 +95,68 @@ function turnAtEnd(bike, throttle, steer, brake) {
   return street && bike.v < (street[0] + street[1]) / 2 ? -side : side
 }
 
+/** Rise of the street in front of the bike for each metre. */
+function riseAt({ x, z, heading }) {
+  const [front, back] = [0.5, -0.5].map(way =>
+    heightAt(...unbend(x + Math.sin(heading) * way, z + Math.cos(heading) * way))
+  )
+  return front - back
+}
+
+/** What the rider feels of the street and of his own weight. It does not change the way of the bike. */
+function shake(bike, before, throttle, dt) {
+  const { speed, ridden } = bike
+  const pace = Math.abs(speed)
+  bike.time += dt
+  // Bricks shake more than asphalt
+  const rough = bike.v > 52.5 && bike.v < 61.5 ? 0.35 : 1
+  const stones =
+    Math.sin(ridden * 19) + 0.6 * Math.sin(ridden * 31 + 1) + 0.7 * Math.sin(ridden * 7.3)
+  bike.bump = 0.0021 * rough * Math.min(1, pace / 5) * stones
+  if (RAILS.some(rail => (before.v - rail) * (bike.v - rail) < 0))
+    bike.shockSpeed += 0.05 + 0.035 * pace
+  bike.shockSpeed += (-bike.shock * 900 - bike.shockSpeed * 34) * dt
+  bike.shock += bike.shockSpeed * dt
+  const pull = clamp((before.speed - speed) / dt, -4, 9)
+  bike.pitch += (pull * 0.0052 - bike.pitch) * (1 - Math.exp(-9 * dt))
+  const balance = pace > 0.15 ? Math.exp(-0.75 * pace) : 0
+  bike.wobble = (throttle ? 0.085 : 0.05) * balance * Math.sin(bike.time * 5.4)
+}
+
 function step(bike, throttle, steer, brake, dt) {
+  const before = { v: bike.v, speed: bike.speed }
+  move(bike, throttle, steer, brake, dt)
+  shake(bike, before, throttle, dt)
+}
+
+function move(bike, throttle, steer, brake, dt) {
   bike.endTurn = turnAtEnd(bike, throttle, steer, brake)
   if (bike.endTurn) [throttle, steer] = [1, bike.endTurn]
 
   // Speed
   const slowing = brake || throttle * bike.speed < 0
-  if (slowing) bike.speed = towards(bike.speed, 0, 9 * dt)
+  // The hand needs a moment to pull the brakes
+  bike.braking = towards(bike.braking, slowing ? 1 : 0, 8 * dt)
+  if (slowing) bike.speed = towards(bike.speed, 0, BRAKES * (0.3 + 0.7 * bike.braking) * dt)
   if (!brake && throttle && !(slowing && bike.speed !== 0)) {
     const corner = 1 - (1 - TURN_SPEED) * Math.abs(bike.steer)
     const top = throttle > 0 ? MAX_SPEED * corner : -REVERSE_SPEED
-    const missing = Math.abs(1 - bike.speed / top)
-    bike.speed = towards(bike.speed, top, (0.6 + 3 * missing) * dt)
+    if (throttle > 0 && bike.speed <= top) {
+      // Each leg pushes once for each turn of the pedals
+      const legs = 1 + 0.3 * Math.sin(2 * bike.crank)
+      const push = Math.min(PUSH, POWER / Math.max(bike.speed, 0.5)) * legs
+      const drag = ROLLING + AIR * bike.speed ** 2
+      bike.speed = Math.min(top, bike.speed + (push - drag) * dt)
+    } else {
+      const missing = Math.abs(1 - bike.speed / top)
+      bike.speed = towards(bike.speed, top, (0.6 + 3 * missing) * dt)
+    }
   }
-  if (!throttle) bike.speed = towards(bike.speed, 0, (0.35 + 0.12 * Math.abs(bike.speed)) * dt)
+  if (!throttle && !brake)
+    bike.speed = towards(bike.speed, 0, (ROLLING + AIR * bike.speed ** 2) * dt)
+  // Up a bridge the bike gets slower, down it gets faster
+  if (Math.abs(bike.speed) > 0.3 && !brake)
+    bike.speed = clamp(bike.speed - 9.81 * WEIGHT * riseAt(bike) * dt, -REVERSE_SPEED, MAX_SPEED)
 
   // Direction
   bike.steer += (steer - bike.steer) * (1 - Math.exp(-7 * dt))
@@ -97,7 +172,9 @@ function step(bike, throttle, steer, brake, dt) {
   }
   bike.heading = wrap(bike.heading)
   const lean = Math.atan((rate * bike.speed) / 9.81)
-  bike.lean += (lean - bike.lean) * (1 - Math.exp(-6 * dt))
+  // The body comes into the turn a little late, and swings back a little too far
+  bike.leanSpeed += ((lean - bike.lean) * 62 - bike.leanSpeed * 11.5) * dt
+  bike.lean += bike.leanSpeed * dt
 
   // Position. At a wall, keep only the part of the move that goes along it.
   const length = bike.speed * dt
@@ -127,7 +204,9 @@ function step(bike, throttle, steer, brake, dt) {
       if (along * steer >= 0) bike.heading = wrap(bike.heading + along * (1 - Math.exp(-5 * dt)))
     }
   }
-  bike.ridden += Math.sign(length) * Math.hypot(bike.u - oldU, bike.v - oldV)
+  const ridden = Math.sign(length) * Math.hypot(bike.u - oldU, bike.v - oldV)
+  bike.ridden += ridden
+  if (throttle && !brake) bike.crank += ridden * PEDAL_RATIO
 }
 
 function place(bike, u, v) {

@@ -7,7 +7,6 @@ import { preloadModel, useModel } from '../useModel'
 const MODELS = [
   ['lamps', 'street_lamp_01', 1.05, 0],
   ['benches', 'painted_wooden_bench', 1.15, 0.01],
-  ['cars', 'covered_car', 1, 0],
   ['planters', 'planter_box_01', 1, 0.08],
   ['plants', 'potted_plant_02', 1, 0.08],
   ['tables', 'outdoor_table_chair_set_01', 1, 0.08],

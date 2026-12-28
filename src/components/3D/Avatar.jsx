@@ -52,6 +52,101 @@ function pickLimbs(geometry, skeleton) {
   return limbs
 }
 
+/** Gives each vertex its place on the hand: across, from the wrist (0) to the knuckles (1), height, and 1 in the glove. */
+function measureHands(geometry, skeleton) {
+  const { position, skinIndex, skinWeight } = geometry.attributes
+  const sides = ['Left', 'Right'].map(side => {
+    const at = name => skeleton.bones.findIndex(bone => bone.name === side + name)
+    const inverse = skeleton.boneInverses[at('Hand')]
+    const knuckle = new THREE.Vector3()
+      .setFromMatrixPosition(skeleton.boneInverses[at('HandMiddle1')].clone().invert())
+      .applyMatrix4(inverse)
+    return {
+      inverse,
+      length: knuckle.length(),
+      isHand: skeleton.bones.map(({ name }) => name.startsWith(`${side}Hand`)),
+      isArm: skeleton.bones.map(
+        ({ name }) => /^(Left|Right)(Fore)?Arm/.test(name) && name.startsWith(side)
+      )
+    }
+  })
+  const values = new Float32Array(position.count * 4)
+  const point = new THREE.Vector3()
+  for (let i = 0; i < position.count; i++) {
+    for (const { inverse, length, isHand, isArm } of sides) {
+      const share = list =>
+        ['getX', 'getY', 'getZ', 'getW'].reduce(
+          (sum, get) => sum + (list[skinIndex[get](i)] ? skinWeight[get](i) : 0),
+          0
+        )
+      const hand = share(isHand)
+      if (hand + share(isArm) < 0.5) continue
+      point.fromBufferAttribute(position, i).applyMatrix4(inverse).divideScalar(length)
+      values.set([point.x, point.y, point.z, 1], i * 4)
+    }
+  }
+  geometry.setAttribute('aHand', new THREE.BufferAttribute(values, 4))
+}
+
+/** Leather gloves with seams, a knitted edge and a button, over the bare hands of the model. */
+function wearGloves(material) {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aHand; varying vec4 vHand;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHand = aHand;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec4 vHand;
+        float leatherHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+        float leather(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(leatherHash(i), leatherHash(i + vec2(1, 0)), f.x), mix(leatherHash(i + vec2(0, 1)), leatherHash(i + vec2(1, 1)), f.x), f.y);
+        }`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float glove = step(0.5, vHand.w);
+        if (glove > 0.5) {
+          vec2 at = vHand.xy + vHand.z * 0.37;
+          float grain = leather(at * 46.0) * 0.5 + leather(at * 19.0) * 0.5;
+          float folds = leather(vec2(at.x * 3.0, at.y * 11.0));
+          vec3 hide = vec3(0.052, 0.036, 0.026) * (0.55 + 0.6 * grain + 0.5 * folds);
+          // Three seams on the back of the hand, with bright thread
+          float seam = 1.0, thread = 0.0;
+          for (int i = -1; i <= 1; i++) {
+            float away = abs(vHand.x - float(i) * 0.27 * (0.75 + 0.25 * vHand.y));
+            seam *= 1.0 - 0.6 * smoothstep(0.035, 0.0, away);
+            thread += smoothstep(0.016, 0.008, abs(away - 0.03)) * step(0.45, fract(vHand.y * 17.0));
+          }
+          float onBack = smoothstep(0.02, 0.12, vHand.y) * smoothstep(1.12, 1.0, vHand.y);
+          hide *= mix(1.0, seam, onBack);
+          hide = mix(hide, vec3(0.2, 0.15, 0.1), min(1.0, thread) * onBack * 0.6);
+          // The knuckles are worn
+          hide *= 1.0 + 0.7 * smoothstep(0.16, 0.0, abs(vHand.y - 1.02)) * grain;
+          float knit = smoothstep(-0.12, -0.16, vHand.y);
+          vec3 wool = vec3(0.04, 0.034, 0.03) * (0.6 + 0.7 * step(0.0, sin(vHand.y * 95.0))) * (0.8 + 0.4 * leather(vHand.xz * 60.0));
+          hide = mix(hide, wool, knit);
+          // Above the wrist: the sleeve of a knitted jumper, with folds
+          float stitch = abs(fract(vHand.y * 48.0 + abs(fract(vHand.x * 24.0) - 0.5)) - 0.5);
+          vec3 sleeve = vec3(0.018, 0.036, 0.075) * (0.55 + 1.1 * stitch) * (0.7 + 0.6 * leather(vec2(vHand.x * 2.0, vHand.y * 5.0)));
+          hide = mix(hide, sleeve, smoothstep(-0.5, -0.53, vHand.y));
+          hide = mix(hide, vec3(0.42, 0.27, 0.09), smoothstep(0.075, 0.055, length(vHand.xy - vec2(0.0, -0.03))) * step(0.0, vHand.z));
+          diffuseColor.rgb = hide;
+        }`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5 + 0.3 * step(vHand.y, -0.13), glove);'
+      )
+  }
+  material.customProgramCacheKey = () => 'gloves'
+  return material
+}
+
 export function Avatar() {
   const animation = useAtomValue(avatarCurrentAnimationAtom)
 
@@ -63,11 +158,14 @@ export function Avatar() {
   const materials = useModelMaterials(sourceMaterials)
   const limbs = useRef()
   const { geometry, skeleton } = nodes.Wolf3D_Avatar
-  const limbGeometry = useMemo(() => pickLimbs(geometry, skeleton), [geometry])
-  const skin = materials.Wolf3D_Avatar
+  const limbGeometry = useMemo(() => {
+    measureHands(geometry, skeleton)
+    return pickLimbs(geometry, skeleton)
+  }, [geometry])
+  const skin = useMemo(() => wearGloves(materials.Wolf3D_Avatar), [materials])
   // So close to the eyes, the normal map gives hard black patches on the bent sleeves
   const closeSkin = useMemo(
-    () => createMaterial({ map: skin.map, color: skin.color, roughness: 1 }),
+    () => wearGloves(createMaterial({ map: skin.map, color: skin.color, roughness: 0.8 })),
     [skin]
   )
   const shadowOnly = useMemo(

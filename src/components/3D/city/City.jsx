@@ -3,10 +3,14 @@ import { MeshStandardMaterial } from 'three'
 import { buildStreetBike } from '../Bicycle'
 import { fixObstacles } from '../ride/chase'
 import { Boats } from './Boats'
+import { Cars } from './Cars'
 import { FarCity } from './FarCity'
+import { Furniture } from './Furniture'
 import { Instances } from './Instances'
+import { Litter } from './Litter'
 import { useCityMaterials } from './materials'
 import { People } from './People'
+import { Ducks, Pigeons } from './Birds'
 import { Props } from './Props'
 import { Shops } from './Shops'
 import { Skyline } from './Skyline'
@@ -50,6 +54,11 @@ export const City = memo(function City({ mirror }) {
       <FarCity />
       <Trees places={places.trees} />
       <Props places={places} />
+      <Furniture places={places} />
+      <Cars places={places.cars} />
+      <Pigeons />
+      <Ducks />
+      <Litter trees={places.trees} />
       <Instances
         places={places.bikes}
         isOnSlope
@@ -59,7 +68,7 @@ export const City = memo(function City({ mirror }) {
       />
       <Boats />
       <Trams />
-      <People taken={places.taken} />
+      <People taken={places.taken} talks={places.talks} />
     </>
   )
 })

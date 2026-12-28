@@ -129,6 +129,37 @@ test('the bike rolls out and the brake stops it', () => {
   assert.equal(bike.speed, 0)
 })
 
+test('the pedals stand still while the bike rolls', () => {
+  const bike = createBike(START)
+  for (let k = 0; k < 60; k++) moveBike(bike, { throttle: 1 }, 1 / 60)
+  const { crank, ridden } = bike
+  assert.ok(crank > 0)
+  for (let k = 0; k < 60; k++) moveBike(bike, {}, 1 / 60)
+  assert.equal(bike.crank, crank)
+  assert.ok(bike.ridden > ridden + 1)
+})
+
+test('a bridge makes the bike faster on the way down and slower on the way up', () => {
+  const coast = turn => {
+    const bike = createBike({ u: CROSSINGS[1], v: 10.5, turn })
+    bike.speed = 3
+    for (let k = 0; k < 30; k++) moveBike(bike, {}, 1 / 60)
+    return bike.speed
+  }
+  assert.ok(coast(Math.PI) > 3.1)
+  assert.ok(coast(0) < 2.8)
+})
+
+test('the nose goes down when the bike brakes, and nothing shakes for ever', () => {
+  const bike = createBike(START)
+  for (let k = 0; k < 240; k++) moveBike(bike, { throttle: 1 }, 1 / 60)
+  for (let k = 0; k < 20; k++) moveBike(bike, { brake: true }, 1 / 60)
+  assert.ok(bike.pitch > 0.02)
+  for (let k = 0; k < 180; k++) moveBike(bike, { brake: true }, 1 / 60)
+  for (const part of ['pitch', 'bump', 'shock', 'lean', 'wobble'])
+    assert.ok(Math.abs(bike[part]) < 0.055, `${part} is ${bike[part]}`)
+})
+
 test('all stops are on a street and a bike there finds them', () => {
   assert.ok(isFree(START.u, START.v))
   assert.equal(stopAt(START.u, START.v), null)

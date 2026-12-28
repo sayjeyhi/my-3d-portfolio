@@ -132,3 +132,26 @@ export function routeTo(name, u, v) {
 
 /** Angle between -PI and PI. */
 export const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
+
+const CROSS_STREETS = ['Reestraat', 'Berenstraat', 'Runstraat']
+const NAMES = [
+  [-15, 'Langestraat'],
+  [14.5, 'Keizersgracht'],
+  [40, 'Keizersgracht'],
+  [Infinity, 'Raadhuisstraat']
+]
+/** Name of the street at a place, and what is next to it. */
+export function nameAt(u, v) {
+  const closest = CROSSINGS.reduce((best, crossing) =>
+    Math.abs(crossing - u) < Math.abs(best - u) ? crossing : best
+  )
+  const cross = CROSS_STREETS[CROSSINGS.indexOf(closest)]
+  const street = NAMES.find(([end]) => v < end)[1]
+  const isOnStreet = Object.values(STREETS).some(([from, to]) => v > from - 1 && v < to + 1)
+  if (!isOnStreet)
+    return [
+      cross,
+      v > CANAL[0] && v < CANAL[1] ? 'on the bridge, Grachtengordel' : `near ${street}`
+    ]
+  return [street, `at ${cross}, Grachtengordel`]
+}

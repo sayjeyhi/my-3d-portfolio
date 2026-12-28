@@ -10,3 +10,5 @@ export const nearStopAtom = atom(null)
 export const panelAtom = atom(null)
 /** The 3D scene has loaded and is on the screen. */
 export const isReadyAtom = atom(false)
+/** What somebody next to the bike says, or null. */
+export const captionAtom = atom(null)

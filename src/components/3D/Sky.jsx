@@ -4,6 +4,7 @@ import { useTexture } from '@react-three/drei/core/useTexture'
 import {
   BackSide,
   EquirectangularReflectionMapping,
+  FloatType,
   FogExp2,
   MathUtils,
   Object3D,
@@ -20,14 +21,30 @@ const HAZE = '#aeb9c6'
 // Half of the size of the area with shadows, in metres
 const AREA = 42
 
+const LIGHT = '/textures/sky.hdr'
+const setUpLight = loader => loader.setDataType(FloatType)
+/** Share of the colour of the sky that the light keeps. Streets get much light back from the walls, so shade is not blue. */
+const SKY_HUE = 0.45
+
+function soften(light) {
+  if (light.mapping === EquirectangularReflectionMapping) return
+  light.mapping = EquirectangularReflectionMapping
+  const { data } = light.image
+  for (let i = 0; i < data.length; i += 4) {
+    const grey = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11
+    for (let k = 0; k < 3; k++) data[i + k] = grey + (data[i + k] - grey) * SKY_HUE
+  }
+  light.needsUpdate = true
+}
+
 /** Photographed sky with its light, the sun, and the haze. */
 export function Sky({ quality }) {
   const { scene } = useThree()
   const sun = useRef()
   const dome = useRef()
   const photo = useTexture('/textures/sky.webp')
-  const light = useLoader(RGBELoader, '/textures/sky.hdr')
-  light.mapping = EquirectangularReflectionMapping
+  const light = useLoader(RGBELoader, LIGHT, setUpLight)
+  useMemo(() => soften(light), [light])
   const uniforms = useMemo(() => {
     photo.encoding = sRGBEncoding
     photo.needsUpdate = true
@@ -35,7 +52,7 @@ export function Sky({ quality }) {
   }, [photo])
 
   useLayoutEffect(() => {
-    scene.fog = new FogExp2(HAZE, 0.005)
+    scene.fog = new FogExp2(HAZE, 0.009)
     scene.environment = light
     return () => {
       scene.fog = null
@@ -49,7 +66,7 @@ export function Sky({ quality }) {
     dome.current.position.copy(camera.position)
     dome.current.scale.setScalar(camera.far * 0.9)
     // Haze lies on the ground. A camera above it looks through less of it.
-    scene.fog.density = 0.0052 / (1 + Math.max(0, camera.position.y - 6) / 14)
+    scene.fog.density = 0.0092 / (1 + Math.max(0, camera.position.y - 6) / 14)
     // The shadows go with the camera. Steps of one texel keep their edges still.
     camera.getWorldDirection(forward)
     // From the air the shadows cover a larger area
@@ -115,7 +132,7 @@ export function Sky({ quality }) {
         ref={sun}
         castShadow={quality > 0}
         color="#fff1d8"
-        intensity={3.1}
+        intensity={2.35}
         shadow-mapSize={quality > 1 ? [3072, 3072] : [1536, 1536]}
         shadow-bias={-0.0003}
         shadow-normalBias={0.04}

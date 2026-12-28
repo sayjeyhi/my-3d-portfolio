@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright'
 
-const LIMIT = 8_000_000
+const LIMIT = 12_500_000
 const [url, dist] = process.argv.slice(2)
 if (!url) throw new Error('Usage: node scripts/check-transfer.mjs <url> [dist]')
 

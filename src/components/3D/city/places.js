@@ -2,9 +2,25 @@ import { CROSSINGS, END, RADIUS, STOP_WIDTH, STOPS, VIEW_END } from '../ride/map
 import { createRandom } from './random.js'
 
 /** Half of the length along the wall, in metres. */
-const HALF = { planters: 0.5, plants: 0.42, tables: 1, barrels: 0.35, bikes: 0.95, carts: 1.6 }
+const HALF = {
+  frames: 0.32,
+  planters: 0.5,
+  plants: 0.42,
+  tables: 1,
+  barrels: 0.35,
+  bikes: 0.95,
+  carts: 1.6
+}
 /** How far the objects at a wall come out of it, in metres. */
-const OUT = { planters: 0.6, plants: 0.85, tables: 0.9, barrels: 0.75, bikes: 0.85, carts: 1.3 }
+const OUT = {
+  frames: 0.72,
+  planters: 0.6,
+  plants: 0.85,
+  tables: 0.9,
+  barrels: 0.75,
+  bikes: 0.85,
+  carts: 1.3
+}
 /** Distance of the lamps to the wall. The foot is on the pavement, the pole is in front of the awnings. */
 const LAMP = { out: 1.38, radius: 0.2 }
 /** Height of the pavements at the houses and on the bridges. */
@@ -41,7 +57,15 @@ export function placeObjects(doors) {
     plants: [],
     tables: [],
     carts: [],
-    barrels: []
+    barrels: [],
+    /** People who stand and talk: [u, v, number of people, height above the street]. */
+    talks: [],
+    meters: [],
+    signs: [],
+    bins: [],
+    boxes: [],
+    /** Boards of the shops on the pavement. */
+    frames: []
   }
   const isBlocked = u => CROSSINGS.some(crossing => Math.abs(u - crossing) < 5.5)
 
@@ -60,8 +84,23 @@ export function placeObjects(doors) {
       else if (slot === 5) places.lamps.push([u, v, water > 0 ? Math.PI : 0, 1])
       else if (slot === 1 && random.chance(0.2))
         places.benches.push([u, v, water > 0 ? 0 : Math.PI, 1])
-      else if (slot === 4 && random.chance(0.22))
-        places.cars.push([u - 0.4, v - water * 0.55, Math.PI / 2, 1])
+      else if (slot === 4 && random.chance(0.6))
+        places.cars.push([
+          u,
+          v - water * 0.42,
+          random.chance(0.8) ? (water * Math.PI) / 2 : (-water * Math.PI) / 2,
+          1
+        ])
+      else if (slot === 1 && random.chance(0.4))
+        // The front looks to the street
+        places[random.pick(['meters', 'signs', 'bins', 'boxes'])].push([
+          u,
+          v + water * 0.1,
+          water > 0 ? Math.PI : 0,
+          1
+        ])
+      else if (slot === 2 && Math.abs(u) > 5 && random.chance(0.5))
+        places.talks.push([u, v - water * 0.12, random.pick([2, 2, 3, 1]), 0])
       else {
         // A group of parked bikes against the edge
         const count = Math.floor(random.between(1, 5))
@@ -76,6 +115,18 @@ export function placeObjects(doors) {
       }
     }
   }
+  // Between a tree and the next lamp or tree there is often one more thing. The front looks to the street.
+  const kinds = ['bins', 'signs', 'meters', 'boxes']
+  places.trees.forEach(([u, v], i) => {
+    if (i % 3 === 2) return
+    const isLeft = v < 10
+    places[kinds[(i * 5 + (isLeft ? 0 : 1)) % 4]].push([
+      u + 0.95,
+      v + (isLeft ? 0.1 : -0.1),
+      isLeft ? Math.PI : 0,
+      1
+    ])
+  })
   for (const u of CROSSINGS) {
     // Bikes against the railings of the bridges
     for (const side of [-1, 1]) {
@@ -145,6 +196,8 @@ export function placeObjects(doors) {
           1,
           PAVEMENT
         )
+      else if (kind < 0.72)
+        place('frames', v + (turn ? -0.06 : 0.06), turn + Math.PI / 2, 1, PAVEMENT)
     }
   }
   for (let u = -VIEW_END + 8; u < VIEW_END; u += 24) {

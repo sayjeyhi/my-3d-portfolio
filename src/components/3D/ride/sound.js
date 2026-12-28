@@ -1,7 +1,7 @@
 /** All sounds are made here, so the ride needs no audio files. */
 let audio
 let output
-let wind
+let wind, tyres
 let isMuted = false
 
 /** A browser allows sound only after a key or a click, so the controls call this. */
@@ -13,6 +13,8 @@ export function startSound() {
     output.gain.value = isMuted ? 0 : 1
     output.connect(audio.destination)
     wind = createWind()
+    tyres = createWind()
+    tyres.filter.type = 'bandpass'
     document.addEventListener('visibilitychange', () =>
       document.hidden ? audio.suspend() : audio.resume()
     )
@@ -59,6 +61,24 @@ export function updateWind(speed, isOutside) {
   const now = audio.currentTime
   wind.gain.gain.setTargetAtTime(isOutside ? 0.05 + 0.3 * amount ** 1.5 : 0.012, now, 0.2)
   wind.filter.frequency.setTargetAtTime(260 + 900 * amount, now, 0.2)
+}
+
+/** Metres that the bike rolls between two clicks of the freewheel. */
+const CLICK = 0.16
+let clicks = 0
+let lastCrank = 0
+/** Tyres on the stones, brakes on the rims, and the freewheel that clicks while the pedals stand still. */
+export function updateBikeSound({ speed, braking, ridden, crank }, isRiding) {
+  if (!tyres) return
+  const now = audio.currentTime
+  const amount = isRiding ? Math.min(1, Math.abs(speed) / 7.5) : 0
+  const rub = braking * Math.min(1, amount * 4)
+  tyres.gain.gain.setTargetAtTime(0.32 * amount + 0.4 * rub, now, 0.06)
+  tyres.filter.frequency.setTargetAtTime(170 + 260 * amount + 1500 * rub, now, 0.06)
+  const count = Math.floor(ridden / CLICK)
+  if (count !== clicks && crank === lastCrank && amount > 0.05) ring([[3900, 0.012]], 0, 0.018)
+  clicks = count
+  lastCrank = crank
 }
 
 function ring(tones, start, seconds) {

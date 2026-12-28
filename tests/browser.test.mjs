@@ -94,7 +94,8 @@ async function sweep(page, name, place, follow) {
           near: near.map(({ list }) => list),
           // Close to the rider the camera is higher than people
           inside: near.filter(
-            ({ list, gap }) => gap < -0.02 && !(y > 2.05 && ['walkers', 'cyclists'].includes(list))
+            ({ list, gap }) =>
+              gap < -0.02 && !(y > 2.05 && ['walkers', 'cyclists', 'talkers'].includes(list))
           )
         })
         if (follow) stay()
@@ -155,9 +156,16 @@ test('the camera behind the rider never enters an object', SLOW, async t => {
     assert.ok(near.has('walkers'))
   })
   await t.test('a cyclist', async () => {
-    const index = await page.evaluate(() =>
-      window.ride.obstacles.cyclists.findIndex(({ v, x }) => v > 2 && v < 3 && x < 1e5)
+    // Cyclists change their lane at the ends of the street, so there is not always one in this lane
+    const found = await page.waitForFunction(
+      () => {
+        const isHere = ({ v, x }) => v > 2 && v < 3 && x < 1e5
+        return window.ride.obstacles.cyclists.findIndex(isHere) + 1
+      },
+      null,
+      { timeout: 90_000 }
     )
+    const index = (await found.jsonValue()) - 1
     const place = { v: 3.2, turn: RIGHT }
     const near = await sweep(page, 'cyclist', place, { list: 'cyclists', index, ahead: 2.4 })
     assert.ok(near.has('cyclists'))

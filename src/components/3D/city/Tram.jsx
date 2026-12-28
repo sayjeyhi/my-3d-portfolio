@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { angleAt, bend, HORIZON, RADIUS } from '../ride/map'
 import { obstacles } from '../ride/chase'
 import { bike, shared } from '../ride/journey'
-import { useCityMaterials } from './materials'
+import { TRAM_GLASS, useCityMaterials } from './materials'
 import { createMesher } from './mesher'
 import { TRACKS } from './streets'
 
@@ -19,15 +19,21 @@ function buildCar(kind) {
   const [white, blue] = ['#eceae4', '#2159a5']
   const front = kind === 'front' ? half - 1 : half
   box('paint', [-half, 0.35, -1.18], [front, 1.15, 1.18], blue)
+  // Dark edge over the wheels, and thin lines around the panels
+  box('paint', [-half, 0.3, -1.19], [front, 0.48, 1.19], '#24282b')
   box('paint', [-half, 1.15, -1.2], [front, 2.75, 1.2], white, 'b')
   box('paint', [-half, 2.75, -1.12], [front, 3.15, 1.12], '#d5d3cc', 'b')
   for (const side of [0, Math.PI]) {
     const wall = mesher.world.at(0, 0, 0, side)
     const [left, right] = side ? [-front, half] : [-half, front]
-    wall.panel('glass', [left + 0.15, right - 0.15, 1.3, 2.55], 1.215, '#1a2227')
+    wall.panel('glass', [left + 0.15, right - 0.15, 1.3, 2.55], 1.215, TRAM_GLASS)
     for (let x = left + 1.3; x < right - 0.4; x += 1.45)
       wall.panel('paint', [x - 0.05, x + 0.05, 1.3, 2.55], 1.225, white)
-    wall.panel('glass', [-0.7, 0.7, 0.5, 2.6], 1.23, '#222c31')
+    for (let x = left + 1.3; x < right - 0.4; x += 1.45)
+      wall.panel('paint', [x - 0.008, x + 0.008, 0.48, 1.15], 1.183, '#143a70')
+    wall.panel('paint', [left, right, 1.0, 1.06], 1.186, '#d9d7d0')
+    wall.panel('paint', [-0.8, 0.8, 0.44, 2.66], 1.226, '#2a2e31')
+    wall.panel('glass', [-0.7, 0.7, 0.5, 2.6], 1.23, TRAM_GLASS)
     wall.panel('paint', [-0.03, 0.03, 0.5, 2.6], 1.24, blue)
   }
   if (kind === 'front') {
@@ -43,7 +49,7 @@ function buildCar(kind) {
         color
       )
     slope(half + 0.05, 0.35, half, 1.25, 0.95, 0.95, 'paint', blue)
-    slope(half, 1.25, half - 0.45, 2.75, 0.95, 0.9, 'glass', '#1a2227')
+    slope(half, 1.25, half - 0.45, 2.75, 0.95, 0.9, 'glass', TRAM_GLASS)
     slope(half - 0.45, 2.75, half - 1, 3.15, 0.9, 1.12, 'paint', white)
     for (const side of [1, -1]) {
       const cheek = [
@@ -61,7 +67,7 @@ function buildCar(kind) {
       const flip = corners =>
         side > 0 ? corners : corners.map(([x, y, z]) => [x, y, -z]).reverse()
       quad('paint', flip(cheek), blue)
-      quad('glass', flip(glass), '#1a2227')
+      quad('glass', flip(glass), TRAM_GLASS)
       box(
         'sign',
         [half + 0.02, 0.6, side * 0.7 - 0.12],

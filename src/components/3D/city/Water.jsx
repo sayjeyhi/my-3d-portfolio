@@ -75,7 +75,7 @@ export function Water({ mirror }) {
     const eye = new Vector3()
     const { mirrorSampler } = mesh.material.uniforms
     const mirrorImage = mirrorSampler.value
-    const sky = new DataTexture(new Uint8Array([92, 104, 118, 255]), 1, 1)
+    const sky = new DataTexture(new Uint8Array([30, 36, 37, 255]), 1, 1)
     sky.needsUpdate = true
     // The first mirror image prepares the materials. In the middle of the dive that would stop the picture.
     let isPrepared = false

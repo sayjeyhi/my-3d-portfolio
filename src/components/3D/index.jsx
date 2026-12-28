@@ -9,6 +9,7 @@ import { Director } from './Director'
 import { DiveEffects } from './DiveEffects'
 import { Guide } from './Guide'
 import { Home } from './Home'
+import { Picture } from './Picture'
 import { Planet } from './Planet'
 import { Sky } from './Sky'
 import { Tulips } from './Tulips'
@@ -38,6 +39,7 @@ export const ThreeD = () => {
       <Tulips />
       <Planet />
       {phase === 'dive' && <DiveEffects quality={quality} />}
+      {phase !== 'dive' && quality > 0 && <Picture quality={quality} />}
     </>
   )
 }

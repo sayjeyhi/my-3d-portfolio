@@ -2,6 +2,7 @@ import { Vector3 } from 'three'
 import { START, STOPS, unbend } from './map'
 import { obstacles } from './chase'
 import { createBike } from './physics'
+import { playBell } from './sound'
 
 /**
  * State of the visit. The director writes it once per frame, all other parts read it.
@@ -33,6 +34,8 @@ export const journey = {
   handle: new Vector3(),
   /** 0 close to the ground, 1 in space. */
   altitude: 1,
+  /** Counts how often the bell rang. */
+  bell: 0,
   /** Black screen between two places, 0 to 1. */
   veil: 0,
   travel: null
@@ -50,7 +53,13 @@ export const shared = {
 }
 
 export function resetBike(place = START) {
-  Object.assign(bike, createBike(place), { ridden: bike.ridden })
+  Object.assign(bike, createBike(place), { ridden: bike.ridden, crank: bike.crank })
+}
+
+/** People hear the bell and make place. */
+export function ringBell() {
+  journey.bell++
+  playBell()
 }
 
 export function startWalk() {

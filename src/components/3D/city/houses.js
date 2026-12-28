@@ -1,6 +1,6 @@
-import { signUvs } from './materials'
+import { SHOP_GLASS, signUvs } from './materials'
 
-const WHITE = '#eeeae0'
+const WHITE = '#cfc9bb'
 const STONE = '#8d8a83'
 const STEP = '#7f7d78'
 const BRICKS = [
@@ -311,6 +311,30 @@ function addStoop({ box, pipe }, x, height) {
  * Returns the space that its door needs, { x, half, out }: the middle, half of the width, and how far the stairs
  * come out of the wall.
  */
+/** Pipe for the rain from the gutter to the street, with its clamps. It sits where two houses meet. */
+function addDrain(pipe, x, top) {
+  const line = (points, radius, color) => pipe('metal', points, radius, color, 7)
+  line(
+    [
+      [x, top, 0.03],
+      [x, top - 0.15, 0.075],
+      [x, 0.25, 0.075],
+      [x, 0.12, 0.14]
+    ],
+    0.04,
+    '#5a605f'
+  )
+  for (let y = 1.1; y < top - 0.4; y += 2.1)
+    line(
+      [
+        [x, y, 0.075],
+        [x, y + 0.06, 0.075]
+      ],
+      0.053,
+      '#33383a'
+    )
+}
+
 export function addHouse(
   tools,
   random,
@@ -349,27 +373,30 @@ export function addHouse(
     entrance = { x: door, half: 0.7, out: 0 }
     const [left, right, low, high] = window
     // Shop window with goods on shelves in warm light
-    panel('glass', [left, right, low, high], -0.14, '#5a4630')
+    panel('glass', [left, right, low, high], -0.14, SHOP_GLASS)
     const middle = (left + right) / 2
     for (const bar of [left, middle, right]) {
       box('paint', [bar - 0.04, low, -0.14], [bar + 0.04, high, 0.02], WHITE, 'fbt')
     }
     box('paint', [left, high - 0.06, -0.14], [right, high + 0.02, 0.02], WHITE, 'lrf')
     box('stone', [left - 0.1, low - 0.1, -0.14], [right + 0.1, low, 0.08], '#cfc9bb', 'f')
-    for (const shelf of [low + 0.02, low + 0.75]) {
-      for (let x = left + 0.2; x < right - 0.25; x += 0.27) {
-        const size = random.between(0.12, 0.42)
-        const goods = random.pick([
-          '#d8a24a',
-          '#b5443a',
-          '#e8d9b0',
-          '#4f7d5b',
-          '#5b7fa3',
-          '#e6b9a8'
-        ])
-        panel('glass', [x, x + 0.19, shelf, shelf + size], -0.13, goods)
+    for (let x = left + 0.2; x < right - 0.2; x += random.between(0.17, 0.34)) {
+      const goods = random.pick(['#a8712a', '#8f3a32', '#cdb98c', '#476b50', '#4a6680', '#b98a78'])
+      const [size, wide] = [random.between(0.1, 0.32), random.between(0.045, 0.062)]
+      if (random.chance(0.4)) {
+        box('paint', [x - wide * 1.4, low, -0.135], [x + wide * 1.4, low + size, -0.03], goods, 'b')
+        continue
       }
-      panel('glass', [left, right, shelf - 0.04, shelf], -0.128, '#3a2a1a')
+      // Pots and bottles
+      const neck = random.between(0.3, 0.85)
+      const heights = [0, 0.05, 0.55, 0.75, 1, 1.001]
+      pipe(
+        'paint',
+        heights.map(part => [x, low + part * size, -0.075]),
+        [0.8, 1, 1, neck, neck, 0.01].map(part => part * wide),
+        goods,
+        8
+      )
     }
     const text =
       sign ??
@@ -525,6 +552,7 @@ export function addHouse(
     }
   } else {
     const outline = gableOutline(type, half, rise).map(([x, height]) => [x, y + height])
+    addDrain(pipe, half - 0.07, y)
     face(wall, outline, 0, tint)
     face(wall, outline, -0.32, tint, true)
     // White stone along the edge

@@ -17,7 +17,8 @@ import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
 import { createRandom } from './random'
 
-const TINTS = ['#ffffff', '#eef2c4', '#d3e3b0', '#fff3b8', '#c9dba8']
+/** Early autumn: most trees are yellow, some are still green, and one is nearly red. */
+const TINTS = ['#ffffff', '#fff0c0', '#b9d08c', '#ffd9a0', '#dfe0a0', '#ffc08a', '#c5cf8e']
 
 /** Elm: a trunk that splits four times, with cards of leaves on the thin branches. */
 function buildTree(seed) {
@@ -68,7 +69,7 @@ function buildTree(seed) {
   const euler = new Euler()
   for (const tip of tips) {
     for (let i = 0; i < 2; i++) {
-      const size = random.between(0.55, 0.95)
+      const size = random.between(0.42, 0.78)
       const middle = tip
         .clone()
         .add(
@@ -117,23 +118,23 @@ function createLeafTexture() {
   canvas.width = canvas.height = size
   const context = canvas.getContext('2d')
   context.translate(size / 2, size / 2)
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 105; i++) {
     const angle = random.between(0, Math.PI * 2)
     const radius = Math.sqrt(random.next()) * size * 0.42
     const length = random.between(17, 30)
     context.save()
     context.translate(Math.cos(angle) * radius, Math.sin(angle) * radius)
     context.rotate(random.between(0, Math.PI * 2))
-    context.fillStyle = `hsl(${random.between(74, 98)}, ${random.between(
-      38,
-      56
-    )}%, ${random.between(24, 42)}%)`
+    context.fillStyle = `hsl(${random.between(38, 64)}, ${random.between(
+      52,
+      74
+    )}%, ${random.between(28, 48)}%)`
     context.beginPath()
     context.moveTo(-length, 0)
     context.quadraticCurveTo(0, -length * 0.62, length, 0)
     context.quadraticCurveTo(0, length * 0.62, -length, 0)
     context.fill()
-    context.strokeStyle = 'rgba(210, 220, 150, 0.35)'
+    context.strokeStyle = 'rgba(120, 80, 30, 0.35)'
     context.beginPath()
     context.moveTo(-length, 0)
     context.lineTo(length, 0)
@@ -180,7 +181,7 @@ export function Trees({ places }) {
         )
         .replace(
           '#include <emissivemap_fragment>',
-          'totalEmissiveRadiance += diffuseColor.rgb * 0.16;'
+          'totalEmissiveRadiance += diffuseColor.rgb * 0.2;'
         )
     }
     shadow.onBeforeCompile = addWind

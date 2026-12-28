@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { gameAtom, isMutedAtom, restartAtom } from '@/atoms/game'
 import { isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
-import { isAtDeskAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
+import { captionAtom, isAtDeskAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
 import { formatTime, isComplete, TULIPS } from '@/components/3D/ride/game'
-import { bike, goToStart, journey } from '@/components/3D/ride/journey'
-import { angleAt, STOPS } from '@/components/3D/ride/map'
-import { muteSound, playBell, playFinish, startSound } from '@/components/3D/ride/sound'
+import { bike, goToStart, journey, ringBell } from '@/components/3D/ride/journey'
+import { angleAt, nameAt, STOPS } from '@/components/3D/ride/map'
+import { nearMiss } from '@/components/3D/ride/nearMiss'
+import { muteSound, playFinish, startSound } from '@/components/3D/ride/sound'
 import { changeCamera } from '@/components/3D/useControls'
 import { isTouchDevice } from '@/loading'
 import { ContactLinks } from './Contact'
@@ -77,6 +78,8 @@ export function RideHud() {
         <>
           <RideHint />
           {isTouchDevice ? <ShortStatus game={game} /> : <Status game={game} />}
+          <Caption />
+          <NearMiss />
           {nearStop && (
             <button
               onClick={() => openStop(nearStop)}
@@ -115,37 +118,74 @@ const KEYS = [
   ['C', 'Camera']
 ]
 
-/** The goal and the keys. It goes away after some metres. */
+/** The keys. They go away after some metres or seconds. */
 function RideHint() {
   const [isShown, setIsShown] = useState(true)
   useEffect(() => {
     const start = bike.ridden
+    const shown = performance.now()
     const timer = setInterval(() => {
-      if (bike.ridden - start > 45) setIsShown(false)
+      if (bike.ridden - start > 45 || performance.now() - shown > 14_000) setIsShown(false)
     }, 500)
     return () => clearInterval(timer)
   }, [])
-  if (!isShown) return null
+  if (!isShown || isTouchDevice) return null
   return (
-    <div
-      className={`${BADGE} pointer-events-none fixed left-1/2 top-4 z-10 hidden -translate-x-1/2 px-5 py-3 text-center md:block`}
+    <ul
+      className={`${BADGE} pointer-events-none fixed left-1/2 top-4 z-10 hidden -translate-x-1/2 gap-5 px-5 py-2.5 text-sm md:flex`}
     >
-      <p className="font-display text-lg font-bold leading-tight">
-        Collect {TULIPS.length} tulips and visit the {Object.keys(STOPS).length} shops
-      </p>
-      {!isTouchDevice && (
-        <ul className="mt-2 flex justify-center gap-4 text-sm">
-          {KEYS.map(([key, label]) => (
-            <li key={key} className="whitespace-nowrap">
-              <kbd className="mr-1.5 rounded border border-white/40 px-1.5 py-0.5 text-xs font-semibold">
-                {key}
-              </kbd>
-              {label}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+      {KEYS.map(([key, label]) => (
+        <li key={key} className="whitespace-nowrap">
+          <kbd className="mr-2 rounded bg-white px-1.5 py-0.5 font-sans text-xs font-bold text-gray-900">
+            {key}
+          </kbd>
+          {label}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** What the people next to the bike say. */
+function Caption() {
+  const caption = useAtomValue(captionAtom)
+  if (!caption) return null
+  return (
+    <p
+      className={`${BADGE} pointer-events-none fixed bottom-[21%] left-1/2 z-10 w-max max-w-[80vw] -translate-x-1/2 px-4 py-2 text-center text-base font-medium md:bottom-9`}
+    >
+      {caption}
+    </p>
+  )
+}
+
+const SHOWN_SECONDS = 2.2
+/** Tells how close the bike passed somebody. */
+function NearMiss() {
+  const [text, setText] = useState(null)
+  useEffect(() => {
+    let { count } = nearMiss
+    let hide
+    const timer = setInterval(() => {
+      if (nearMiss.count === count) return
+      count = nearMiss.count
+      setText(`${Math.round(nearMiss.last * 100)} cm`)
+      clearTimeout(hide)
+      hide = setTimeout(() => setText(null), SHOWN_SECONDS * 1000)
+    }, 100)
+    return () => {
+      clearInterval(timer)
+      clearTimeout(hide)
+    }
+  }, [])
+  if (!text) return null
+  return (
+    <p
+      role="status"
+      className={`${BADGE} pointer-events-none fixed left-1/2 top-[30%] z-10 -translate-x-1/2 px-4 py-2 font-display text-lg font-bold`}
+    >
+      Close one <span className="ml-1 text-amber-300">{text}</span>
+    </p>
   )
 }
 
@@ -225,41 +265,91 @@ function Status({ game }) {
     return () => cancelAnimationFrame(frame)
   }, [])
   return (
-    <section
-      aria-label="Your ride"
-      className={`${BADGE} pointer-events-none fixed left-4 top-4 z-10 w-60 px-4 py-3 font-display text-sm`}
-    >
-      <div className="mb-2 flex items-center justify-between border-b border-white/20 pb-2">
-        <span className="font-semibold" aria-live="polite">
-          <span aria-hidden="true">🌷 </span>
-          {game.tulips.length} of {TULIPS.length} tulips
-        </span>
-        <span className="tabular-nums text-white/80">{formatTime(game.seconds)}</span>
-      </div>
-      <ul>
-        {Object.entries(STOPS).map(([name, { label, color }]) => (
-          <li
-            key={name}
-            className="flex items-center gap-3 py-0.5"
-            ref={item => {
-              if (item) rows.current[name] = { arrow: item.children[0], text: item.children[2] }
-            }}
-          >
-            <Arrow color={color} />
-            <span className="flex-1 font-semibold">
-              {label}
-              {game.stops.includes(name) && (
-                <span className="ml-2 text-emerald-300" aria-label="visited">
-                  ✓
-                </span>
-              )}
-            </span>
-            <span className="text-right tabular-nums" />
-          </li>
-        ))}
-      </ul>
-      <MiniMap tulips={game.tulips} />
-    </section>
+    <>
+      <section
+        aria-label="Your ride"
+        className={`${BADGE} pointer-events-none fixed left-4 top-4 z-10 w-56 px-3 py-2 font-display text-sm`}
+      >
+        <ul>
+          {Object.entries(STOPS).map(([name, { label, color }]) => (
+            <li
+              key={name}
+              className="flex items-center gap-2.5 py-0.5"
+              ref={item => {
+                if (item) rows.current[name] = { arrow: item.children[0], text: item.children[2] }
+              }}
+            >
+              <Arrow color={color} />
+              <span className="flex-1 font-semibold">
+                {label}
+                {game.stops.includes(name) && (
+                  <span className="ml-2 text-emerald-300" aria-label="visited">
+                    ✓
+                  </span>
+                )}
+              </span>
+              <span className="text-right tabular-nums" />
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section
+        aria-label="Where you are"
+        className="pointer-events-none fixed bottom-6 left-6 z-10 text-white [text-shadow:0_1px_5px_rgb(0_0_0/0.85)]"
+      >
+        <p className="flex items-center gap-3 font-display text-2xl font-bold leading-tight">
+          <span aria-hidden="true" className="h-3 w-3 rounded-full bg-amber-400" />
+          Twelve tulips
+        </p>
+        <p className="mb-4 mt-1 text-sm">
+          <span aria-live="polite">
+            {game.tulips.length} of {TULIPS.length} tulips
+          </span>{' '}
+          and {game.stops.length} of {Object.keys(STOPS).length} shops, in{' '}
+          <span className="tabular-nums">{formatTime(game.seconds)}</span>
+        </p>
+        <div className="flex items-center gap-4">
+          <MiniMap tulips={game.tulips} />
+          <PlaceName />
+        </div>
+      </section>
+      <Speed />
+    </>
+  )
+}
+
+function PlaceName() {
+  const [[street, around], setPlace] = useState(() => nameAt(bike.u, bike.v))
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const next = nameAt(bike.u, bike.v)
+      setPlace(old => (old.join() === next.join() ? old : next))
+    }, 300)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <p className="leading-snug">
+      <span className="block font-display text-lg font-semibold">{street}</span>
+      <span className="text-sm">{around}</span>
+    </p>
+  )
+}
+
+function Speed() {
+  const number = useRef()
+  useEffect(() => {
+    const timer = setInterval(() => {
+      number.current.textContent = Math.round(Math.abs(bike.speed) * 3.6)
+    }, 100)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <p className="pointer-events-none fixed bottom-7 right-8 z-10 font-display text-white [text-shadow:0_1px_5px_rgb(0_0_0/0.85)]">
+      <span ref={number} className="text-4xl font-bold tabular-nums">
+        0
+      </span>
+      <span className="ml-2 text-lg">km/h</span>
+    </p>
   )
 }
 
@@ -277,9 +367,13 @@ function Settings({ isRiding }) {
     action()
   }
   return (
-    <div className="fixed bottom-6 right-4 z-10 flex gap-3 md:right-6">
+    <div
+      className={`fixed z-10 flex gap-3 ${
+        isTouchDevice ? 'bottom-6 right-4 md:right-6' : 'right-[5.5rem] top-4'
+      }`}
+    >
       {isOpen && isRiding && isTouchDevice && (
-        <button className={ICON} onClick={playBell} aria-label="Ring the bell">
+        <button className={ICON} onClick={ringBell} aria-label="Ring the bell">
           <Icon path="M5 16h14l-1.6-2.6V10a5.4 5.4 0 0 0-10.8 0v3.4zM10 19.2a2.2 2.2 0 0 0 4 0M12 4.6V3" />
         </button>
       )}

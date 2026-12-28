@@ -20,11 +20,11 @@ import { createRandom } from './random'
 /** Width of the house with the office, in metres. */
 export const HOME_WIDTH = 5.4
 
-const STREET = '#6d4a3d'
-const PAVEMENT = '#8b8780'
-const KERB = '#a19d95'
-const ASPHALT = '#4a4b4c'
-const RED = '#8c3a30'
+const STREET = '#735a4b'
+const PAVEMENT = '#7f7b74'
+const KERB = '#8b867d'
+const ASPHALT = '#615b52'
+const RED = '#7c4a40'
 const IRON = '#15181a'
 
 /** Parts of the map between the crossings, up to `end`: [from u, to u]. */
@@ -188,8 +188,8 @@ function buildGround(mesher) {
   strip(plan, 'stone', long, [59.5, 59.6], 0.006, '#c9c6bd')
   for (const v of TRACKS) {
     for (const rail of [-0.72, 0.72]) {
-      strip(plan, 'metal', long, [v + rail - 0.05, v + rail + 0.05], 0.012, '#8d9196')
-      strip(plan, 'stone', long, [v + rail + 0.05, v + rail + 0.09], 0.01, '#17181a')
+      strip(plan, 'rail', long, [v + rail - 0.035, v + rail + 0.035], 0.012, '#bcbfc1')
+      strip(plan, 'stone', long, [v + rail + 0.035, v + rail + 0.085], 0.01, '#17181a')
     }
   }
 
