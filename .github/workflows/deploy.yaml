@@ -38,7 +38,7 @@ jobs:
 
       - name: Test in a browser
         run: |
-          bunx playwright install --with-deps chromium
+          bun x playwright install --with-deps chromium
           bun run test:browser
 
       - name: Build 🧩
