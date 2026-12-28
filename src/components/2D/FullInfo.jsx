@@ -1,14 +1,11 @@
 import { Section } from '@/components/2D/Section.jsx'
-import { GameEducation } from '@/components/2D/Game/Prizes/Education.jsx'
-import { GameProjects } from '@/components/2D/Game/Prizes/Projects.jsx'
-import { GameCertifications } from '@/components/2D/Game/Prizes/Certifications.jsx'
-import { GameTalks } from '@/components/2D/Game/Prizes/Talks.jsx'
-import { GameExperience } from '@/components/2D/Game/Prizes/Experience.jsx'
-import { useCursorHandlers } from '@/components/2D/Cursor.jsx'
+import { Education } from '@/components/2D/Resume/Education.jsx'
+import { Projects } from '@/components/2D/Resume/Projects.jsx'
+import { Certifications } from '@/components/2D/Resume/Certifications.jsx'
+import { Talks } from '@/components/2D/Resume/Talks.jsx'
+import { Experience } from '@/components/2D/Resume/Experience.jsx'
 
 export const FullInfo = ({ before, setShowFullInformation, after }) => {
-  const cursorHandlers = useCursorHandlers()
-
   return (
     <Section key="placeholder" className="fixed bg-white z-20 !py-0">
       <div className="overflow-y-auto max-w-full overflow-x-hidden px-3 lg:pl-0 lg:pr-3">
@@ -16,12 +13,12 @@ export const FullInfo = ({ before, setShowFullInformation, after }) => {
 
         {setShowFullInformation && (
           <button
-            {...cursorHandlers}
             onClick={e => {
               e.stopPropagation()
               setShowFullInformation(false)
             }}
-            className="absolute top-0 right-0 text-primary p-2 z-20 bg-white rounded-bl-2xl scale-75 outline-squircle">
+            className="absolute top-0 right-0 text-primary p-2 z-20 bg-white rounded-bl-2xl scale-75 outline-squircle"
+          >
             <svg xmlns="http://www.w3.org/2000/svg" className="w-10 h-10" viewBox="0 0 24 24">
               <path
                 fill="currentColor"
@@ -37,24 +34,24 @@ export const FullInfo = ({ before, setShowFullInformation, after }) => {
           title="Work experience"
           subTitle="List of the companies I worked for (scroll horizontally)"
         />
-        <GameExperience />
+        <Experience />
         <br />
         <br />
         <br />
 
         <Title title="Talks" subTitle="The talks I gave here and there" />
-        <GameTalks />
+        <Talks />
         <br />
         <br />
         <br />
 
         <Title title="Certifications" subTitle="My certifications (scroll horizontally)" />
-        <GameCertifications />
+        <Certifications />
         <br />
         <br />
         <br />
         <Title title="Educations" subTitle="My academic background" />
-        <GameEducation />
+        <Education />
         <br />
         <br />
         <br />
@@ -62,7 +59,7 @@ export const FullInfo = ({ before, setShowFullInformation, after }) => {
           title="Projects"
           subTitle="The open source projects I worked on (scroll horizontally)"
         />
-        <GameProjects />
+        <Projects />
         <br />
         <br />
         <br />

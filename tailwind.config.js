@@ -3,6 +3,9 @@ export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
+      // A phone on its side
+      screens: { short: { raw: '(max-height: 480px)' } },
+      fontFamily: { display: ['Gabarito', 'ui-rounded', 'system-ui', 'sans-serif'] },
       colors: {
         primary: '#26c883',
         secondary: '#61bb95'

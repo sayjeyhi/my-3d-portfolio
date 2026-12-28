@@ -1,0 +1,673 @@
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { useAtomValue } from 'jotai'
+import {
+  CanvasTexture,
+  Float32BufferAttribute,
+  MeshStandardMaterial,
+  sRGBEncoding,
+  Vector3
+} from 'three'
+import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils'
+import { gameAtom } from '@/atoms/game'
+import { createMesher } from './city/mesher'
+import { TULIPS } from './ride/game'
+import { bike, journey } from './ride/journey'
+
+/**
+ * Dutch city bike in metres. It stands on y = 0 and looks along +z.
+ * The riding pose of the avatar uses the same anchors.
+ */
+export const BIKE = {
+  wheelRadius: 0.35,
+  frontWheel: [0, 0.35, 0.56],
+  backWheel: [0, 0.35, -0.52],
+  crank: [0, 0.3, -0.03],
+  crankLength: 0.17,
+  pedalX: 0.13,
+  saddle: [0, 0.92, -0.24],
+  /** Inner and outer end of the left grip. */
+  grip: [
+    [0.235, 1.122, 0.34],
+    [0.365, 1.104, 0.285]
+  ]
+}
+
+/** The front wheel, the handlebar and the crate turn around the line through these two points. */
+const HEAD = new Vector3(0, 0.76, 0.385)
+const HEAD_AXIS = new Vector3(0, 0.98, 0.33).sub(HEAD).normalize()
+
+/** Angle of the handlebar, positive to the left. A fast bike needs less of it for the same turn. */
+export const steerAngle = ({ steer, speed }) =>
+  Math.atan((1.08 * steer) / (2.2 + 0.55 * Math.abs(speed)))
+
+/** Turns a point of the bike along with the handlebar. */
+export const turnWithBar = (point, angle) =>
+  point.sub(HEAD).applyAxisAngle(HEAD_AXIS, angle).add(HEAD)
+/** Turn of the crank for each metre. */
+export const PEDAL_RATIO = 1.1
+const BLACK = '#17191b'
+const STEEL = '#b9bec2'
+const LEATHER = '#6b4226'
+const CRATE = [0, 0.86, 0.66]
+const FLOWERS = 28
+/** Flowers in the crate at the start of the game. */
+const FIRST_FLOWERS = 4
+
+/** The pedal of one side, for a turn of the crank. `side` is 1 for the left foot and -1 for the right. */
+export const pedalPosition = (side, turn) => [
+  side * BIKE.pedalX,
+  BIKE.crank[1] - Math.cos(turn) * BIKE.crankLength * side,
+  BIKE.crank[2] - Math.sin(turn) * BIKE.crankLength * side
+]
+
+const circle = (radius, parts, from = 0, to = Math.PI * 2, [x, y, z] = [0, 0, 0]) =>
+  Array.from({ length: parts + 1 }, (_, i) => {
+    const angle = from + ((to - from) * i) / parts
+    return [x, y + Math.sin(angle) * radius, z + Math.cos(angle) * radius]
+  })
+
+function addWheel({ pipe }, fine) {
+  // With a multiple of 4 parts and of 8 spokes, a wheel looks the same after a quarter of a turn
+  const parts = fine ? 64 : 32
+  pipe('bike', circle(0.328, parts), 0.022, BLACK, fine ? 10 : 6)
+  pipe('bike', circle(0.3, parts), 0.011, STEEL, fine ? 6 : 4)
+  // Hub with a wider flange on both sides for the spokes
+  pipe(
+    'bike',
+    [
+      [-0.041, 0, 0],
+      [-0.04, 0, 0],
+      [-0.03, 0, 0],
+      [0.03, 0, 0],
+      [0.04, 0, 0],
+      [0.041, 0, 0]
+    ],
+    [0, 0.03, 0.02, 0.02, 0.03, 0],
+    STEEL,
+    fine ? 14 : 7
+  )
+  const spokes = fine ? 28 : 16
+  for (let i = 0; i < spokes; i++) {
+    const angle = (i / spokes) * Math.PI * 2
+    const side = i % 2 ? 0.035 : -0.035
+    pipe(
+      'bike',
+      [
+        [side, Math.sin(angle) * 0.02, Math.cos(angle) * 0.02],
+        [0, Math.sin(angle) * 0.3, Math.cos(angle) * 0.3]
+      ],
+      fine ? 0.0016 : 0.0022,
+      STEEL,
+      3
+    )
+  }
+}
+
+/** Radius of the mudguards. They are curved plates close to the tyre. */
+const GUARD = 0.374
+
+/** Mudguard around the middle of a wheel, between two angles. */
+function addMudguard({ quad }, middle, [from, to], color, fine) {
+  const parts = Math.ceil((to - from) * (fine ? 14 : 7))
+  // Half of the profile and its mirror image: [x, distance below the top, how far the normal leans to the side]
+  const profile = [
+    [-0.034, 0.014, -0.9],
+    [-0.02, 0.002, -0.4],
+    [0.02, 0.002, 0.4],
+    [0.034, 0.014, 0.9]
+  ]
+  for (let i = 0; i < parts; i++) {
+    const [a, b] = [i, i + 1].map(n => from + ((to - from) * n) / parts)
+    for (let k = 0; k < profile.length - 1; k++) {
+      const corners = [
+        [a, profile[k]],
+        [a, profile[k + 1]],
+        [b, profile[k + 1]],
+        [b, profile[k]]
+      ]
+      const point = ([angle, [x, low]], inside) => {
+        const r = GUARD - low - inside
+        return [x, middle[1] + Math.sin(angle) * r, middle[2] + Math.cos(angle) * r]
+      }
+      const normal = ([angle, [, , lean]], sign) => {
+        const up = Math.sqrt(1 - lean * lean)
+        return [lean, Math.sin(angle) * up, Math.cos(angle) * up].map(value => value * sign)
+      }
+      const outside = corners.map(corner => point(corner, 0))
+      const normals = corners.map(corner => normal(corner, 1))
+      quad('bike', outside, color, undefined, normals)
+      const under = [...corners].reverse()
+      quad(
+        'bike',
+        under.map(corner => point(corner, 0.002)),
+        color,
+        undefined,
+        under.map(corner => normal(corner, -1))
+      )
+    }
+  }
+}
+
+/** Closed case around the chain, on the right side of the bike. */
+function addChainCase(tools, fine) {
+  const { backWheel, crank } = BIKE
+  const [small, large] = [0.045, 0.082]
+  const [dz, dy] = [crank[2] - backWheel[2], crank[1] - backWheel[1]]
+  // The straight sides touch both circles
+  const lean = Math.asin((large - small) / Math.hypot(dz, dy))
+  const way = Math.atan2(dy, dz)
+  const arc = ([, y, z], radius, from, to, parts) =>
+    Array.from({ length: parts + 1 }, (_, i) => {
+      const angle = from + ((to - from) * i) / parts
+      return { point: [z + Math.cos(angle) * radius, y + Math.sin(angle) * radius], angle }
+    })
+  const quarter = Math.PI / 2
+  const outline = [
+    ...arc(crank, large, way - quarter - lean, way + quarter + lean, fine ? 18 : 10),
+    ...arc(backWheel, small, way + quarter + lean, way + 3 * quarter - lean, fine ? 12 : 6)
+  ]
+  // In these tools x is the z of the bike, and z goes to the right side
+  const side = tools.at(0, 0, 0, -quarter)
+  const [inner, outer] = [0.056, 0.074]
+  const points = outline.map(({ point }) => point)
+  side.face('bike', points, outer, BLACK)
+  side.face('bike', points, inner, BLACK, true)
+  outline.forEach((a, i) => {
+    const b = outline[(i + 1) % outline.length]
+    const normals = [a, b, b, a].map(({ angle }) => [Math.cos(angle), Math.sin(angle), 0])
+    side.quad(
+      'bike',
+      [
+        [...a.point, outer],
+        [...b.point, outer],
+        [...b.point, inner],
+        [...a.point, inner]
+      ].reverse(),
+      BLACK,
+      undefined,
+      normals
+    )
+  })
+}
+
+/** Everything that stays in line with the saddle. */
+function addFrame(tools, color, fine) {
+  const { pipe, quad } = tools
+  const { backWheel, crank, saddle } = BIKE
+  const sides = fine ? 14 : 7
+  const tube = (points, radius, paint = color) => pipe('bike', points, radius, paint, sides)
+  const head = [0, 0.84, 0.36]
+  const seat = [0, 0.78, -0.2]
+  tube([crank, seat], 0.018)
+  tube([seat, [saddle[0], saddle[1] - 0.03, saddle[2]]], 0.013, STEEL)
+  // Low, curved tube of a Dutch grandma bike
+  tube([crank, [0, 0.36, 0.14], [0, 0.55, 0.28], head], 0.021)
+  tube(
+    [
+      [0, 0.5, -0.1],
+      [0, 0.52, 0.12],
+      [0, 0.68, 0.28],
+      [0, 0.9, 0.34]
+    ],
+    0.015
+  )
+  tube(
+    [
+      [0, 0.76, 0.385],
+      [0, 0.98, 0.33]
+    ],
+    0.024
+  )
+  // Case of the crank axle, and the nuts of the back axle
+  tube(
+    [
+      [-0.056, crank[1], crank[2]],
+      [-0.055, crank[1], crank[2]],
+      [0.055, crank[1], crank[2]],
+      [0.056, crank[1], crank[2]]
+    ],
+    [0, 0.026, 0.026, 0]
+  )
+  const [, axleY, axleZ] = backWheel
+  /** Point on the back mudguard, `lower` metres under its top. */
+  const onGuard = (angle, x = 0, lower = 0) => [
+    x,
+    axleY + Math.sin(angle) * (GUARD - lower),
+    axleZ + Math.cos(angle) * (GUARD - lower)
+  ]
+  const [rackY, rackX, rackEnd] = [0.765, 0.062, -0.88]
+  for (const side of [-1, 1]) {
+    const x = side * 0.05
+    tube(
+      [
+        [side * 0.036, axleY, axleZ],
+        [side * 0.078, axleY, axleZ],
+        [side * 0.079, axleY, axleZ]
+      ],
+      [0.012, 0.012, 0],
+      STEEL
+    )
+    // From the axle to the crank, and from the axle to the seat tube
+    tube(
+      [
+        [x, axleY, axleZ - 0.012],
+        [x, axleY, axleZ],
+        [side * 0.042, crank[1], crank[2]]
+      ],
+      0.01
+    )
+    tube(
+      [
+        [x, axleY - 0.012, axleZ],
+        [x, axleY, axleZ],
+        [x, 0.67, -0.262],
+        [side * 0.01, 0.745, -0.188]
+      ],
+      0.009
+    )
+    // Luggage rack: two rails from the seat tube to the back, with legs to the axle
+    tube(
+      [
+        [side * 0.01, rackY - 0.005, -0.193],
+        [side * rackX, rackY, -0.29],
+        [side * rackX, rackY, rackEnd]
+      ],
+      0.0065,
+      BLACK
+    )
+    for (const z of [-0.6, -0.82])
+      tube(
+        [
+          [side * 0.066, axleY, axleZ],
+          [side * rackX, rackY, z]
+        ],
+        0.005,
+        BLACK
+      )
+    // Bar that holds the end of the mudguard
+    tube([[side * 0.066, axleY, axleZ], onGuard(3.25, side * 0.033, 0.012)], 0.003, STEEL)
+  }
+  for (const z of [-0.32, -0.46, -0.6, -0.74, rackEnd])
+    tube(
+      [
+        [-rackX - 0.006, rackY, z],
+        [rackX + 0.006, rackY, z]
+      ],
+      0.006,
+      BLACK
+    )
+  addMudguard({ quad }, backWheel, [0.35, 3.5], color, fine)
+  // The mudguard hangs on the seat tube and on the rack
+  tube([onGuard(0.75, 0, 0.004), [0, 0.61, -0.14]], 0.007)
+  tube([onGuard(1.8, 0, 0.004), [0, rackY, -0.6]], 0.006, BLACK)
+  addChainCase(tools, fine)
+  // Stand, folded up along the wheel
+  tube(
+    [
+      [0.045, 0.334, -0.36],
+      [0.075, 0.326, -0.38],
+      [0.092, 0.29, -0.68],
+      [0.092, 0.289, -0.69]
+    ],
+    [0.012, 0.009, 0.008, 0],
+    STEEL
+  )
+  const round = (points, radius, paint) => pipe('bike', points, radius, paint, fine ? 20 : 12)
+  // Saddle
+  round(
+    [
+      [0, 0.905, -0.37],
+      [0, 0.91, -0.36],
+      [0, 0.94, -0.3],
+      [0, 0.93, -0.18],
+      [0, 0.92, -0.08],
+      [0, 0.919, -0.07]
+    ],
+    // Closed at both ends
+    [0, 0.03, 0.085, 0.05, 0.022, 0],
+    LEATHER
+  )
+  // Light on the end of the rack
+  round(
+    [
+      [0, 0.745, -0.871],
+      [0, 0.745, -0.872],
+      [0, 0.745, -0.9],
+      [0, 0.745, -0.91],
+      [0, 0.745, -0.912]
+    ],
+    [0, 0.026, 0.028, 0.018, 0],
+    '#c22a22'
+  )
+}
+
+/** Everything that turns with the handlebar, without the wheel. */
+function addFront({ pipe, quad, at }, color, fine) {
+  const { frontWheel, grip } = BIKE
+  const sides = fine ? 14 : 7
+  const tube = (points, radius, paint = color) => pipe('bike', points, radius, paint, sides)
+  tube(
+    [
+      [0, 0.98, 0.33],
+      [0, 1.13, 0.3]
+    ],
+    0.014,
+    STEEL
+  )
+  for (const x of [-0.055, 0.055]) {
+    tube(
+      [
+        [x, 0.76, 0.39],
+        [x, 0.55, 0.46],
+        [x, frontWheel[1], frontWheel[2]]
+      ],
+      0.012
+    )
+  }
+  addMudguard({ quad }, frontWheel, [0.5, 2.6], color, fine)
+  // Handlebar that bends back to the rider
+  for (const side of [-1, 1]) {
+    const mirror = ([x, y, z]) => [side * x, y, z]
+    const [inner, outer] = grip.map(mirror)
+    const middle = inner.map((value, i) => (value + outer[i]) / 2)
+    tube(
+      [[0, 1.13, 0.3], [0.05, 1.146, 0.335], [0.15, 1.142, 0.365], grip[0]].map(mirror),
+      0.011,
+      STEEL
+    )
+    tube([inner, middle, outer], [0.017, 0.019, 0.018], LEATHER)
+    // Brake lever
+    tube(
+      [
+        [0.18, 1.13, 0.375],
+        [0.26, 1.106, 0.395],
+        [0.35, 1.09, 0.355]
+      ].map(mirror),
+      0.005,
+      STEEL
+    )
+  }
+  // Light
+  tube(
+    [
+      [0, 0.93, 0.4],
+      [0, 0.93, 0.44],
+      [0, 0.93, 0.475]
+    ],
+    [0.02, 0.045, 0.048],
+    BLACK
+  )
+  tube(
+    [
+      [0, 0.93, 0.476],
+      [0, 0.93, 0.482]
+    ],
+    [0.044, 0.001],
+    '#fff4cf'
+  )
+
+  if (!fine) return
+  // Crate with flowers on the front rack
+  const crate = at(...CRATE)
+  const [wide, deep] = [0.2, 0.15]
+  crate.box('bike', [-wide, 0, -deep], [wide, 0.015, deep], '#7a5230')
+  for (const side of [-1, 1]) {
+    for (const y of [0.02, 0.085, 0.15]) {
+      crate.box(
+        'bike',
+        [-wide, y, side * deep - 0.007],
+        [wide, y + 0.05, side * deep + 0.007],
+        '#8a5f38'
+      )
+      crate.box(
+        'bike',
+        [side * wide - 0.007, y, -deep],
+        [side * wide + 0.007, y + 0.05, deep],
+        '#80572f'
+      )
+    }
+  }
+  tube(
+    [
+      [0, 0.85, 0.5],
+      [0, 0.85, 0.8]
+    ],
+    0.01,
+    BLACK
+  )
+  tube(
+    [
+      [0, 0.85, 0.78],
+      [0, 0.4, 0.58]
+    ],
+    0.007,
+    BLACK
+  )
+  // Bell
+  tube(
+    [
+      [0.13, 1.155, 0.335],
+      [0.13, 1.172, 0.33]
+    ],
+    0.012,
+    STEEL
+  )
+  tube(
+    [
+      [0.13, 1.17, 0.33],
+      [0.13, 1.18, 0.33],
+      [0.13, 1.196, 0.33],
+      [0.13, 1.203, 0.33]
+    ],
+    [0.031, 0.031, 0.02, 0.001],
+    '#c9973c'
+  )
+  // Case of the display
+  at(0, 1.165, 0.3).box('bike', [-0.05, -0.02, -0.032], [0.05, 0.004, 0.032], BLACK)
+}
+
+/** Whole bike as one simple geometry, for the bikes of other people. */
+export function buildStreetBike() {
+  const build = add => {
+    const mesher = createMesher()
+    add(mesher.world)
+    return mesher.build().bike
+  }
+  /** `aSpin` is the middle [y, z] of a part that turns, and its turns for each turn of the pedals. */
+  const spin = (geometry, [, y, z], turns) => {
+    const { count } = geometry.attributes.position
+    const values = Array.from({ length: count }, () => [y, z, turns]).flat()
+    return geometry.setAttribute('aSpin', new Float32BufferAttribute(values, 3))
+  }
+  const frame = build(world => {
+    addFrame(world, '#2f3438', false)
+    addFront(world, '#2f3438', false)
+  })
+  return mergeBufferGeometries([
+    spin(frame, [0, 0, 0], 0),
+    spin(
+      // At phase 0 the left foot is up
+      build(world => addCrank(world.at(...BIKE.crank, Math.PI), false)),
+      BIKE.crank,
+      1
+    ),
+    // With 16 spokes a wheel looks the same after each turn of the pedals, so the phase can start again
+    ...[BIKE.frontWheel, BIKE.backWheel].map(wheel =>
+      spin(
+        build(world => addWheel(world.at(...wheel), false)),
+        wheel,
+        2.25
+      )
+    )
+  ])
+}
+
+function addCrank({ pipe, box }, fine) {
+  pipe(
+    'bike',
+    [
+      [-0.098, 0, 0],
+      [0.098, 0, 0]
+    ],
+    0.014,
+    STEEL,
+    fine ? 10 : 4
+  )
+  for (const side of [-1, 1]) {
+    const y = -side * BIKE.crankLength
+    pipe(
+      'bike',
+      [
+        [side * 0.09, 0.012 * side, 0],
+        [side * 0.09, y, 0]
+      ],
+      0.01,
+      STEEL,
+      fine ? 8 : 4
+    )
+    box(
+      'bike',
+      [side * BIKE.pedalX - 0.05, y - 0.012, -0.04],
+      [side * BIKE.pedalX + 0.05, y + 0.012, 0.04],
+      BLACK
+    )
+  }
+}
+
+/** Flowers in the crate. They come one after the other in the buffer, so a part of it shows the first ones. */
+function buildFlowers() {
+  const mesher = createMesher()
+  const { at } = mesher.world
+  const crate = at(...CRATE)
+  const colors = ['#e8743c', '#e9b43f', '#d9536b', '#f0e6d2', '#b6578f', '#e8743c', '#e9b43f']
+  for (let i = 0; i < FLOWERS; i++) {
+    const [x, z] = [
+      Math.sin(i * 2.4) * 0.155 * Math.sqrt((i + 1) / FLOWERS),
+      Math.cos(i * 2.4) * 0.115 * Math.sqrt((i + 1) / FLOWERS)
+    ]
+    const y = 0.22 + 0.05 * Math.abs(Math.sin(i * 1.7))
+    crate.pipe(
+      'bike',
+      [
+        [x * 0.7, 0.03, z * 0.7],
+        [x, y, z]
+      ],
+      0.004,
+      '#4d7a3a',
+      4
+    )
+    crate.pipe(
+      'bike',
+      [
+        [x, y - 0.018, z],
+        [x, y - 0.004, z],
+        [x, y + 0.014, z],
+        [x, y + 0.036, z],
+        [x, y + 0.046, z]
+      ],
+      [0.007, 0.023, 0.028, 0.02, 0.011],
+      colors[i % 7],
+      8
+    )
+    crate.pipe(
+      'bike',
+      [
+        [x * 0.9, y - 0.09, z],
+        [x * 1.15, y - 0.02, z * 1.2]
+      ],
+      [0.016, 0.002],
+      '#55853f',
+      4
+    )
+  }
+  return mesher.build().bike
+}
+
+function buildParts() {
+  const [frame, bar, wheel, crank] = Array.from({ length: 4 }, createMesher)
+  addFrame(frame.world, '#1f4a45', true)
+  addFront(bar.world, '#1f4a45', true)
+  addWheel(wheel.world, true)
+  addCrank(crank.world, true)
+  return [frame, bar, wheel, crank].map(mesher => mesher.build().bike)
+}
+
+/** The bike of the visitor. The wheels and the pedals follow the ride, a display shows the speed. */
+export function Bicycle() {
+  const [frame, bar, wheel, crank] = useMemo(buildParts, [])
+  const material = useMemo(
+    () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.35 }),
+    []
+  )
+  const display = useMemo(createDisplay, [])
+  const flowers = useMemo(buildFlowers, [])
+  const { tulips } = useAtomValue(gameAtom)
+  const shown =
+    FIRST_FLOWERS + Math.floor(((FLOWERS - FIRST_FLOWERS) * tulips.length) / TULIPS.length)
+  flowers.setDrawRange(0, (flowers.attributes.position.count / FLOWERS) * shown)
+  const steering = useRef()
+  const front = useRef()
+  const back = useRef()
+  const pedals = useRef()
+
+  useFrame(() => {
+    front.current.rotation.x = back.current.rotation.x = bike.ridden / BIKE.wheelRadius
+    pedals.current.rotation.x = bike.ridden * PEDAL_RATIO
+    steering.current.quaternion.setFromAxisAngle(HEAD_AXIS, steerAngle(bike))
+    display.show(journey.phase === 'ride' ? Math.round(Math.abs(bike.speed) * 3.6) : 0)
+  })
+
+  return (
+    <>
+      <mesh castShadow receiveShadow geometry={frame} material={material} />
+      <mesh ref={back} castShadow geometry={wheel} material={material} position={BIKE.backWheel} />
+      <mesh ref={pedals} castShadow geometry={crank} material={material} position={BIKE.crank} />
+      <group ref={steering} position={HEAD}>
+        <group position={[-HEAD.x, -HEAD.y, -HEAD.z]}>
+          <mesh castShadow receiveShadow geometry={bar} material={material} />
+          <mesh castShadow receiveShadow geometry={flowers} material={material} />
+          <mesh
+            ref={front}
+            castShadow
+            geometry={wheel}
+            material={material}
+            position={BIKE.frontWheel}
+          />
+          <mesh position={[0, 1.17, 0.3]} rotation={[-Math.PI / 2, 0, Math.PI]}>
+            <planeGeometry args={[0.092, 0.056]} />
+            <meshBasicMaterial map={display.texture} toneMapped={false} />
+          </mesh>
+        </group>
+      </group>
+    </>
+  )
+}
+
+function createDisplay() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 156
+  const context = canvas.getContext('2d')
+  const texture = new CanvasTexture(canvas)
+  texture.encoding = sRGBEncoding
+  let shown = -1
+  return {
+    texture,
+    show(speed) {
+      if (speed === shown) return
+      shown = speed
+      context.fillStyle = '#0b1210'
+      context.fillRect(0, 0, 256, 156)
+      context.fillStyle = '#e8fff4'
+      context.textAlign = 'right'
+      context.font = '700 118px Inter, Arial, sans-serif'
+      context.fillText(speed, 160, 118)
+      context.textAlign = 'left'
+      context.font = '600 34px Inter, Arial, sans-serif'
+      context.fillStyle = '#7fd6b0'
+      context.fillText('km/h', 170, 116)
+      texture.needsUpdate = true
+    }
+  }
+}

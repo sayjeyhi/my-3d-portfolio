@@ -1,146 +1,203 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name='viewport' content='width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no'/>
-    <link rel="stylesheet" type="text/css" href="//fonts.googleapis.com/css?family=Stylish" />
-    <link rel="stylesheet" type="text/css" href="//fonts.googleapis.com/css?family=VT323" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;800&display=swap"
+    />
 
     <!-- SEO Meta Tags -->
-    <meta name="keywords" content="sayjeyhi, Jafar Rezaei, Jafar Rezaei Rouyandaragh, جعفر رضائی, جعفر رضایی">
-    <meta name="description" content="Jafar Rezaei's personal website and portfolio with nice 3D animations and games">
+    <meta
+      name="keywords"
+      content="sayjeyhi, Jafar Rezaei, Jafar Rezaei Rouyandaragh, جعفر رضائی, جعفر رضایی"
+    />
+    <meta
+      name="description"
+      content="The portfolio of Jafar Rezaei as a small 3D game: ride a bike through Amsterdam to his projects and talks"
+    />
     <title>Jafar Rezaei | sayjeyhi | 3D portfolio</title>
 
     <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:site" content="@yourTwitterHandle"> <!-- Replace with your Twitter handle -->
-    <meta name="twitter:title" content="Jafar Rezaei | sayjeyhi | 3D portfolio">
-    <meta name="twitter:description" content="Jafar Rezaei's personal website and portfolio with nice 3D animations and games">
-    <meta name="twitter:image" content="URL_TO_IMAGE"> <!-- Replace with the URL to your image -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@sayjeyhi" />
+    <meta name="twitter:title" content="Jafar Rezaei | sayjeyhi | 3D portfolio" />
+    <meta
+      name="twitter:description"
+      content="The portfolio of Jafar Rezaei as a small 3D game: ride a bike through Amsterdam to his projects and talks"
+    />
+    <meta name="twitter:image" content="https://sayjeyhi.com/og.jpg" />
 
     <!-- Open Graph Meta Tags -->
-    <meta property="og:title" content="Jafar Rezaei | sayjeyhi | 3D portfolio">
-    <meta property="og:description" content="Jafar Rezaei's personal website and portfolio with nice 3D animations and games">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="URL_TO_YOUR_WEBSITE"> <!-- Replace with the URL to your website -->
-    <meta property="og:image" content="URL_TO_IMAGE"> <!-- Replace with the URL to your image -->
-    <meta property="og:image:alt" content="Jafar Rezaei's 3D Portfolio">
+    <meta property="og:title" content="Jafar Rezaei | sayjeyhi | 3D portfolio" />
+    <meta
+      property="og:description"
+      content="The portfolio of Jafar Rezaei as a small 3D game: ride a bike through Amsterdam to his projects and talks"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://sayjeyhi.com/" />
+    <meta property="og:image" content="https://sayjeyhi.com/og.jpg" />
+    <meta property="og:image:alt" content="Jafar Rezaei's 3D Portfolio" />
 
     <!-- Favicon -->
-    <link rel="apple-touch-icon" sizes="57x57" href="/apple-icon-57x57.png">
-    <link rel="apple-touch-icon" sizes="60x60" href="/apple-icon-60x60.png">
-    <link rel="apple-touch-icon" sizes="72x72" href="/apple-icon-72x72.png">
-    <link rel="apple-touch-icon" sizes="76x76" href="/apple-icon-76x76.png">
-    <link rel="apple-touch-icon" sizes="114x114" href="/apple-icon-114x114.png">
-    <link rel="apple-touch-icon" sizes="120x120" href="/apple-icon-120x120.png">
-    <link rel="apple-touch-icon" sizes="144x144" href="/apple-icon-144x144.png">
-    <link rel="apple-touch-icon" sizes="152x152" href="/apple-icon-152x152.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-icon-180x180.png">
-    <link rel="icon" type="image/png" sizes="192x192"  href="/android-icon-192x192.png">
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
-    <link rel="manifest" href="/manifest.json">
-    <meta name="msapplication-TileColor" content="#ffffff">
-    <meta name="msapplication-TileImage" content="/ms-icon-144x144.png">
-    <meta name="theme-color" content="#ffffff">
+    <link rel="apple-touch-icon" sizes="57x57" href="/apple-icon-57x57.png" />
+    <link rel="apple-touch-icon" sizes="60x60" href="/apple-icon-60x60.png" />
+    <link rel="apple-touch-icon" sizes="72x72" href="/apple-icon-72x72.png" />
+    <link rel="apple-touch-icon" sizes="76x76" href="/apple-icon-76x76.png" />
+    <link rel="apple-touch-icon" sizes="114x114" href="/apple-icon-114x114.png" />
+    <link rel="apple-touch-icon" sizes="120x120" href="/apple-icon-120x120.png" />
+    <link rel="apple-touch-icon" sizes="144x144" href="/apple-icon-144x144.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/apple-icon-152x152.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-icon-180x180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/android-icon-192x192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="msapplication-TileColor" content="#ffffff" />
+    <meta name="msapplication-TileImage" content="/ms-icon-144x144.png" />
+    <meta name="theme-color" content="#121d35" />
 
     <!-- Google Tag Manager -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-      j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-      'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-WMZX9BLX');</script>
+    <script>
+      ;(function (w, d, s, l, i) {
+        w[l] = w[l] || []
+        w[l].push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' })
+        var f = d.getElementsByTagName(s)[0],
+          j = d.createElement(s),
+          dl = l != 'dataLayer' ? '&l=' + l : ''
+        j.async = true
+        j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl
+        f.parentNode.insertBefore(j, f)
+      })(window, document, 'script', 'dataLayer', 'GTM-WMZX9BLX')
+    </script>
     <!-- End Google Tag Manager -->
 
     <script>
-      if ("paintWorklet" in CSS) {
+      if ('paintWorklet' in CSS) {
         CSS.paintWorklet.addModule(
-          "https://www.unpkg.com/css-houdini-squircle@0.3.0/squircle.min.js"
-        );
+          'https://www.unpkg.com/css-houdini-squircle@0.3.0/squircle.min.js'
+        )
       }
     </script>
 
+    <link rel="preload" as="image" href="/globe.webp" fetchpriority="high" />
     <style>
-      .loader {
-        width: 88px;
-        height: 88px;
-        margin: auto;
-        position: relative;
+      #root {
+        width: 100vw;
+        height: 100vh;
+        /* The part of the screen that the bars of a phone browser leave free */
+        height: 100dvh;
       }
-      .loader .box {
-        width: 88px;
-        height: 5px;
-        background: #000;
-        opacity: 0.25;
-        position: absolute;
-        top: 108px;
-        left: 0;
-        border-radius: 50%;
-        animation: shadow 0.5s linear infinite;
-        will-change: transform;
+      body {
+        margin: 0;
+        background: #121d35;
       }
-      .loader .shadow {
-        width: 100%;
-        height: 100%;
-        background: #65a30c;
-        animation: bxSpin 0.5s linear infinite;
-        will-change: transform, border-radius;
+      /* The picture has the height of the window, like the live globe that replaces it */
+      .arrival {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        color: #fff;
+        background: #121d35 url('/globe.webp') center / auto 100% no-repeat;
+        font-family: Gabarito, ui-rounded, system-ui, sans-serif;
+        text-align: center;
+        transition: opacity 0.9s ease-out;
+      }
+      .arrival--ready {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .arrival__text {
         position: absolute;
-        top: 0;
-        left: 0;
+        inset: auto 0 5.5vh;
+      }
+      /* Text with buttons is higher than the space below the globe, so the globe goes up */
+      .arrival--notice {
+        background-position: center -14vh;
+      }
+      .arrival--notice .arrival__text {
+        inset: auto 0 0;
+        padding: 5rem 1.5rem max(2rem, env(safe-area-inset-bottom));
+        background: linear-gradient(transparent, #121d35 4rem);
+      }
+      .arrival__name,
+      .arrival__caption {
+        margin: 0;
+      }
+      .arrival__name {
+        font-size: clamp(1.5rem, 3.4vh, 2.4rem);
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      .arrival__caption {
+        margin-top: 0.25rem;
+        color: #b9d6ea;
+        font-size: 1rem;
+        line-height: 1.5;
+      }
+      .arrival__bar {
+        width: 13rem;
+        height: 4px;
+        margin: 1rem auto 0;
+        overflow: hidden;
         border-radius: 4px;
+        background: rgba(159, 230, 255, 0.22);
       }
-      @keyframes bxSpin {
-        17% {
-          border-bottom-right-radius: 3px;
-        }
-        25% {
-          transform: translateY(9px) rotate(22.5deg);
-        }
-        50% {
-          transform: translateY(18px) scale(1, .9) rotate(45deg);
-          border-bottom-right-radius: 40px;
-        }
-        75% {
-          transform: translateY(9px) rotate(67.5deg);
-        }
-        100% {
-          transform: translateY(0) rotate(90deg);
-        }
+      .arrival__bar i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: #9fe6ff;
+        transform: scaleX(0);
+        transform-origin: left;
+        transition: transform 0.4s ease-out;
       }
-
-      @keyframes shadow {
-        0%, 100% {
-          transform: scale(1, 1);
-        }
-        50% {
-          transform: scale(1.2, 1);
+      /* A phone on its side has no space below the globe, so the text goes next to it */
+      @media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+        .arrival:not(.arrival--notice) .arrival__text {
+          inset: 50% 1rem auto calc(50% + 36vh);
+          transform: translateY(-50%);
         }
       }
     </style>
   </head>
   <body>
     <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WMZX9BLX"
-                      height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+    <noscript
+      ><iframe
+        src="https://www.googletagmanager.com/ns.html?id=GTM-WMZX9BLX"
+        height="0"
+        width="0"
+        style="display: none; visibility: hidden"
+      ></iframe
+    ></noscript>
     <!-- End Google Tag Manager (noscript) -->
 
-    <div id="root" style="width: 100vw; height: 100vh">
-      <div style="display: flex; flex-direction:column;align-items: center; justify-content: center; width: 100%; height: 100%">
-        <div class="loader" >
-          <div class="box"></div>
-          <div class="shadow"></div>
+    <div id="root">
+      <div class="arrival">
+        <div
+          class="arrival__text"
+          role="progressbar"
+          aria-label="Loading the ride through Amsterdam"
+        >
+          <p class="arrival__name">Jafar Rezaei</p>
+          <p class="arrival__caption">A bike ride through Amsterdam</p>
+          <div class="arrival__bar"><i></i></div>
         </div>
-        <p style="font-family: 'Inter', tahoma, arial, serif">Loading...</p>
       </div>
     </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
-  <script src="https://metasouls-widget.pages.dev/embed.js"
-        data-metasouls-key="pk_live_jafar_ab7f83a9293c1a0a2275a08d"
-        data-color="#ff5a5f"
-        data-label="Talk to Jafar"
-        data-position="bottom-left"
-        async></script>
+  <script
+    src="https://metasouls-widget.pages.dev/embed.js"
+    data-metasouls-key="pk_live_jafar_ab7f83a9293c1a0a2275a08d"
+    data-color="#ff5a5f"
+    data-label="Talk to Jafar"
+    data-position="bottom-left"
+    async
+  ></script>
 </html>

@@ -1,9 +1,29 @@
 import { Section } from './Section'
-import { useCursorHandlers } from './Cursor'
 
-export const ContactSection = () => {
+const POLY_HAVEN_AUTHORS = [
+  'Rob Tuytel',
+  'Charlotte Baglioni',
+  'Amal Kumar',
+  'Greg Zaal',
+  'Jarod Guest',
+  'Josh Dean',
+  'James Ray Cock',
+  'Rico Cilliers',
+  'Kirill Sannikov',
+  'MP',
+  'Joe Seabuhr'
+]
+
+export const ContactSection = () => (
+  <Section key="contact-me" className="mt-[10rem] ml-2 lg:mt-[16rem] lg:ml-24 max-w-screen-2xl">
+    <ContactLinks />
+  </Section>
+)
+
+/** Links to all profiles, and the credits of the site. */
+export const ContactLinks = () => {
   return (
-    <Section key="contact-me" className="mt-[10rem] ml-2 lg:mt-[16rem] lg:ml-24 max-w-screen-2xl">
+    <>
       <div className="flex gap-3 py-1">
         <SocialButton title="Linkedin" link="https://www.linkedin.com/in/jafar-rezaei/">
           <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16">
@@ -42,7 +62,7 @@ export const ContactSection = () => {
         </SocialButton>
       </div>
 
-      <div className="flex flex-col text-xs items-start text-gray-700 backdrop-blur-sm p-2 lg:p-5 rounded-lg ml-1">
+      <div className="flex flex-col text-xs items-start text-gray-800 bg-white/75 backdrop-blur-sm p-2 lg:p-5 rounded-lg ml-1">
         <div>
           3D Models: &nbsp;
           <a href="https://iconscout.com" target="_blank" rel="noreferrer">
@@ -62,18 +82,28 @@ export const ContactSection = () => {
           <a href="https://pixabay.com/service/license-summary/" target="_blank" rel="noreferrer">
             Pixabay
           </a>
+          <br />
+          Street models, textures and sky (CC0): &nbsp;
+          <a href="https://polyhaven.com" target="_blank" rel="noreferrer">
+            Poly Haven
+          </a>
+          {' by '}
+          {POLY_HAVEN_AUTHORS.join(', ')}
+          <br />
+          Idea of the ride: &nbsp;
+          <a href="https://bikenyc.netlify.app" target="_blank" rel="noreferrer">
+            Bike Around NYC
+          </a>
         </div>
         <div className="flex items-center ">
           Designed and developed by Me in <strong className="mx-1">Amsterdam</strong> 2023
         </div>
       </div>
-    </Section>
+    </>
   )
 }
 
 const SocialButton = props => {
-  const cursorHandlers = useCursorHandlers()
-
   return (
     <a
       role="button"
@@ -82,7 +112,7 @@ const SocialButton = props => {
       target="_blank"
       className="skip-squircle"
       rel="noreferrer"
-      {...cursorHandlers}>
+    >
       <button className="px-3 skip-squircle py-3 rounded-2xl bg-primary shadow-2xl scale-[0.80] ring-primary shadow-primary text-xl text-white outline-none focus:ring-4 transform transition-transform hover:scale-95">
         {props.children}
       </button>

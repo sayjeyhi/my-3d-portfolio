@@ -1,0 +1,106 @@
+import { useEffect, useMemo } from 'react'
+import { useFrame } from '@react-three/fiber'
+import {
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  RepeatWrapping,
+  Shape,
+  ShapeGeometry,
+  Vector3
+} from 'three'
+import { Water as MirrorWater } from 'three/examples/jsm/objects/Water.js'
+import { bend, CANAL, WATER_Y, HORIZON } from '../ride/map'
+import { SUN } from '../Sky'
+import { createRandom } from './random'
+
+/** Normal map of small waves that repeats without a seam. */
+function createWaves() {
+  const size = 256
+  const random = createRandom(17)
+  const waves = Array.from({ length: 46 }, () => {
+    const [x, y] = [Math.round(random.between(-13, 13)), Math.round(random.between(-13, 13))]
+    return [x, y, random.between(0, 6.3), 0.5 / (1.5 + Math.hypot(x, y))]
+  })
+  const data = new Uint8Array(size * size * 4)
+  for (let i = 0; i < size * size; i++) {
+    const [x, y] = [(i % size) / size, Math.floor(i / size) / size]
+    let [dx, dy] = [0, 0]
+    for (const [fx, fy, phase, height] of waves) {
+      const slope = Math.cos((fx * x + fy * y) * Math.PI * 2 + phase) * height
+      dx += slope * fx
+      dy += slope * fy
+    }
+    const length = Math.hypot(dx * 0.35, dy * 0.35, 1)
+    data.set(
+      [128 - (127 * dx * 0.35) / length, 128 - (127 * dy * 0.35) / length, 127 + 127 / length, 255],
+      i * 4
+    )
+  }
+  const texture = new DataTexture(data, size, size)
+  texture.wrapS = texture.wrapT = RepeatWrapping
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.needsUpdate = true
+  return texture
+}
+
+/** The canal. It shows a mirror image of the houses, or only the colour of the sky when `mirror` is off. */
+export function Water({ mirror }) {
+  const water = useMemo(() => {
+    const outline = new Shape()
+    const parts = 120
+    const point = (i, v) => {
+      const [x, z] = bend(-HORIZON + (2 * HORIZON * i) / parts, v)
+      return [x, -z]
+    }
+    outline.moveTo(...point(0, CANAL[0]))
+    for (let i = 1; i <= parts; i++) outline.lineTo(...point(i, CANAL[0]))
+    for (let i = parts; i >= 0; i--) outline.lineTo(...point(i, CANAL[1]))
+    const mesh = new MirrorWater(new ShapeGeometry(outline), {
+      textureWidth: 1024,
+      textureHeight: 512,
+      waterNormals: createWaves(),
+      sunDirection: SUN.clone(),
+      sunColor: '#8a8577',
+      waterColor: '#1f3a2e',
+      distortionScale: 0.4,
+      fog: true
+    })
+    mesh.rotation.x = -Math.PI / 2
+    mesh.position.y = WATER_Y
+    mesh.material.uniforms.size.value = 9
+    const render = mesh.onBeforeRender
+    const eye = new Vector3()
+    const { mirrorSampler } = mesh.material.uniforms
+    const mirrorImage = mirrorSampler.value
+    const sky = new DataTexture(new Uint8Array([92, 104, 118, 255]), 1, 1)
+    sky.needsUpdate = true
+    // The first mirror image prepares the materials. In the middle of the dive that would stop the picture.
+    let isPrepared = false
+    mesh.onBeforeRender = (gl, scene, camera) => {
+      // A slow computer, or a camera high above the city, gets the colour of the sky
+      const isLow = eye.setFromMatrixPosition(camera.matrixWorld).y < 60
+      const isMirror = mesh.userData.mirror && (isLow || !isPrepared)
+      mirrorSampler.value = isMirror ? mirrorImage : sky
+      if (isMirror) {
+        render(gl, scene, camera)
+        isPrepared = true
+      }
+    }
+    mesh.material.fragmentShader = mesh.material.fragmentShader
+      .replace('vec3( 0.1 ) +', 'vec3( 0.01 ) +')
+      // The shader of three.js leaves out the change to screen colours
+      .replace('#include <fog_fragment>', '#include <encodings_fragment>\n#include <fog_fragment>')
+      .replace('vec3( 1.5, 1.0, 1.5 )', 'vec3( 0.45, 1.0, 0.45 )')
+    return mesh
+  }, [])
+  useEffect(() => {
+    water.userData.mirror = mirror
+  }, [mirror])
+  useFrame((_, delta) => {
+    water.material.uniforms.time.value += Math.min(delta, 0.1) * 0.35
+  })
+  return <primitive object={water} />
+}

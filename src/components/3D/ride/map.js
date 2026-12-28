@@ -1,0 +1,134 @@
+/**
+ * Street plan in metres. It is flat and simple: `u` runs along the canal, `v` runs across it.
+ * `bend` turns this plan into the curved canal belt of Amsterdam. The front door of the house is close to [0, 0]
+ * and looks to +v. All rules of the ride use the flat plan, all models stand in the world.
+ *
+ *   v  63  shops        ^ v
+ *      51  tram street  |
+ *      29  houses       +--> u
+ *    21.5  quay B
+ *     7.5  canal
+ *       0  quay A, the house is on this side
+ *     -22  houses
+ *     -30  back street
+ */
+export const RADIUS = 240
+export const WATER_Y = -1.5
+export const CANAL = [7.5, 21.5]
+/** Middle of the streets that cross the canal, and half of their width. */
+export const CROSSINGS = [-70, 22, 74]
+export const CROSSING_HALF = 4
+export const END = 112
+/** Trees, people and houses with details go on behind the last bollards. */
+export const VIEW_END = 168
+/** The streets, the canal and simple houses go on until the haze hides them. */
+export const HORIZON = 330
+/** Width of the shops with the content. */
+export const STOP_WIDTH = 8
+const BRIDGE_RISE = 1.2
+const BRIDGE_RAMP = 1.5
+
+/** [from v, to v] of the parts of the streets where the middle of the bike can go. The parked bikes start 0.8 m further. */
+export const STREETS = {
+  back: [-29, -23],
+  quayA: [1.9, 4.9],
+  quayB: [24.1, 27.1],
+  tram: [52.8, 61.2]
+}
+/** The middle of the bike cannot go further. The fences stand behind it. */
+export const RIDE_END = END - 4
+export const FENCE = END - 2.6
+const FREE = [
+  ...Object.values(STREETS).map(([from, to]) => [-RIDE_END, RIDE_END, from, to]),
+  ...CROSSINGS.map(u => [u - 2.7, u + 2.7, STREETS.back[0], STREETS.tram[1]])
+]
+
+/** Where the parked bike waits. `turn` is the heading of the bike in the plan. */
+export const START = { u: 2.7, v: 4.4, turn: Math.PI / 2 }
+/** Places with content. The menu puts the bike some metres before the shop, so its sign is in view. */
+export const STOPS = {
+  projects: { label: 'Projects', color: '#12a66a', shop: 46, u: 38, v: 26, turn: Math.PI / 2 },
+  talks: { label: 'Talks', color: '#f07818', shop: -22, u: -14, v: 53.8, turn: -Math.PI / 2 },
+  contact: { label: 'Contact', color: '#2468e8', shop: -40, u: -32, v: 4.8, turn: -Math.PI / 2 }
+}
+const STOP_REACH = 10
+
+/** Angle of the plan at `u`. A model with this turn around y looks along +v. */
+export const angleAt = u => u / RADIUS
+
+export function bend(u, v) {
+  const angle = u / RADIUS
+  return [(RADIUS + v) * Math.sin(angle), (RADIUS + v) * Math.cos(angle) - RADIUS]
+}
+
+export function unbend(x, z) {
+  return [Math.atan2(x, z + RADIUS) * RADIUS, Math.hypot(x, z + RADIUS) - RADIUS]
+}
+
+export const isFree = (u, v) =>
+  FREE.some(([left, right, from, to]) => u >= left && u <= right && v >= from && v <= to)
+
+// Between the fronts of the houses, with some space to the walls
+const OPEN = [
+  ...[
+    [-29.4, -22.6],
+    [0.5, 28.5],
+    [51.5, 62.5]
+  ].map(([from, to]) => [-END, END, from, to]),
+  ...CROSSINGS.map(u => [u - 3.5, u + 3.5, -29.4, 62.5])
+]
+/** The camera can be here: there is no house. */
+export const isOpen = (u, v) =>
+  OPEN.some(([left, right, from, to]) => u >= left && u <= right && v >= from && v <= to)
+
+/** Height of the ground. Only the bridges are higher than the streets. */
+export function heightAt(u, v) {
+  const [from, to] = [CANAL[0] - BRIDGE_RAMP, CANAL[1] + BRIDGE_RAMP]
+  if (v <= from || v >= to) return 0
+  if (!CROSSINGS.some(crossing => Math.abs(u - crossing) <= CROSSING_HALF + 0.01)) return 0
+  return BRIDGE_RISE * Math.sin(((v - from) / (to - from)) * Math.PI) ** 2
+}
+
+/** Direction of the street that is closest to `turn` (in the plan), or null between streets. */
+export function streetTurn(u, v, turn) {
+  const options = []
+  FREE.forEach(([left, right, from, to], i) => {
+    if (u < left || u > right || v < from || v > to) return
+    options.push(...(i < 4 ? [Math.PI / 2, -Math.PI / 2] : [0, Math.PI]))
+  })
+  const distance = option => Math.abs(wrap(option - turn))
+  return options.sort((a, b) => distance(a) - distance(b))[0] ?? null
+}
+
+/** The stop next to a point of the plan, or null. */
+export function stopAt(u, v) {
+  const found = Object.entries(STOPS).find(
+    ([, stop]) => Math.abs(u - stop.shop) < STOP_REACH && Math.abs(v - stop.v) < 4
+  )
+  return found ? found[0] : null
+}
+
+/** Way over the streets from a point of the plan to a stop, as a list of [u, v]. */
+export function routeTo(name, u, v) {
+  const { shop, v: goal } = STOPS[name]
+  const street = Object.values(STREETS).find(([from, to]) => v >= from && v <= to)
+  if (street && goal >= street[0] && goal <= street[1])
+    return [
+      [u, v],
+      [shop, goal]
+    ]
+  // Another street: over the crossing that makes the way short. Between the streets the bike is on one already.
+  const length = crossing => Math.abs(u - crossing) + Math.abs(shop - crossing)
+  const crossing = street
+    ? [...CROSSINGS].sort((a, b) => length(a) - length(b))[0]
+    : CROSSINGS.find(c => Math.abs(u - c) <= CROSSING_HALF)
+  return [
+    [u, v],
+    [crossing, v],
+    [crossing, goal],
+    [shop, goal]
+  ].filter(([a, b], i, all) => i === 0 || Math.hypot(a - all[i - 1][0], b - all[i - 1][1]) > 0.5)
+}
+
+/** Angle between -PI and PI. */
+export const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))

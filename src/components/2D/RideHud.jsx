@@ -1,0 +1,401 @@
+import { useEffect, useRef, useState } from 'react'
+import { useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { gameAtom, isMutedAtom, restartAtom } from '@/atoms/game'
+import { isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
+import { isAtDeskAtom, isReadyAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
+import { formatTime, isComplete, TULIPS } from '@/components/3D/ride/game'
+import { bike, goToStart, journey, shared, skipDive } from '@/components/3D/ride/journey'
+import { angleAt, STOPS } from '@/components/3D/ride/map'
+import { muteSound, playBell, playFinish, startSound } from '@/components/3D/ride/sound'
+import { changeCamera } from '@/components/3D/useControls'
+import { isTouchDevice } from '@/loading'
+import { ContactLinks } from './Contact'
+import { Dialog } from './Dialog'
+import { MiniMap } from './MiniMap'
+import { Projects } from './Resume/Projects'
+import { Talks } from './Resume/Talks'
+import { TouchControls } from './TouchControls'
+
+const PANELS = {
+  projects: { title: 'Projects', text: 'The open source projects I worked on', Content: Projects },
+  talks: { title: 'Talks', text: 'The talks I gave here and there', Content: Talks },
+  contact: {
+    title: 'Contact',
+    text: 'Send me a message, or find me on these sites',
+    Content: ContactLinks
+  }
+}
+const BADGE = 'rounded-xl bg-black/60 text-white backdrop-blur-sm'
+const FINISH = 'finish'
+
+/** Everything on top of the 3D scene that belongs to the trip: hints, stops, panels and the black screen. */
+export function RideHud() {
+  const phase = useAtomValue(phaseAtom)
+  const isReady = useAtomValue(isReadyAtom)
+  const isAtDesk = useAtomValue(isAtDeskAtom)
+  const nearStop = useAtomValue(nearStopAtom)
+  const [panel, setPanel] = useAtom(panelAtom)
+  const [game, setGame] = useAtom(gameAtom)
+  const isMenuOpen = useAtomValue(isSidebarOpenedAtom)
+  const isInformationOpen = useAtomValue(showFullInformationAtom)
+  const isCovered = panel || isMenuOpen || isInformationOpen
+
+  const openStop = name => {
+    setPanel(name)
+    setGame(old => (old.stops.includes(name) ? old : { ...old, stops: [...old.stops, name] }))
+  }
+
+  // Enter opens the stop
+  useEffect(() => {
+    const handleKeyDown = event => {
+      if (event.key !== 'Enter' || !nearStop || isCovered || event.target.closest?.('button, a'))
+        return
+      // The same key press must not reach the close button of the panel
+      event.preventDefault()
+      openStop(nearStop)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [nearStop, isCovered])
+
+  // The last tulip or the last stop ends the game, when no panel is open
+  useEffect(() => {
+    if (panel || game.isFinished || !isComplete(game)) return
+    setGame(old => ({ ...old, isFinished: true }))
+    setPanel(FINISH)
+    playFinish()
+  }, [panel, game])
+
+  return (
+    <>
+      <Veil />
+      {phase === 'dive' && isReady && !shared.isStill && (
+        <button
+          onClick={skipDive}
+          className={`${BADGE} skip-squircle fixed bottom-6 right-6 z-10 px-5 py-3 text-base font-semibold`}
+        >
+          Skip intro
+        </button>
+      )}
+      {phase === 'walk' && !isAtDesk && !isCovered && (
+        <Hint>
+          {isTouchDevice ? 'Swipe up to walk to the bike' : 'Scroll or hold W to walk to the bike'}
+        </Hint>
+      )}
+      {phase === 'ride' && !isCovered && (
+        <>
+          <RideHint />
+          {isTouchDevice ? <ShortStatus game={game} /> : <Status game={game} />}
+          {nearStop && (
+            <button
+              onClick={() => openStop(nearStop)}
+              className="skip-squircle fixed left-1/2 top-[24%] z-10 font-display -translate-x-1/2 whitespace-nowrap rounded-2xl bg-white px-6 py-4 text-lg font-bold text-gray-900 shadow-2xl"
+            >
+              Open {STOPS[nearStop].label}
+              {!isTouchDevice && (
+                <kbd className="ml-3 rounded-md border border-gray-300 bg-gray-100 px-2 py-0.5 text-sm font-medium">
+                  Enter
+                </kbd>
+              )}
+            </button>
+          )}
+          {isTouchDevice && <TouchControls />}
+        </>
+      )}
+      {phase !== 'dive' && !isCovered && <Settings isRiding={phase === 'ride'} />}
+      {PANELS[panel] && <Panel key={panel} name={panel} onClose={() => setPanel(null)} />}
+      {panel === FINISH && <Finish seconds={game.seconds} onClose={() => setPanel(null)} />}
+    </>
+  )
+}
+
+const Hint = ({ children }) => (
+  <p
+    className={`${BADGE} pointer-events-none fixed bottom-6 left-1/2 z-10 -translate-x-1/2 px-5 py-3 text-center text-base`}
+  >
+    {children}
+  </p>
+)
+
+const KEYS = [
+  ['W A S D', 'Ride'],
+  ['Space', 'Brake'],
+  ['B', 'Bell'],
+  ['C', 'Camera']
+]
+
+/** The goal and the keys. It goes away after some metres. */
+function RideHint() {
+  const [isShown, setIsShown] = useState(true)
+  useEffect(() => {
+    const start = bike.ridden
+    const timer = setInterval(() => {
+      if (bike.ridden - start > 45) setIsShown(false)
+    }, 500)
+    return () => clearInterval(timer)
+  }, [])
+  if (!isShown) return null
+  return (
+    <div
+      className={`${BADGE} pointer-events-none fixed left-1/2 top-4 z-10 hidden -translate-x-1/2 px-5 py-3 text-center md:block`}
+    >
+      <p className="font-display text-lg font-bold leading-tight">
+        Collect {TULIPS.length} tulips and visit the {Object.keys(STOPS).length} shops
+      </p>
+      {!isTouchDevice && (
+        <ul className="mt-2 flex justify-center gap-4 text-sm">
+          {KEYS.map(([key, label]) => (
+            <li key={key} className="whitespace-nowrap">
+              <kbd className="mr-1.5 rounded border border-white/40 px-1.5 py-0.5 text-xs font-semibold">
+                {key}
+              </kbd>
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** Turn of the arrow to a stop, 0 is straight ahead, and the distance in metres. */
+function wayTo({ shop, v }) {
+  const [du, dv] = [shop - bike.u, v - bike.v]
+  return {
+    angle: bike.heading - angleAt(bike.u) - Math.atan2(du, dv),
+    distance: Math.hypot(du, dv)
+  }
+}
+
+const Arrow = ({ color }) => (
+  <svg width="18" height="18" viewBox="0 0 14 14" aria-hidden="true">
+    <circle cx="7" cy="7" r="7" fill={color} />
+    <path d="M7 1.5l3.6 8.6L7 8.2l-3.6 1.9z" fill="#fff" />
+  </svg>
+)
+
+/** One line for a phone: the tulips and the closest shop that is not visited yet. */
+function ShortStatus({ game }) {
+  const [name, setName] = useState(null)
+  const row = useRef()
+  useEffect(() => {
+    let frame
+    const update = () => {
+      const [closest] = Object.keys(STOPS)
+        .filter(stop => !game.stops.includes(stop))
+        .map(stop => ({ stop, ...wayTo(STOPS[stop]) }))
+        .sort((a, b) => a.distance - b.distance)
+      setName(closest?.stop ?? null)
+      if (closest && row.current) {
+        row.current.children[0].style.transform = `rotate(${closest.angle}rad)`
+        row.current.children[2].textContent = `${Math.round(closest.distance)} m`
+      }
+      frame = requestAnimationFrame(update)
+    }
+    update()
+    return () => cancelAnimationFrame(frame)
+  }, [game.stops])
+  return (
+    <section
+      aria-label="Your ride"
+      className={`${BADGE} pointer-events-none fixed left-4 top-4 z-10 flex h-12 items-center gap-3 px-3 font-display text-sm font-semibold`}
+    >
+      <span aria-label={`${game.tulips.length} of ${TULIPS.length} tulips`}>
+        <span aria-hidden="true">🌷 </span>
+        {game.tulips.length}/{TULIPS.length}
+      </span>
+      {name && (
+        <span ref={row} className="flex items-center gap-2 border-l border-white/25 pl-3">
+          <Arrow color={STOPS[name].color} />
+          <span>{STOPS[name].label}</span>
+          <span className="w-10 text-right tabular-nums" />
+        </span>
+      )}
+    </section>
+  )
+}
+
+/** Progress of the game, the direction and distance to each stop, and the map. */
+function Status({ game }) {
+  const rows = useRef({})
+  useEffect(() => {
+    let frame
+    const update = () => {
+      for (const [name, stop] of Object.entries(STOPS)) {
+        const row = rows.current[name]
+        if (!row) continue
+        const { angle, distance } = wayTo(stop)
+        row.arrow.style.transform = `rotate(${angle}rad)`
+        row.text.textContent = `${Math.round(distance)} m`
+      }
+      frame = requestAnimationFrame(update)
+    }
+    update()
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return (
+    <section
+      aria-label="Your ride"
+      className={`${BADGE} pointer-events-none fixed left-4 top-4 z-10 w-60 px-4 py-3 font-display text-sm`}
+    >
+      <div className="mb-2 flex items-center justify-between border-b border-white/20 pb-2">
+        <span className="font-semibold" aria-live="polite">
+          <span aria-hidden="true">🌷 </span>
+          {game.tulips.length} of {TULIPS.length} tulips
+        </span>
+        <span className="tabular-nums text-white/80">{formatTime(game.seconds)}</span>
+      </div>
+      <ul>
+        {Object.entries(STOPS).map(([name, { label, color }]) => (
+          <li
+            key={name}
+            className="flex items-center gap-3 py-0.5"
+            ref={item => {
+              if (item) rows.current[name] = { arrow: item.children[0], text: item.children[2] }
+            }}
+          >
+            <Arrow color={color} />
+            <span className="flex-1 font-semibold">
+              {label}
+              {game.stops.includes(name) && (
+                <span className="ml-2 text-emerald-300" aria-label="visited">
+                  ✓
+                </span>
+              )}
+            </span>
+            <span className="text-right tabular-nums" />
+          </li>
+        ))}
+      </ul>
+      <MiniMap tulips={game.tulips} />
+    </section>
+  )
+}
+
+const ICON = `${BADGE} skip-squircle flex h-12 w-12 items-center justify-center`
+
+/** Buttons for the sound and the camera. */
+function Settings({ isRiding }) {
+  const [isMuted, setIsMuted] = useAtom(isMutedAtom)
+  // A phone has little space, so its buttons are behind one button
+  const [isOpen, setIsOpen] = useState(!isTouchDevice)
+  useEffect(() => muteSound(isMuted), [isMuted])
+  // A button that keeps the focus would catch the space bar, and that is the brake
+  const handle = action => event => {
+    event.currentTarget.blur()
+    action()
+  }
+  return (
+    <div className="fixed bottom-6 right-4 z-10 flex gap-3 md:right-6">
+      {isOpen && isRiding && isTouchDevice && (
+        <button className={ICON} onClick={playBell} aria-label="Ring the bell">
+          <Icon path="M5 16h14l-1.6-2.6V10a5.4 5.4 0 0 0-10.8 0v3.4zM10 19.2a2.2 2.2 0 0 0 4 0M12 4.6V3" />
+        </button>
+      )}
+      {isOpen && isRiding && (
+        <button className={ICON} onClick={handle(changeCamera)} aria-label="Change the camera (C)">
+          <Icon path="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
+        </button>
+      )}
+      {isOpen && (
+        <button
+          className={ICON}
+          aria-pressed={isMuted}
+          aria-label="Mute the sound"
+          onClick={handle(() => {
+            startSound()
+            setIsMuted(!isMuted)
+          })}
+        >
+          <Icon
+            path={
+              isMuted
+                ? 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5m0-5l-5 5'
+                : 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11'
+            }
+          />
+        </button>
+      )}
+      {isTouchDevice && (
+        <button
+          className={ICON}
+          aria-expanded={isOpen}
+          aria-label="More buttons"
+          onClick={() => setIsOpen(!isOpen)}
+        >
+          <Icon path={isOpen ? 'M6 6l12 12M18 6L6 18' : 'M5 12h.01M12 12h.01M19 12h.01'} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+const Icon = ({ path }) => (
+  <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d={path}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
+
+function Panel({ name, onClose }) {
+  const { title, text, Content } = PANELS[name]
+  return (
+    <Dialog title={title} text={text} onClose={onClose}>
+      <Content />
+    </Dialog>
+  )
+}
+
+function Finish({ seconds, onClose }) {
+  const restart = useSetAtom(restartAtom)
+  const button = 'skip-squircle rounded-xl px-5 py-3 text-base font-semibold'
+  return (
+    <Dialog
+      title="Your crate is full!"
+      text={`You found all ${TULIPS.length} tulips and visited all shops in ${formatTime(
+        seconds
+      )}.`}
+      onClose={onClose}
+      isSmall
+    >
+      <div className="flex flex-wrap gap-3">
+        <button className={`${button} bg-emerald-700 text-white`} onClick={onClose}>
+          Keep riding
+        </button>
+        <button
+          className={`${button} border border-gray-300 text-gray-900`}
+          onClick={() => {
+            // The bike is still at the last tulip, so the new game begins at the start
+            goToStart(restart)
+            onClose()
+          }}
+        >
+          Start again
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Black screen during a change of place. */
+function Veil() {
+  const element = useRef()
+  useEffect(() => {
+    let frame
+    const update = () => {
+      if (element.current) element.current.style.opacity = journey.veil
+      frame = requestAnimationFrame(update)
+    }
+    update()
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return (
+    <div ref={element} className="pointer-events-none fixed inset-0 z-[5] bg-black opacity-0" />
+  )
+}

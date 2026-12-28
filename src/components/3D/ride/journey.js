@@ -1,0 +1,99 @@
+import { Vector3 } from 'three'
+import { START, STOPS, unbend } from './map'
+import { obstacles } from './chase'
+import { createBike } from './physics'
+
+/**
+ * State of the visit. The director writes it once per frame, all other parts read it.
+ * Phases: 'dive' from the globe to the desk, 'walk' from the desk to the bike, 'ride' through the city.
+ */
+export const journey = {
+  phase: 'dive',
+  /** Progress of the dive and of the walk, 0 to 1. The walk moves to `walkTarget`. */
+  dive: 0,
+  walk: 0,
+  walkTarget: 0,
+  /** The walk goes on without scrolling. */
+  isAutomatic: false,
+  /** Speed that the scroll wheel adds in the next frame. */
+  push: 0,
+  speed: 0,
+  /** A panel or the menu is open. */
+  isBlocked: false,
+  /** 0 next to the bike, 1 on it. */
+  ride: 0,
+  /** Camera mode during the bike ride. False is the cockpit view. */
+  // A phone held upright is too narrow for the handlebar
+  isThirdPerson: window.matchMedia('(pointer: coarse) and (orientation: portrait)').matches,
+  isFirstPerson: false,
+  /** How far the hand is at the door handle, 0 to 1, and where the handle is. */
+  reach: 0,
+  /** 0 closed, 1 open. */
+  door: 0,
+  handle: new Vector3(),
+  /** 0 close to the ground, 1 in space. */
+  altitude: 1,
+  /** Black screen between two places, 0 to 1. */
+  veil: 0,
+  travel: null
+}
+
+export const bike = createBike(START)
+
+/** Uniforms that all custom shaders share. One write per frame updates every material. */
+export const shared = {
+  uTime: { value: 0 },
+  // Pixels that one world unit covers at a distance of one unit. Used to size particles.
+  uPixelsPerUnit: { value: 800 },
+  /** Nothing in the city moves for visitors who prefer reduced motion. */
+  isStill: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export function resetBike(place = START) {
+  Object.assign(bike, createBike(place), { ridden: bike.ridden })
+}
+
+export function startWalk() {
+  if (journey.phase === 'walk') journey.isAutomatic = true
+}
+
+export function skipDive() {
+  if (journey.phase !== 'dive') return
+  journey.travel = () => setWalk(0)
+}
+
+/** Fades out, then starts again at the desk or at a stop. */
+export function goHome() {
+  journey.travel = () => setWalk(0)
+}
+export function goToStop(name) {
+  journey.travel = () => {
+    setWalk(1)
+    resetBike(STOPS[name])
+    journey.phase = 'ride'
+  }
+}
+
+/** Puts the bike back in front of the house. `onArrive` runs behind the black screen. */
+export function goToStart(onArrive) {
+  journey.travel = () => {
+    onArrive()
+    setWalk(1)
+    journey.phase = 'ride'
+  }
+}
+
+function setWalk(value) {
+  Object.assign(journey, {
+    phase: 'walk',
+    walk: value,
+    walkTarget: value,
+    isAutomatic: false,
+    push: 0
+  })
+  resetBike()
+}
+
+// Lets a test put the visit in any state. It is not in the production build.
+if (import.meta.env.MODE !== 'production')
+  window.ride = { journey, bike, shared, resetBike, goToStop, obstacles, unbend }
