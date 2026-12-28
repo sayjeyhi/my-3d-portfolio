@@ -124,8 +124,6 @@ const WEAR = `
     wear *= 1.0 - 0.36 * damp;
   }`
 
-/** Colour of the glass of a tram, with seats behind it. */
-export const TRAM_GLASS = '#1a2227'
 /** Colour of the glass of a shop. Behind this colour the shader draws a shop, and behind darker glass a living room. */
 export const SHOP_GLASS = '#5a4630'
 
@@ -152,29 +150,6 @@ function addRooms(material) {
         `#include <common>
         varying vec3 vPlace; varying vec3 vOut; varying vec3 vLook;
         ${NOISE}
-        /** Inside of a tram: seats on both sides, yellow poles, lamps, and the windows of the other side. */
-        vec3 tramAt(vec2 at, vec3 look) {
-          vec3 way = vec3(look.xy, max(look.z, 0.02)) / max(look.z, 0.02);
-          for (int i = 0; i < 4; i++) {
-            float depth = i == 0 ? 0.35 : i == 1 ? 1.1 : i == 2 ? 1.75 : 2.3;
-            vec2 p = at + way.xy * depth;
-            if (p.y > 2.75) return vec3(0.34, 0.34, 0.32) + 0.9 * smoothstep(0.08, 0.05, abs(depth + (2.75 - at.y) / max(way.y, 0.001) - depth - 1.1));
-            if (p.y < 0.55) return vec3(0.05);
-            float x = fract(p.x / 0.8) - 0.5, seat = floor(p.x / 0.8);
-            if (i == 0 || i == 2) {
-              float edge = length(max(abs(vec2(x * 0.8, p.y - 1.35)) - vec2(0.13, 0.22), 0.0));
-              if (edge < 0.07) return mix(vec3(0.03, 0.07, 0.2), vec3(0.07, 0.13, 0.3), dirtHash(floor(p * 40.0))) * (i == 0 ? 1.0 : 0.7);
-              // A passenger in some of the seats
-              if (dirtHash(vec2(seat, float(i))) > 0.55) {
-                if (length(vec2(x * 0.8 - 0.06, p.y - 1.82)) < 0.105) return vec3(0.2, 0.12, 0.08);
-                if (abs(x * 0.8 - 0.05) < 0.17 && p.y < 1.68) return mix(vec3(0.06), vec3(0.22, 0.12, 0.09), dirtHash(vec2(seat, 8.0)));
-              }
-            }
-            if (i == 1 && abs(fract(p.x / 2.4) - 0.5) < 0.008) return vec3(0.6, 0.42, 0.04);
-            if (i == 3) return p.y > 1.3 && p.y < 2.5 && abs(fract(p.x / 1.45) - 0.5) < 0.46 ? vec3(0.42, 0.45, 0.47) * (0.55 + 0.3 * p.y / 2.5) : vec3(0.2, 0.2, 0.19);
-          }
-          return vec3(0.1);
-        }
         vec3 roomAt(vec2 at, vec3 look, bool isShop) {
           vec3 size = isShop ? vec3(4.0, 3.1, 2.6) : vec3(2.9, 3.1, 3.4);
           vec2 cell = floor(at / size.xy);
@@ -250,14 +225,13 @@ function addRooms(material) {
         `#include <emissivemap_fragment>
         float brightest = max(vColor.r, max(vColor.g, vColor.b));
         bool isShop = distance(vColor.rgb, vec3(0.1022, 0.0612, 0.0296)) < 0.004;
-        bool isTram = distance(vColor.rgb, vec3(0.0103, 0.0160, 0.0203)) < 0.002;
         if ((brightest < 0.03 || isShop) && abs(vOut.y) < 0.5) {
           vec3 inward = -normalize(vOut);
           vec3 along = normalize(vec3(-inward.z, 0.0, inward.x));
           vec3 look = vec3(dot(vLook, along), vLook.y, dot(vLook, inward));
           diffuseColor.rgb = vec3(0.004);
           float across = dot(vPlace, along) + 400.0;
-          totalEmissiveRadiance += isTram ? 0.6 * tramAt(vec2(across, vPlace.y), look) : roomAt(vec2(across, vPlace.y + 0.2), look, isShop);
+          totalEmissiveRadiance += roomAt(vec2(across, vPlace.y + 0.2), look, isShop);
         }`
       )
   }
@@ -457,6 +431,16 @@ export function useCityMaterials() {
       stone: addWeather(plain({ roughness: 0.85 })),
       metal: plain({ roughness: 0.4, metalness: 0.6 }),
       glass: addRooms(plain({ roughness: 0.06, metalness: 0.1, envMapIntensity: 1.9 })),
+      // Real glass: there are people behind it
+      pane: plain({
+        roughness: 0.05,
+        metalness: 0.3,
+        envMapIntensity: 2.2,
+        color: '#8fa3a6',
+        transparent: true,
+        opacity: 0.13,
+        depthWrite: false
+      }),
       // The wheels of the trams polish the rails
       rail: plain({ roughness: 0.2, metalness: 0.92 }),
       grass: plain({ roughness: 1 }),

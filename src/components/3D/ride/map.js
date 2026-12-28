@@ -43,8 +43,10 @@ const FREE = [
   ...CROSSINGS.map(u => [u - 2.7, u + 2.7, STREETS.back[0], STREETS.tram[1]])
 ]
 
-/** Where the parked bike waits. `turn` is the heading of the bike in the plan. */
-export const START = { u: 2.7, v: 4.4, turn: Math.PI / 2 }
+/** Where the parked bike waits: at the side of the canal, a little turned to the street. `turn` is the heading of the bike in the plan. */
+export const START = { u: 2.7, v: 5.6, turn: Math.PI / 2 + 0.3 }
+/** The place next to the lane for the parked bike: [from u, to u, from v, to v]. */
+const PARKING = [1.7, 4.6, STREETS.quayA[1], 5.7]
 /** Places with content. The menu puts the bike some metres before the shop, so its sign is in view. */
 export const STOPS = {
   projects: { label: 'Projects', color: '#12a66a', shop: 46, u: 38, v: 26, turn: Math.PI / 2 },
@@ -66,7 +68,9 @@ export function unbend(x, z) {
 }
 
 export const isFree = (u, v) =>
-  FREE.some(([left, right, from, to]) => u >= left && u <= right && v >= from && v <= to)
+  [...FREE, PARKING].some(
+    ([left, right, from, to]) => u >= left && u <= right && v >= from && v <= to
+  )
 
 // Between the fronts of the houses, with some space to the walls
 const OPEN = [
@@ -111,7 +115,10 @@ export function stopAt(u, v) {
 /** Way over the streets from a point of the plan to a stop, as a list of [u, v]. */
 export function routeTo(name, u, v) {
   const { shop, v: goal } = STOPS[name]
-  const street = Object.values(STREETS).find(([from, to]) => v >= from && v <= to)
+  // The parking place is a part of its quay
+  const lane =
+    u >= PARKING[0] && u <= PARKING[1] && v > PARKING[2] && v <= PARKING[3] ? PARKING[2] : v
+  const street = Object.values(STREETS).find(([from, to]) => lane >= from && lane <= to)
   if (street && goal >= street[0] && goal <= street[1])
     return [
       [u, v],

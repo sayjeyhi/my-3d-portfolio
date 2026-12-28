@@ -249,6 +249,54 @@ test('keys ride the bike, and the game remembers a tulip and a stop', SLOW, asyn
   await context.close()
 })
 
+test('the menu and the chat wait for the office', SLOW, async () => {
+  const { page, context, errors } = await open()
+  await page.waitForSelector('[data-phase=dive]', { state: 'attached' })
+  const chat = await page.evaluate(() => {
+    const host = document.createElement('div')
+    host.setAttribute('data-metasouls-widget', '')
+    document.body.append(host)
+    return window.getComputedStyle(host).display
+  })
+  assert.equal(chat, 'none')
+  assert.equal(await page.locator('#menu-button').count(), 0)
+  await startRide(page)
+  await page.waitForSelector('#menu-button')
+  const display = () =>
+    window.getComputedStyle(document.querySelector('[data-metasouls-widget]')).display === 'block'
+  await page.waitForFunction(display)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+test(
+  'a drag with the mouse looks behind the rider, and the ride turns the view back',
+  SLOW,
+  async () => {
+    const { page, context, errors } = await open()
+    await startRide(page)
+    /** Waits until the camera looks along the bike (1) or against it (-1). */
+    const looks = way =>
+      page.waitForFunction(way => {
+        const { bike, camera } = window.ride
+        const { elements } = camera.matrixWorld
+        const along = -elements[8] * Math.sin(bike.heading) - elements[10] * Math.cos(bike.heading)
+        return along * way > 0.8
+      }, way)
+    await looks(1)
+    await page.mouse.move(60, 180)
+    await page.mouse.down()
+    await page.mouse.move(560, 180, { steps: 5 })
+    await page.mouse.up()
+    await page.mouse.move(320, 180)
+    await looks(-1)
+    await page.keyboard.down('w')
+    await looks(1)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+)
+
 test('a finger on the buttons of a phone rides and brakes', SLOW, async () => {
   const { defaultBrowserType, ...phone } = devices['iPhone 14 Pro']
   const { page, context, errors } = await open({ ...phone, deviceScaleFactor: 1 })

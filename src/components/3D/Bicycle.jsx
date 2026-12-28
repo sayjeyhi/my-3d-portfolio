@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai'
 import {
   CanvasTexture,
   Float32BufferAttribute,
+  MathUtils,
   MeshStandardMaterial,
   sRGBEncoding,
   Vector3
@@ -45,6 +46,13 @@ export const steerAngle = ({ steer, speed, wobble }) =>
 /** Turns a point of the bike along with the handlebar. */
 export const turnWithBar = (point, angle) =>
   point.sub(HEAD).applyAxisAngle(HEAD_AXIS, angle).add(HEAD)
+
+/** The bike leans to the left by this angle on its stand, and on the foot of a rider who waits. */
+export const STAND_LEAN = 0.1
+export const FOOT_LEAN = 0.13
+/** Place of the left ankle on the street next to the bike, for an ankle at this height above the sole. */
+export const groundFoot = (ankle, lean) => [0.25, ankle + 0.25 * Math.tan(lean), -0.1]
+
 const BLACK = '#17191b'
 const STEEL = '#b9bec2'
 const LEATHER = '#6b4226'
@@ -303,17 +311,6 @@ function addFrame(tools, color, fine) {
   tube([onGuard(0.75, 0, 0.004), [0, 0.61, -0.14]], 0.007)
   tube([onGuard(1.8, 0, 0.004), [0, rackY, -0.6]], 0.006, BLACK)
   addChainCase(tools, fine)
-  // Stand, folded up along the wheel
-  tube(
-    [
-      [0.045, 0.334, -0.36],
-      [0.075, 0.326, -0.38],
-      [0.092, 0.29, -0.68],
-      [0.092, 0.289, -0.69]
-    ],
-    [0.012, 0.009, 0.008, 0],
-    STEEL
-  )
   const round = (points, radius, paint) => pipe('bike', points, radius, paint, fine ? 20 : 12)
   // Saddle
   round(
@@ -534,6 +531,27 @@ function addFront({ pipe, quad, at }, color, fine) {
   )
 }
 
+/** Where the stand turns, and its angle when it is down. */
+const STAND = [0.05, 0.334, -0.36]
+const STAND_DOWN = -1.38
+
+/** Stand on the left side. This is the folded position, along the wheel. The place is against `STAND`. */
+function addStand({ pipe }, fine) {
+  pipe(
+    'bike',
+    [
+      [0, 0, 0],
+      [0.03, -0.004, -0.02],
+      [0.062, -0.02, -0.31],
+      [0.072, -0.012, -0.345],
+      [0.072, -0.011, -0.35]
+    ],
+    [0.012, 0.009, 0.008, 0.011, 0],
+    STEEL,
+    fine ? 14 : 7
+  )
+}
+
 /** Whole bike as one simple geometry, for the bikes of other people. */
 export function buildStreetBike() {
   const build = add => {
@@ -550,12 +568,13 @@ export function buildStreetBike() {
   const frame = build(world => {
     addFrame(world, '#2f3438', false)
     addFront(world, '#2f3438', false)
+    addStand(world.at(...STAND), false)
   })
   return mergeBufferGeometries([
     spin(frame, [0, 0, 0], 0),
     spin(
-      // At phase 0 the left foot is up
-      build(world => addCrank(world.at(...BIKE.crank, Math.PI), false)),
+      // The same turn as in `pedalPosition`, because the feet follow it
+      build(world => addCrank(world.at(...BIKE.crank), false)),
       BIKE.crank,
       1
     ),
@@ -652,17 +671,18 @@ function buildFlowers() {
 }
 
 function buildParts() {
-  const [frame, bar, wheel, crank] = Array.from({ length: 4 }, createMesher)
+  const [frame, bar, wheel, crank, stand] = Array.from({ length: 5 }, createMesher)
   addFrame(frame.world, '#1f4a45', true)
   addFront(bar.world, '#1f4a45', true)
   addWheel(wheel.world, true)
   addCrank(crank.world, true)
-  return [frame, bar, wheel, crank].map(mesher => mesher.build().bike)
+  addStand(stand.world, true)
+  return [frame, bar, wheel, crank, stand].map(mesher => mesher.build().bike)
 }
 
 /** The bike of the visitor. The wheels and the pedals follow the ride, a display shows the speed. */
 export function Bicycle() {
-  const [frame, bar, wheel, crank] = useMemo(buildParts, [])
+  const [frame, bar, wheel, crank, stand] = useMemo(buildParts, [])
   const material = useMemo(
     () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.35 }),
     []
@@ -679,10 +699,13 @@ export function Bicycle() {
   const front = useRef()
   const back = useRef()
   const pedals = useRef()
+  const leg = useRef()
 
   useFrame(() => {
     front.current.rotation.x = back.current.rotation.x = bike.ridden / BIKE.wheelRadius
     pedals.current.rotation.x = bike.crank
+    // The foot of the rider is on the street before the stand goes up
+    leg.current.rotation.x = STAND_DOWN * (1 - MathUtils.smoothstep(journey.ride, 0.5, 1))
     steering.current.quaternion.setFromAxisAngle(HEAD_AXIS, steerAngle(bike))
     display.show(journey.phase === 'ride' ? Math.round(Math.abs(bike.speed) * 3.6) : 0)
   })
@@ -692,6 +715,7 @@ export function Bicycle() {
       <mesh castShadow receiveShadow geometry={frame} material={material} />
       <mesh ref={back} castShadow geometry={wheel} material={material} position={BIKE.backWheel} />
       <mesh ref={pedals} castShadow geometry={crank} material={material} position={BIKE.crank} />
+      <mesh ref={leg} castShadow geometry={stand} material={material} position={STAND} />
       <group ref={steering} position={HEAD}>
         <group position={[-HEAD.x, -HEAD.y, -HEAD.z]}>
           <mesh castShadow receiveShadow geometry={bar} material={material} />

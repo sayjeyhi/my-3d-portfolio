@@ -18,7 +18,7 @@ import { bike as rider, journey, shared } from '../ride/journey'
 import { addNearMiss } from '../ride/nearMiss'
 import { escapeFrom, isInDanger } from '../ride/danger'
 import { hushVoices, loadVoice, playVoice, updateVoices } from '../ride/sound'
-import { buildStreetBike } from '../Bicycle'
+import { buildStreetBike, FOOT_LEAN } from '../Bicycle'
 import {
   createFigure,
   FIGURE_FILES,
@@ -28,6 +28,7 @@ import {
   rowsAt,
   unpack
 } from './figures'
+import { cabins, FLOOR, placePassengers } from './cabins'
 import { walkWay } from './places'
 import { createRandom } from './random'
 import { ANGRY, CALLS, FRIGHT, RIDERS, TALKS } from './talks'
@@ -117,6 +118,8 @@ function createCrowd(count, lanes, speeds, seed, radius, end) {
       from: 0,
       direction,
       pace: random.between(...speeds),
+      /** The bike leans to the foot on the street, in radians. */
+      lean: 0,
       /** Seconds that a cyclist still brakes for the bike of the visitor. */
       scared: 0,
       speed: 1,
@@ -130,9 +133,17 @@ function createCrowd(count, lanes, speeds, seed, radius, end) {
   })
 }
 
+/** The headscarf is easy to recognize, so this model comes back less often than the others. */
+const RARE = FIGURES.findIndex(([name]) => name === 'female-06')
+/** The rare model stays in one of four rounds. In the other rounds another woman takes its place. */
+function pickFigure(figure, i) {
+  const round = Math.floor(i / FIGURES.length)
+  return figure === RARE && round % 4 !== 1 ? 1 + 2 * (round % 5) : figure
+}
+
 const createPerson = (random, i) => ({
   // Another order in each round, so two people do not walk together all the time
-  figure: (i * 5 + Math.floor(i / FIGURES.length) * 7) % FIGURES.length,
+  figure: pickFigure((i * 5 + Math.floor(i / FIGURES.length) * 7) % FIGURES.length, i),
   tint: hexToLinear(random.pick(CLOTHES)),
   size: random.between(0.95, 1.05),
   part: random.between(0, 1),
@@ -160,7 +171,10 @@ const pavementOf = v =>
   PAVEMENTS.findIndex(([front, side]) => (v - front) * side > 0 && Math.abs(v - front) < 3)
 
 /** Men and women take turns in `FIGURES`, so the neighbour has the other sex. */
-const figureOf = (figure, sex) => (sex && FIGURES[figure][1] !== sex ? figure ^ 1 : figure)
+const figureOf = (figure, sex) => {
+  if (!sex || FIGURES[figure][1] === sex) return figure
+  return (figure ^ 1) === RARE ? 1 : figure ^ 1
+}
 
 /** Groups that stand and talk. One tells, the others listen, and then somebody else goes on. */
 function createGroups(talks) {
@@ -309,9 +323,9 @@ function draw(figures, person, distance) {
 }
 
 /** Another clip, that starts from the pose of now. */
-function changeClip(figures, person, clip) {
+function changeClip(figures, person, clip, part = 0) {
   rowsAt(figures[person.figure].clips[person.clip], person.part, person.before, 0)
-  Object.assign(person, { clip, part: 0, rest: 1 })
+  Object.assign(person, { clip, part, rest: 1 })
 }
 
 /** Lets one person of a group speak, and the others listen. */
@@ -322,6 +336,17 @@ function giveWord(figures, group, speaker) {
   if (speaker !== group.speaker) changeClip(figures, people[group.speaker], 'listen')
   group.speaker = speaker
   changeClip(figures, people[speaker], ++group.turns % 2 ? 'tell' : 'talk')
+}
+
+function createPassengers() {
+  const random = createRandom(71)
+  return placePassengers().map(({ car, x, z, clip, turn }, i) => ({
+    ...createPerson(random, i),
+    ...{ car, clip, turn },
+    place: [x, z],
+    /** Some of them look at the visitor. */
+    isCurious: random.chance(0.4)
+  }))
 }
 
 /** Turns the body to a heading. Nobody turns around at once. */
@@ -373,7 +398,10 @@ export function People({ taken, talks }) {
   const walkers = useMemo(() => createCrowd(60, WALKERS, [0.95, 1.45], 91, 0.4, VIEW_END), [])
   const cyclists = useMemo(() => createCrowd(16, CYCLISTS, [3.6, 5.2], 53, 0.6, CYCLE_END), [])
   const groups = useMemo(() => createGroups(talks), [talks])
-  const figures = useFigures(Math.ceil((walkers.length + cyclists.length + groups.length * 3) / 4))
+  const passengers = useMemo(createPassengers, [])
+  const figures = useFigures(
+    Math.ceil((walkers.length + cyclists.length + passengers.length + groups.length * 3) / 4)
+  )
   const ways = useMemo(() => PAVEMENTS.map(([front]) => walkWay(taken, front)), [taken])
   const bikeModel = useMemo(() => {
     const geometry = buildStreetBike()
@@ -454,7 +482,7 @@ export function People({ taken, talks }) {
       const distance = Math.hypot(x - camera.position.x, z - camera.position.z)
       if (Math.abs(u - eyeU) > SIGHT || Math.abs(v - eyeV) > SIGHT) return false
       dummy.position.set(x, heightAt(u, v) + raised, z)
-      dummy.rotation.set(0, turn, 0)
+      dummy.rotation.set(0, turn, -(person.lean ?? 0))
       dummy.scale.setScalar(person.size)
       dummy.updateMatrix()
       draw(figures, person, distance)
@@ -520,10 +548,34 @@ export function People({ taken, talks }) {
       }
       person.scared = Math.max(0, person.scared - step)
       cycle(cyclists, person, step)
+      // A cyclist who stops puts a foot on the street. The pedals stay where they are.
+      const isWaiting = person.pace * person.speed < (person.clip === 'wait' ? 0.6 : 0.3)
+      const clip = isWaiting ? 'wait' : 'ride'
+      if (person.clip !== clip) changeClip(figures, person, clip, person.part)
+      person.lean += ((isWaiting ? FOOT_LEAN : 0) - person.lean) * Math.min(1, 6 * step)
       if (!show(person, u, lane, 0, heading)) continue
       bikes.current.setMatrixAt(bikeCount, dummy.matrix)
       // The pedals turn with the legs
       bikeModel.attributes.aPhase.array[bikeCount++] = person.part * Math.PI * 2
+    }
+
+    for (const person of passengers) {
+      // The trams moved before the people, so nobody slides through the seats
+      const { x, z, turn } = cabins[person.car]
+      const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+      person.x = x + person.place[0] * cos + person.place[1] * sin
+      person.z = z - person.place[0] * sin + person.place[1] * cos
+      const distance = Math.hypot(person.x - camera.position.x, person.z - camera.position.z)
+      if (distance > 1.4 * SIGHT) continue
+      const heading = turn + Math.PI / 2 + person.turn
+      if (person.isCurious && distance < 12) person.interest = 0.6
+      lookAround(person, heading, step)
+      person.part = (person.part + step / figures[person.figure].clips[person.clip].seconds) % 1
+      dummy.position.set(person.x, FLOOR, person.z)
+      dummy.rotation.set(0, heading, 0)
+      dummy.scale.setScalar(person.size)
+      dummy.updateMatrix()
+      draw(figures, person, distance)
     }
 
     let closest = null
@@ -651,7 +703,6 @@ function cycle(people, person, step) {
       direction: -person.direction
     })
   }
-  person.clip = 'ride'
   stepAside(person, isWaiting ? 0 : gapSpeed(people, person), true, step)
   const move = person.pace * person.speed * step
   if (person.turn === null) person.u += move * person.direction

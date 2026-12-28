@@ -87,7 +87,8 @@ test('without steering the bike follows the curve of the quay', () => {
   const bike = createBike(START)
   for (let k = 0; k < 60 * 11; k++) moveBike(bike, { throttle: 1 }, 1 / 60)
   assert.ok(bike.u > 55, `only came to ${bike.u}`)
-  near(bike.v, START.v, 1.5)
+  // From the parking place into the lane, and then along it
+  assert.ok(bike.v > STREETS.quayA[0] && bike.v < STREETS.quayA[1], `at ${bike.v}`)
   assert.ok(bike.speed > 6)
 })
 
@@ -141,6 +142,24 @@ test('the pedals stand still while the bike rolls', () => {
   for (let k = 0; k < 60; k++) moveBike(bike, {}, 1 / 60)
   assert.equal(bike.crank, crank)
   assert.ok(bike.ridden > ridden + 1)
+})
+
+test('the rider puts a foot on the street when the bike stops, and takes it off to ride', () => {
+  const bike = createBike(START)
+  assert.equal(bike.foot, 1)
+  for (let k = 0; k < 60; k++) moveBike(bike, { throttle: 1 }, 1 / 60)
+  assert.equal(bike.foot, 0)
+  for (let k = 0; k < 60; k++) moveBike(bike, { brake: true }, 1 / 60)
+  assert.equal(bike.speed, 0)
+  assert.equal(bike.foot, 1)
+})
+
+test('there is a route from the parked bike to each stop', () => {
+  for (const [name, { shop, v }] of Object.entries(STOPS)) {
+    const route = routeTo(name, START.u, START.v)
+    assert.ok(route.flat().every(Number.isFinite), name)
+    assert.deepEqual(route.at(-1), [shop, v])
+  }
 })
 
 test('a bridge makes the bike faster on the way down and slower on the way up', () => {

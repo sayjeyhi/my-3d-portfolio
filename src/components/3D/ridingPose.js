@@ -1,8 +1,10 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { BIKE, pedalPosition, steerAngle, turnWithBar } from './Bicycle'
+import { BIKE, groundFoot, pedalPosition, steerAngle, turnWithBar } from './Bicycle'
 
 const HIPS = new Vector3(0, BIKE.saddle[1] + 0.1, BIKE.saddle[2] + 0.02)
 const FORWARD = new Vector3(0, 0, 1)
+/** Heights of the ankle and the toes when the shoe is flat on the street. */
+const [ANKLE, TOES] = [0.126, 0.042]
 const ELBOWS = new Vector3(0, -1, -0.4)
 
 const [start, middle, end, goal, bend, knee, from, to] = Array.from(
@@ -52,6 +54,7 @@ function reach(limb, weight) {
 
 const basis = new Matrix4()
 const third = new Vector3()
+const onStreet = new Vector3()
 
 /** The turn that has two axes at right angles as its x and y axis. */
 const turnOf = (quaternion, first, second) =>
@@ -218,10 +221,13 @@ export function applyRidingPose(root, nodes, weight, bike) {
   ]) {
     const [x, y, z] = pedalPosition(side, crank)
     // The ankle is above and behind the pedal
-    root.localToWorld(goal.set(x * 0.9, y + 0.11, z - 0.09))
+    const foot = side > 0 ? bike.foot * bike.foot * (3 - 2 * bike.foot) : 0
+    const ground = groundFoot(ANKLE, root.rotation.z * -1)
+    root.localToWorld(goal.set(x * 0.9, y + 0.11, z - 0.09).lerp(onStreet.set(...ground), foot))
     bend.copy(FORWARD).transformDirection(root.matrixWorld)
     reach([nodes[`${name}UpLeg`], nodes[`${name}Leg`], nodes[`${name}Foot`]], weight)
-    root.localToWorld(goal.set(x * 1.05, y + 0.02, z + 0.06))
+    onStreet.add(third.set(0.02, TOES - ANKLE, 0.12))
+    root.localToWorld(goal.set(x * 1.05, y + 0.02, z + 0.06).lerp(onStreet, foot))
     aim(nodes[`${name}Foot`], nodes[`${name}ToeBase`], goal, weight)
 
     holdGrip(root, nodes, name, side, steering, weight)

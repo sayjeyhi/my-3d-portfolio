@@ -13,7 +13,7 @@ import {
   Vector2,
   Vector3
 } from 'three'
-import { BIKE, pedalPosition } from '../Bicycle'
+import { BIKE, FOOT_LEAN, groundFoot, pedalPosition } from '../Bicycle'
 
 /** Microsoft Rocketbox avatars, made by scripts/bake-people.mjs. The letter is the set of clips. */
 export const FIGURES = [
@@ -99,8 +99,8 @@ const sink = (rig, now) =>
     })
   )
 
-/** Pose on a bike for one turn of the crank. All turns are against the pose of the model. */
-function sit(rig, now, turn) {
+/** Pose on a bike for one turn of the crank, or with the left foot on the street. All turns are against the pose of the model. */
+function sit(rig, now, turn, isWaiting) {
   const { rest, at, parents, offsets } = rig
   const bends = new Map()
   const back = { Pelvis: 0.12, Spine: 0.2, Spine1: 0.26, Spine2: 0.3, Neck: 0.16, Head: 0.02 }
@@ -147,7 +147,10 @@ function sit(rig, now, turn) {
     const part = name.slice(2)
     if (part === 'Thigh') {
       const [x, y, z] = pedalPosition(side, turn)
-      const goal = new Vector3(x - side * 0.02, y + 0.115, z - 0.1)
+      const goal =
+        isWaiting && side > 0
+          ? new Vector3(...groundFoot(rest[at('L_Foot')].place.y, FOOT_LEAN))
+          : new Vector3(x - side * 0.02, y + 0.115, z - 0.1)
       reach(name, `${name[0]}_Calf`, `${name[0]}_Foot`, goal, new Vector3(side * 0.12, 0.2, 1))
     } else if (part === 'UpperArm') {
       const goal = new Vector3(side * 0.3, BIKE.grip[0][1] + 0.045, BIKE.grip[0][2] - 0.1)
@@ -159,7 +162,8 @@ function sit(rig, now, turn) {
       bends.set(i, tilt(curl).multiply(bends.get(at(`${name[0]}_Hand`))))
       put(i)
     } else if (part === 'Foot') {
-      bends.set(i, tilt(0.12 + 0.16 * Math.sin(turn + (side > 0 ? 0 : Math.PI))))
+      const angle = 0.12 + 0.16 * Math.sin(turn + (side > 0 ? 0 : Math.PI))
+      bends.set(i, tilt(isWaiting && side > 0 ? 0 : angle))
       put(i)
     } else if (part !== 'Calf' && part !== 'Forearm') put(i)
   })
@@ -172,7 +176,8 @@ function bakePoses(rig, clips) {
   const total = frames.length / size
   const width = rig.bones.length * 3
   const calls = { ...list.stroll, start: total + RIDE_FRAMES }
-  const height = calls.start + calls.frames
+  const wait = { start: calls.start + calls.frames, frames: RIDE_FRAMES }
+  const height = wait.start + wait.frames
   const data = new Float32Array(width * height * 4)
   const now = pose(rig)
   const [turn, move] = [new Quaternion(), new Vector3()]
@@ -229,8 +234,11 @@ function bakePoses(rig, clips) {
       else down = Math.min(down, sink(rig, now))
     }
   for (let k = 0; k < RIDE_FRAMES; k++) {
-    sit(rig, now, (k / RIDE_FRAMES) * Math.PI * 2)
+    const turn = (k / RIDE_FRAMES) * Math.PI * 2
+    sit(rig, now, turn, false)
     write(total + k, 0)
+    sit(rig, now, turn, true)
+    write(wait.start + k, 0)
   }
   const texture = new DataTexture(data, width, height, RGBAFormat, FloatType)
   texture.minFilter = texture.magFilter = NearestFilter
@@ -243,7 +251,7 @@ function bakePoses(rig, clips) {
       { ...clip, stride: clip.stride * legs }
     ])
   )
-  return { texture, clips: { ...all, ride: { start: total, frames: RIDE_FRAMES } } }
+  return { texture, clips: { ...all, ride: { start: total, frames: RIDE_FRAMES }, wait } }
 }
 
 /** `aPose` is [row, next row, share of the next row, share of the pose before], `aBefore` is a row of that pose. `aMouth` is [how far it is open, how round it is]. */
@@ -424,10 +432,10 @@ function closeThroat(model, lips) {
   const count = position.length / 4
   const size = 32767 / range
   const corners = [
-    [-0.024, -0.034],
-    [0.024, -0.034],
-    [0.024, 0.012],
-    [-0.024, 0.012]
+    [-0.022, -0.026, -0.016],
+    [0.022, -0.026, -0.016],
+    [0.024, 0.012, -0.036],
+    [-0.024, 0.012, -0.036]
   ]
   const add = (name, values) => {
     const array = new model[name].constructor(model[name].length + values.length)
@@ -439,7 +447,7 @@ function closeThroat(model, lips) {
   const [s, t] = uv
   add(
     'position',
-    corners.flatMap(([x, y]) => [x * size, (lips.y + y) * size, (lips.z - 0.036) * size, 0])
+    corners.flatMap(([x, y, z]) => [x * size, (lips.y + y) * size, (lips.z + z) * size, 0])
   )
   add(
     'normal',

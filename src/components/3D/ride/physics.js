@@ -29,6 +29,8 @@ const RAILS = [55.08, 56.52, 57.48, 58.92]
 // and pushes off with a foot when the bike is slower than TURN_PACE. So a U-turn fits in every street.
 const TURN_SPEED = 0.4
 const TURN_PACE = 1.8
+/** Under this speed the rider puts a foot on the street, unless the rider starts to pedal. */
+const FOOT_SPEED = 0.4
 const STEP = 1 / 60
 // A tab that was in the background must not send the bike far away
 const MAX_FRAME = 0.1
@@ -60,7 +62,9 @@ export function createBike({ u, v, turn }) {
     wobble: 0,
     time: 0,
     ridden: 0,
-    endTurn: 0
+    endTurn: 0,
+    /** 0 is both feet on the pedals, 1 is the left foot on the street. */
+    foot: 1
   }
 }
 
@@ -127,6 +131,8 @@ function step(bike, throttle, steer, brake, dt) {
   const before = { v: bike.v, speed: bike.speed }
   move(bike, throttle, steer, brake, dt)
   shake(bike, before, throttle, dt)
+  const isWaiting = Math.abs(bike.speed) < FOOT_SPEED && (brake || !throttle)
+  bike.foot = towards(bike.foot, isWaiting ? 1 : 0, 3.5 * dt)
 }
 
 function move(bike, throttle, steer, brake, dt) {

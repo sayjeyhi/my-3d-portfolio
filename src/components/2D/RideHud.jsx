@@ -115,7 +115,8 @@ const KEYS = [
   ['W A S D', 'Ride'],
   ['Space', 'Brake'],
   ['B', 'Bell'],
-  ['C', 'Camera']
+  ['C', 'Camera'],
+  ['Drag', 'Look around']
 ]
 
 /** The keys. They go away after some metres or seconds. */
@@ -344,7 +345,7 @@ function Speed() {
     return () => clearInterval(timer)
   }, [])
   return (
-    <p className="pointer-events-none fixed bottom-7 right-8 z-10 font-display text-white [text-shadow:0_1px_5px_rgb(0_0_0/0.85)]">
+    <p className="pointer-events-none fixed bottom-28 right-6 z-10 font-display text-white [text-shadow:0_1px_5px_rgb(0_0_0/0.85)]">
       <span ref={number} className="text-4xl font-bold tabular-nums">
         0
       </span>
@@ -355,7 +356,7 @@ function Speed() {
 
 const ICON = `${BADGE} skip-squircle flex h-12 w-12 items-center justify-center`
 
-/** Buttons for the sound and the camera. */
+/** Buttons for the sound and the camera. On a phone they are next to the chat button. */
 function Settings({ isRiding }) {
   const [isMuted, setIsMuted] = useAtom(isMutedAtom)
   // A phone has little space, so its buttons are behind one button
@@ -369,7 +370,7 @@ function Settings({ isRiding }) {
   return (
     <div
       className={`fixed z-10 flex gap-3 ${
-        isTouchDevice ? 'bottom-6 right-4 md:right-6' : 'right-[5.5rem] top-4'
+        isTouchDevice ? 'bottom-6 right-28' : 'right-[5.5rem] top-4'
       }`}
     >
       {isOpen && isRiding && isTouchDevice && (

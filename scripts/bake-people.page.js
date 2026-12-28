@@ -39,7 +39,8 @@ const CLIPS = {
     ['talk', 'm_gestic_talk_neutral_04', 1, 8, 96],
     ['tell', 'm_gestic_talk_neutral_05', 1, 7, 84],
     ['listen', 'm_idle_neutral_09', 0, 5, 50],
-    ['phone', 'm_cell_phone_talk_02', 3, 5, 50]
+    ['phone', 'm_cell_phone_talk_02', 3, 5, 50],
+    ['sit', 'm_sit_chair_breathe_01', 1, 5, 40]
   ],
   f: [
     ['walk', 'f_walk_neutral_01', 0, 0, 24],
@@ -48,7 +49,8 @@ const CLIPS = {
     ['talk', 'f_gestic_talk_neutral_04', 1, 8, 96],
     ['tell', 'f_gestic_talk_neutral_05', 1, 7, 84],
     ['listen', 'f_idle_neutral_01', 0, 5, 50],
-    ['phone', 'f_cell_phone_talk_02', 3, 5, 50]
+    ['phone', 'f_cell_phone_talk_02', 3, 5, 50],
+    ['sit', 'f_sit_chair_breathe_01', 1, 5, 40]
   ]
 }
 const CENTIMETRE = 0.01

@@ -52,7 +52,7 @@ function pickLimbs(geometry, skeleton) {
   return limbs
 }
 
-/** Gives each vertex its place on the hand: across, from the wrist (0) to the knuckles (1), height, and 1 in the glove. */
+/** Gives each vertex its place on the hand: across, from the wrist (0) to the knuckles (1), height, and 1 on the arm and the hand. */
 function measureHands(geometry, skeleton) {
   const { position, skinIndex, skinWeight } = geometry.attributes
   const sides = ['Left', 'Right'].map(side => {
@@ -88,9 +88,13 @@ function measureHands(geometry, skeleton) {
   geometry.setAttribute('aHand', new THREE.BufferAttribute(values, 4))
 }
 
+/** 0 is bare hands, 1 is gloves. The rider puts them on for the bike. */
+const gloves = { value: 0 }
+
 /** Leather gloves with seams, a knitted edge and a button, over the bare hands of the model. */
 function wearGloves(material) {
   material.onBeforeCompile = shader => {
+    shader.uniforms.uGloves = gloves
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aHand; varying vec4 vHand;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHand = aHand;')
@@ -99,6 +103,7 @@ function wearGloves(material) {
         '#include <common>',
         `#include <common>
         varying vec4 vHand;
+        uniform float uGloves;
         float leatherHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
         float leather(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -109,8 +114,9 @@ function wearGloves(material) {
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        float glove = step(0.5, vHand.w);
-        if (glove > 0.5) {
+        // The knitted edge ends on the wrist, above it is the sleeve of the shirt
+        float glove = step(0.5, vHand.w) * step(-0.5, vHand.y) * uGloves;
+        if (glove > 0.0) {
           vec2 at = vHand.xy + vHand.z * 0.37;
           float grain = leather(at * 46.0) * 0.5 + leather(at * 19.0) * 0.5;
           float folds = leather(vec2(at.x * 3.0, at.y * 11.0));
@@ -130,12 +136,8 @@ function wearGloves(material) {
           float knit = smoothstep(-0.12, -0.16, vHand.y);
           vec3 wool = vec3(0.04, 0.034, 0.03) * (0.6 + 0.7 * step(0.0, sin(vHand.y * 95.0))) * (0.8 + 0.4 * leather(vHand.xz * 60.0));
           hide = mix(hide, wool, knit);
-          // Above the wrist: the sleeve of a knitted jumper, with folds
-          float stitch = abs(fract(vHand.y * 48.0 + abs(fract(vHand.x * 24.0) - 0.5)) - 0.5);
-          vec3 sleeve = vec3(0.018, 0.036, 0.075) * (0.55 + 1.1 * stitch) * (0.7 + 0.6 * leather(vec2(vHand.x * 2.0, vHand.y * 5.0)));
-          hide = mix(hide, sleeve, smoothstep(-0.5, -0.53, vHand.y));
           hide = mix(hide, vec3(0.42, 0.27, 0.09), smoothstep(0.075, 0.055, length(vHand.xy - vec2(0.0, -0.03))) * step(0.0, vHand.z));
-          diffuseColor.rgb = hide;
+          diffuseColor.rgb = mix(diffuseColor.rgb, hide, glove);
         }`
       )
       .replace(
@@ -207,6 +209,7 @@ export function Avatar() {
     lerpMorphTarget('eyeBlinkLeft', blink ? 1 : 0, 0.5)
     lerpMorphTarget('eyeBlinkRight', blink ? 1 : 0, 0.5)
     const root = group.current.parent
+    gloves.value = journey.ride
     if (journey.ride > 0) applyRidingPose(root, nodes, journey.ride, bike)
     if (journey.reach > 0) reachWithHand(root, nodes, journey.handle, journey.reach)
     limbs.current.visible = journey.isFirstPerson

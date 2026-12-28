@@ -13,10 +13,13 @@ export const TwoD = () => {
   const phase = useAtomValue(phaseAtom)
 
   return (
-    <div className="pointer-events-none fixed inset-0 overflow-hidden [&_.window]:pointer-events-auto [&_[role=dialog]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+    <div
+      data-phase={phase}
+      className="pointer-events-none fixed inset-0 overflow-hidden [&_.window]:pointer-events-auto [&_[role=dialog]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto"
+    >
       {phase !== 'dive' && <AboutMeSection onStart={startWalk} />}
       <RideHud />
-      <Menu />
+      {phase !== 'dive' && <Menu />}
       {showFullInformation && (
         <div className="pointer-events-auto">
           <FullInfo setShowFullInformation={setShowFullInformation} />
