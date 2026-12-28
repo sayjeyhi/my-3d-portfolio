@@ -112,16 +112,18 @@
       }
       .arrival__text {
         position: absolute;
-        inset: auto 0 5.5vh;
-      }
-      /* Text with buttons is higher than the space below the globe, so the globe goes up */
-      .arrival--notice {
-        background-position: center -14vh;
-      }
-      .arrival--notice .arrival__text {
         inset: auto 0 0;
-        padding: 5rem 1.5rem max(2rem, env(safe-area-inset-bottom));
-        background: linear-gradient(transparent, #121d35 4rem);
+        padding: 8rem 1.5rem max(5.5vh, env(safe-area-inset-bottom));
+        /* The lower part of the globe is behind the text */
+        background: linear-gradient(
+          transparent,
+          rgba(18, 29, 53, 0.72) 8rem,
+          rgba(18, 29, 53, 0.92)
+        );
+      }
+      /* The chat waits until the visitor is in the office */
+      body:has(.arrival, [data-phase='dive']) [data-metasouls-widget] {
+        display: none;
       }
       .arrival__name,
       .arrival__caption {
@@ -156,16 +158,9 @@
         transform-origin: left;
         transition: transform 0.4s ease-out;
       }
-      /* A phone on its side has no space below the globe, so the text goes next to it */
-      @media (max-height: 480px) and (min-aspect-ratio: 3/2) {
-        .arrival:not(.arrival--notice) .arrival__text {
-          inset: 50% 1rem auto calc(50% + 36vh);
-          transform: translateY(-50%);
-        }
-      }
     </style>
-    <script type="module" crossorigin src="/assets/index-98d226ed.js"></script>
-    <link rel="stylesheet" href="/assets/index-d9fcb61e.css">
+    <script type="module" crossorigin src="/assets/index-606a78db.js"></script>
+    <link rel="stylesheet" href="/assets/index-ffd4e231.css">
   </head>
   <body>
     <!-- Google Tag Manager (noscript) -->
@@ -199,7 +194,7 @@
     data-metasouls-key="pk_live_jafar_ab7f83a9293c1a0a2275a08d"
     data-color="#ff5a5f"
     data-label="Talk to Jafar"
-    data-position="bottom-left"
+    data-position="bottom-right"
     async
   ></script>
 </html>
