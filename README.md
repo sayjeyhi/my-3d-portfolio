@@ -34,6 +34,8 @@ bun dev
 
 The people on the street are avatars of the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT licence, Copyright (c) Microsoft Corporation. `node scripts/bake-people.mjs <folder>` makes the files in `public/models/people` from the original FBX and TGA files. Run `npm i --no-save meshoptimizer` once before it.
 
+The voices of the people in `public/audio/talks` are made with [ElevenLabs](https://elevenlabs.io).
+
 
 ## Tests
 

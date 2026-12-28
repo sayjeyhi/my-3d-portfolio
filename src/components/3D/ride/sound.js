@@ -1,4 +1,4 @@
-/** All sounds are made here, so the ride needs no audio files. */
+/** The sounds of the ride are made here. Only the voices of the people are audio files. */
 let audio
 let output
 let wind, tyres
@@ -61,6 +61,98 @@ export function updateWind(speed, isOutside) {
   const now = audio.currentTime
   wind.gain.gain.setTargetAtTime(isOutside ? 0.05 + 0.3 * amount ** 1.5 : 0.012, now, 0.2)
   wind.filter.frequency.setTargetAtTime(260 + 900 * amount, now, 0.2)
+}
+
+/** Shapes of the mouth for each second of a voice. */
+const SHAPES = 60
+/**
+ * Reads the shapes of the mouth from a voice, as [how far it is open, how round it is]. Loud
+ * vowels open it, and it closes between the syllables. Dark vowels make it round, an s makes it flat.
+ */
+function readMouth(buffer) {
+  const samples = buffer.getChannelData(0)
+  const size = Math.floor(buffer.sampleRate / SHAPES)
+  const shapes = Array.from({ length: Math.ceil(samples.length / size) }, (_, i) => {
+    let [power, change] = [0, 0]
+    for (let k = i * size; k < Math.min(samples.length, (i + 1) * size) - 1; k++) {
+      power += samples[k] ** 2
+      change += (samples[k + 1] - samples[k]) ** 2
+    }
+    // How bright the sound is: a change between two samples is larger in a high tone
+    return [Math.sqrt(power / size), Math.sqrt(change / (power || 1)) * (buffer.sampleRate / 44100)]
+  })
+  const loudest = Math.max(...shapes.map(([level]) => level)) || 1
+  let [open, round] = [0, 0]
+  return shapes.map(([level, bright], i) => {
+    const near = shapes.slice(Math.max(0, i - 12), i + 13).map(shape => shape[0])
+    const syllable = Math.max(0, level / Math.max(...near, loudest * 0.12) - 0.2) / 0.8
+    const goal = bright > 0.35 ? 0.15 * syllable : syllable * Math.min(1, 0.35 + level / loudest)
+    // A mouth opens faster than it closes
+    open += (goal - open) * (goal > open ? 0.55 : 0.35)
+    round += (goal * Math.min(1, Math.max(0, (0.13 - bright) / 0.07)) - round) * 0.3
+    return [open, round]
+  })
+}
+
+const voices = new Map()
+const speaking = new Set()
+/** Loads the voice of a line, so it is ready when the bike comes close. */
+export function loadVoice(id) {
+  if (!audio || voices.has(id)) return
+  voices.set(id, null)
+  fetch(`/audio/talks/${id}.mp3`)
+    .then(answer => (answer.ok ? answer.arrayBuffer() : Promise.reject(answer.status)))
+    .then(data => audio.decodeAudioData(data))
+    .then(buffer => voices.set(id, { buffer, mouth: readMouth(buffer) }))
+    // The words on the screen are still there without the voice
+    .catch(() => {})
+}
+
+function close(voice) {
+  // After a stop this comes again, and then the person can already say something else
+  if (speaking.delete(voice)) voice.person.mouth = [0, 0]
+}
+
+/** Everybody stops to speak, because somebody shouts. */
+export function hushVoices() {
+  for (const voice of speaking) {
+    close(voice)
+    voice.gain.gain.setTargetAtTime(0, audio.currentTime, 0.03)
+    voice.source.stop(audio.currentTime + 0.15)
+  }
+}
+
+/** Plays a line from the place of a person. Returns its length in seconds, or null without a voice. */
+export function playVoice(id, person) {
+  const loaded = voices.get(id)
+  if (!loaded) return null
+  const { buffer, mouth } = loaded
+  const source = audio.createBufferSource()
+  source.buffer = buffer
+  const gain = audio.createGain()
+  gain.gain.value = 0
+  const side = audio.createStereoPanner()
+  source.connect(gain).connect(side).connect(output)
+  const voice = { person, source, gain, side, mouth, start: audio.currentTime }
+  speaking.add(voice)
+  source.onended = () => close(voice)
+  source.start()
+  return buffer.duration
+}
+
+/** Call it every frame. A voice comes from the side of the person, and is softer from far. The mouth follows it. */
+export function updateVoices({ matrixWorld: { elements: m } }) {
+  for (const { person, gain, side, mouth, start } of speaking) {
+    // The speakers are later than the clock, much later with wireless headphones
+    const heard = audio.currentTime - start - (audio.outputLatency || audio.baseLatency || 0)
+    person.mouth = mouth[Math.floor((heard + 0.02) * SHAPES)] ?? [0, 0]
+    const x = person.x - m[12]
+    const z = person.z - m[14]
+    const distance = Math.hypot(x, z) || 1
+    const now = audio.currentTime
+    gain.gain.setTargetAtTime(1 / (1 + (distance / 4.5) ** 2), now, 0.02)
+    side.pan.setTargetAtTime((0.7 * (x * m[0] + z * m[2])) / distance, now, 0.05)
+  }
 }
 
 /** Metres that the bike rolls between two clicks of the freewheel. */

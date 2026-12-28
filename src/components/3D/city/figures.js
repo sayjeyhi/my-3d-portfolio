@@ -191,9 +191,8 @@ function bakePoses(rig, clips) {
         (row * width + i * 3) * 4
       )
     })
-  const jaw = rig.at('MJaw')
   const hips = new Vector3()
-  const readClip = ({ start, frames: count, seconds }, name, each) => {
+  const readClip = ({ start, frames: count }, each) => {
     for (let k = 0; k < count; k++) {
       const row = (start + k) * size
       hips.fromArray(frames, row).multiplyScalar(range / 32767)
@@ -202,23 +201,16 @@ function bakePoses(rig, clips) {
         now,
         (i, target) => {
           target.fromArray(frames, row + 4 + i * 4).normalize()
-          if (i === jaw && /talk|tell|phone/.test(name)) {
-            // The mouth opens for each syllable, with a rest between the sentences
-            const time = (k / count) * seconds
-            const isTalking = Math.sin((time / seconds) * Math.PI * 6) > -0.55
-            const open = isTalking ? Math.abs(Math.sin(time * 9.1) * Math.sin(time * 5.3 + 1)) : 0
-            target.multiply(turn.setFromAxisAngle(new Vector3(0, 0, 1), -0.26 * open))
-          }
         },
         hips
       )
       each(start + k)
     }
   }
-  for (const [name, clip] of Object.entries(list)) {
+  for (const clip of Object.values(list)) {
     let down = Infinity
-    readClip(clip, name, () => (down = Math.min(down, sink(rig, now))))
-    readClip(clip, name, row => write(row, down))
+    readClip(clip, () => (down = Math.min(down, sink(rig, now))))
+    readClip(clip, row => write(row, down))
   }
   // Somebody who walks with a phone at the ear: the legs of the walk, the arm and the head of the call
   const isCall = rig.bones.map(name => /^R_(Clav|Upper|Fore|Hand|Fing)|Head|Neck/.test(name))
@@ -254,14 +246,15 @@ function bakePoses(rig, clips) {
   return { texture, clips: { ...all, ride: { start: total, frames: RIDE_FRAMES } } }
 }
 
-/** `aPose` is [row, next row, share of the next row, share of the pose before], `aBefore` is a row of that pose. */
+/** `aPose` is [row, next row, share of the next row, share of the pose before], `aBefore` is a row of that pose. `aMouth` is [how far it is open, how round it is]. */
 const SKIN = `
   attribute vec3 aBones, aShares;
   attribute vec4 aPose;
   attribute vec3 aBefore;
   attribute float aLook;
+  attribute vec2 aMouth;
   uniform sampler2D uPoses;
-  uniform vec3 uHead;
+  uniform vec3 uHead, uJaw, uHinge, uLips;
   varying float vCloth;
   mat3x4 boneAt(float bone, vec3 rows) {
     ivec2 at = ivec2(int(bone) * 3, int(rows.x)), next = ivec2(at.x, int(rows.y));
@@ -284,7 +277,18 @@ const SKIN = `
     vec2 q = p.xz - middle.xz;
     return vec3(middle.x + q.x * c + q.y * s, p.y, middle.z + q.y * c - q.x * s);
   }
+  /** Opens the mouth of the model before the bones move it. Bone 6 is the jaw. */
+  void speak(inout vec3 p) {
+    vec3 q = p - uLips;
+    float round = aMouth.y * exp(-dot(q, q) / 0.0007);
+    p.x *= 1.0 - 0.3 * round;
+    p.z += 0.005 * round;
+    float angle = 0.27 * aMouth.x * dot(vec3(equal(ivec3(aBones), ivec3(6))), aShares);
+    q = p - uJaw;
+    p = uJaw + q * cos(angle) + cross(uHinge, q) * sin(angle) + uHinge * dot(uHinge, q) * (1.0 - cos(angle));
+  }
   void poseBody(inout vec3 p, inout vec3 n) {
+    if (aMouth.x + aMouth.y > 0.01) speak(p);
     mat3x4 body = bodyAt(aPose.xyz), head = boneAt(5.0, aPose.xyz);
     if (aPose.w > 0.001) {
       body = body * (1.0 - aPose.w) + bodyAt(aBefore) * aPose.w;
@@ -298,19 +302,29 @@ const SKIN = `
     }
   }`
 
-function createMaterials(map, folds, poses, head) {
+/** Teeth and tongue are in the dark: the part of the head behind the lips. */
+const INSIDE = `vTint = aTint;
+  vec3 lip = uLips - position;
+  vInside = smoothstep(0.004, 0.014, lip.z - 0.5 * abs(lip.x)) * step(abs(lip.x), 0.032) * step(abs(lip.y), 0.035);`
+
+function createMaterials(map, folds, poses, { head, jaw, hinge, lips }) {
   const patch = isColor => shader => {
     shader.uniforms.uPoses = { value: poses }
     shader.uniforms.uHead = { value: head }
+    shader.uniforms.uJaw = { value: jaw }
+    shader.uniforms.uHinge = { value: hinge }
+    shader.uniforms.uLips = { value: lips }
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>${isColor ? '\nattribute vec3 aTint; varying vec3 vTint;' : ''}\n${SKIN}`
+        `#include <common>${
+          isColor ? '\nattribute vec3 aTint; varying vec3 vTint; varying float vInside;' : ''
+        }\n${SKIN}`
       )
       .replace(
         '#include <begin_vertex>',
         `vec3 transformed = position; ${isColor ? '' : 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);'}
-         ${isColor ? 'vTint = aTint;' : 'poseBody(transformed, objectNormal);'}
+         ${isColor ? INSIDE : 'poseBody(transformed, objectNormal);'}
          ${isColor ? 'transformed = posed;' : ''}`
       )
     if (!isColor) return
@@ -321,7 +335,7 @@ function createMaterials(map, folds, poses, head) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vTint;\nfloat clothPart = 0.0;'
+        '#include <common>\nvarying vec3 vTint;\nvarying float vInside;\nfloat clothPart = 0.0;'
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -354,6 +368,7 @@ function createMaterials(map, folds, poses, head) {
           vec2 thread = sin(vUv * vec2(1536.0, 1024.0) * 1.9);
           float near = smoothstep(7.0, 2.5, vViewPosition.z);
           diffuseColor.rgb = c * mix(vec3(1.0), vTint * (1.0 + 0.16 * near * thread.x * thread.y), cloth);
+          diffuseColor.rgb *= 1.0 - 0.85 * vInside;
         }`
       )
   }
@@ -389,6 +404,66 @@ function createGeometry(model, level) {
   return geometry
 }
 
+/** The middle of the mouth: the highest place at the front of the chin that moves with the jaw. */
+function findLips({ position, range, skinIndex, skinWeight }, jaw) {
+  const chin = []
+  for (let i = 0; i < position.length; i += 4)
+    for (let k = 0; k < 3; k++)
+      if (skinIndex[i + k] === jaw && skinWeight[i + k] > 100 && Math.abs(position[i]) < 200)
+        chin.push([position[i + 1], position[i + 2]].map(value => (value * range) / 32767))
+  const front = Math.max(...chin.map(([, z]) => z))
+  return new Vector3(0, Math.max(...chin.map(([y, z]) => (z > front - 0.02 ? y : 0))), front)
+}
+
+/**
+ * The mouth of the model has no back, so an open mouth would show the street behind the head.
+ * This adds a surface behind the teeth, from the head (bone 5) to the jaw (bone 6).
+ */
+function closeThroat(model, lips) {
+  const { range, position, uv } = model
+  const count = position.length / 4
+  const size = 32767 / range
+  const corners = [
+    [-0.024, -0.034],
+    [0.024, -0.034],
+    [0.024, 0.012],
+    [-0.024, 0.012]
+  ]
+  const add = (name, values) => {
+    const array = new model[name].constructor(model[name].length + values.length)
+    array.set(model[name])
+    array.set(values, model[name].length)
+    model[name] = array
+  }
+  // Any place of the picture is good, because INSIDE makes it dark
+  const [s, t] = uv
+  add(
+    'position',
+    corners.flatMap(([x, y]) => [x * size, (lips.y + y) * size, (lips.z - 0.036) * size, 0])
+  )
+  add(
+    'normal',
+    corners.flatMap(() => [0, 0, 127, 0])
+  )
+  add(
+    'uv',
+    corners.flatMap(() => [s, t])
+  )
+  add(
+    'skinIndex',
+    corners.flatMap(([, y]) => [y < 0 ? 6 : 5, 0, 0, 0])
+  )
+  add(
+    'skinWeight',
+    corners.flatMap(() => [255, 0, 0, 0])
+  )
+  for (let level = 0; level < LEVELS; level++)
+    add(
+      `index${level}`,
+      [0, 1, 2, 0, 2, 3].map(i => count + i)
+    )
+}
+
 export const LEVELS = 3
 
 /** Everything that is needed to draw one of the people many times. */
@@ -396,7 +471,15 @@ export function createFigure(buffer, clips, map, folds) {
   const model = unpack(buffer)
   const rig = createRig(model)
   const { texture, clips: list } = bakePoses(rig, clips)
-  const [material, depth] = createMaterials(map, folds, texture, rig.rest[rig.at('Head')].place)
+  const jaw = rig.rest[rig.at('MJaw')]
+  const lips = findLips(model, rig.at('MJaw'))
+  closeThroat(model, lips)
+  const [material, depth] = createMaterials(map, folds, texture, {
+    head: rig.rest[rig.at('Head')].place,
+    jaw: jaw.place,
+    hinge: new Vector3(0, 0, 1).applyQuaternion(jaw.turn),
+    lips
+  })
   return {
     levels: Array.from({ length: LEVELS }, (_, level) => createGeometry(model, level)),
     material,

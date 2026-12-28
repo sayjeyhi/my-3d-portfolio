@@ -35,6 +35,7 @@ const CLIPS = {
   m: [
     ['walk', 'm_walk_neutral_01', 0, 0, 24],
     ['stroll', 'm_walk_stroll_01', 0, 0, 24],
+    ['run', 'm_run_neutral_01', 0, 0, 20],
     ['talk', 'm_gestic_talk_neutral_04', 1, 8, 96],
     ['tell', 'm_gestic_talk_neutral_05', 1, 7, 84],
     ['listen', 'm_idle_neutral_09', 0, 5, 50],
@@ -43,6 +44,7 @@ const CLIPS = {
   f: [
     ['walk', 'f_walk_neutral_01', 0, 0, 24],
     ['stroll', 'f_walk_stroll_01', 0, 0, 24],
+    ['run', 'f_run_neutral_01', 0, 0, 20],
     ['talk', 'f_gestic_talk_neutral_04', 1, 8, 96],
     ['tell', 'f_gestic_talk_neutral_05', 1, 7, 84],
     ['listen', 'f_idle_neutral_01', 0, 5, 50],

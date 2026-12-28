@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import test, { after } from 'node:test'
 import { createServer } from 'vite'
 import { isInStairs, placeObjects, walkWay } from '../city/places.js'
+import { ANGRY, CALLS, FRIGHT, RIDERS, TALKS } from '../city/talks.js'
 import { footprint, HOUSE, placeBelt, placeDistricts, TERRACE, waterGap } from '../city/plan.js'
 import {
   CHASE,
@@ -15,6 +17,7 @@ import {
 } from './chase.js'
 import { isComplete, newGame, readGame, tulipAt, TULIPS } from './game.js'
 import {
+  FENCE,
   angleAt,
   bend,
   CROSSINGS,
@@ -29,6 +32,7 @@ import {
   unbend,
   wrap
 } from './map.js'
+import { escapeFrom, isInDanger } from './danger.js'
 import { createBike, MAX_SPEED, moveBike } from './physics.js'
 
 // The code of the houses needs Vite to load. It knows where the doors are
@@ -442,4 +446,42 @@ test('no building of the city stands in the water or in another building', () =>
     const key = `${Math.floor(x / 40)},${Math.floor(z / 40)}`
     cells.set(key, [...(cells.get(key) ?? []), building])
   }
+})
+
+test('each line of a talk has a voice and a speaker', () => {
+  const talks = [...TALKS, ...CALLS]
+  for (const { cast, lines } of talks) {
+    assert.match(cast, /^[mf]{1,2}$/)
+    for (const [, speaker] of lines) assert.ok(cast[speaker])
+  }
+  const shouts = [...ANGRY, ...FRIGHT, ...RIDERS]
+  const ids = [...talks.flatMap(({ lines }) => lines), ...shouts].map(([id]) => id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.deepEqual(readdirSync('public/audio/talks').sort(), ids.map(id => `${id}.mp3`).sort())
+})
+
+test('only a fast bike that comes straight to somebody is a danger', () => {
+  const bike = { x: 0, z: 0, heading: 0, speed: 5 }
+  assert.ok(isInDanger(bike, { x: 0.3, z: 4 }))
+  assert.ok(!isInDanger(bike, { x: 2, z: 4 }), 'the bike passes')
+  assert.ok(!isInDanger(bike, { x: 0, z: -2 }), 'the bike is gone')
+  assert.ok(!isInDanger(bike, { x: 0, z: 20 }), 'the bike is far')
+  assert.ok(!isInDanger({ ...bike, speed: 1 }, { x: 0, z: 2 }), 'the bike is slow')
+  // Another cyclist: just as fast in the same direction, and then the other way
+  assert.ok(!isInDanger(bike, { x: 0, z: 4 }, 5, 0))
+  assert.ok(isInDanger(bike, { x: 0, z: 10 }, 5, Math.PI))
+})
+
+test('people run off the way of the bike, and not into the water', () => {
+  const places = placeObjects(doors)
+  fixObstacles(places)
+  // The bike does not go behind the fences
+  for (const [u, v] of places.talks.filter(([u]) => Math.abs(u) < FENCE))
+    for (const turn of [Math.PI / 2, -Math.PI / 2]) {
+      const [x, z] = bend(u - Math.sin(turn) * 4, v)
+      const bike = { x, z, heading: turn + angleAt(u), speed: 6 }
+      const [toU, toV] = escapeFrom(bike, u, v)
+      assert.ok(Math.abs(toV - v) > 0.9, `${u}, ${v} stays in the way`)
+      assert.ok(toV < 7 || toV > 22, `${toU}, ${toV} is in the water`)
+    }
 })

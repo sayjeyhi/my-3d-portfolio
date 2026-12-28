@@ -25,12 +25,15 @@ const assets = [
   ...list('models/people', /\.(bin|webp)$/),
   ...list('textures', /\.webp$/)
 ]
+const voices = list('audio/talks', /\.mp3$/)
 
 const kB = bytes => Math.round(bytes / 1000)
 const budgets = [
   ['First page, gzip', shell, gzip(shell), 115],
   ['Ride code, gzip', ride, gzip(ride), 300],
-  ['Models, textures and animations', assets, raw(assets), 11_500]
+  ['Models, textures and animations', assets, raw(assets), 11_500],
+  // They load when the bike comes close to the people
+  ['Voices', voices, raw(voices), 1000]
 ]
 for (const [name, files, size, limit] of budgets) {
   const isGood = files.length > 0 && kB(size) <= limit
