@@ -6,6 +6,7 @@ import { phaseAtom } from '@/atoms/ride'
 import { isTouchDevice } from '@/loading'
 import { City } from './city/City'
 import { Director } from './Director'
+import { DiveEffects } from './DiveEffects'
 import { Guide } from './Guide'
 import { Home } from './Home'
 import { Planet } from './Planet'
@@ -36,6 +37,7 @@ export const ThreeD = () => {
       <Guide />
       <Tulips />
       <Planet />
+      {phase === 'dive' && <DiveEffects quality={quality} />}
     </>
   )
 }

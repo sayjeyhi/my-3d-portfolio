@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { gameAtom, isMutedAtom, restartAtom } from '@/atoms/game'
 import { isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
-import { isAtDeskAtom, isReadyAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
+import { isAtDeskAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
 import { formatTime, isComplete, TULIPS } from '@/components/3D/ride/game'
-import { bike, goToStart, journey, shared, skipDive } from '@/components/3D/ride/journey'
+import { bike, goToStart, journey } from '@/components/3D/ride/journey'
 import { angleAt, STOPS } from '@/components/3D/ride/map'
 import { muteSound, playBell, playFinish, startSound } from '@/components/3D/ride/sound'
 import { changeCamera } from '@/components/3D/useControls'
@@ -31,7 +31,6 @@ const FINISH = 'finish'
 /** Everything on top of the 3D scene that belongs to the trip: hints, stops, panels and the black screen. */
 export function RideHud() {
   const phase = useAtomValue(phaseAtom)
-  const isReady = useAtomValue(isReadyAtom)
   const isAtDesk = useAtomValue(isAtDeskAtom)
   const nearStop = useAtomValue(nearStopAtom)
   const [panel, setPanel] = useAtom(panelAtom)
@@ -69,14 +68,6 @@ export function RideHud() {
   return (
     <>
       <Veil />
-      {phase === 'dive' && isReady && !shared.isStill && (
-        <button
-          onClick={skipDive}
-          className={`${BADGE} skip-squircle fixed bottom-6 right-6 z-10 px-5 py-3 text-base font-semibold`}
-        >
-          Skip intro
-        </button>
-      )}
       {phase === 'walk' && !isAtDesk && !isCovered && (
         <Hint>
           {isTouchDevice ? 'Swipe up to walk to the bike' : 'Scroll or hold W to walk to the bike'}

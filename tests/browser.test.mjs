@@ -362,7 +362,6 @@ test('a phone on its side shows the start button and rides', SLOW, async () => {
     isMobile: true
   })
   await page.locator('text=Start the ride').tap()
-  await page.locator('text=Skip intro').tap()
   const button = page.getByRole('button', { name: 'Ride through Amsterdam' })
   await button.waitFor()
   // The card moves up while it appears

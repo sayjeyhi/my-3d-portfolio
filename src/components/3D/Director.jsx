@@ -20,7 +20,7 @@ import { useControls } from './useControls'
 
 const { clamp, damp, lerp, smoothstep, smootherstep } = MathUtils
 
-const DIVE_SECONDS = 10
+const DIVE_SECONDS = 7.5
 const AUTOMATIC_SECONDS = 15
 const READY_FRAMES = 6
 const EYES = 1.66

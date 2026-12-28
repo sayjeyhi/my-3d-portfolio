@@ -28,8 +28,8 @@ const STONE = '#e6cfa2'
  */
 const LANDMARKS = [
   [-0.9, 51.9, 0.5, 0.35, 1.3, bigBen],
-  [2.35, 48.3, 0.5, 0.85, 1.4, eiffelTower],
-  [4.6, 50.45, 0.5, 0.5, 1, atomium],
+  [0.8, 47.2, 0.5, 0.85, 1.4, eiffelTower],
+  [4.6, 50.45, 0.5, 0.5, 0.9, atomium],
   [13.2, 52.3, 0.4, 0.35, 1.3, brandenburgGate],
   [38, 56, 0.2, 0, 1.9, cathedral],
   [15, 60, 0.5, 0, 1.6, dalaHorse],
@@ -115,10 +115,19 @@ function lowerUnderCity({ attributes }, offset, scale) {
   attributes.position.needsUpdate = true
 }
 
+/**
+ * The city and its fields are much larger than the real ones, and reach over the place of Brussels.
+ * A landmark of another country keeps its direction, but moves out to the edge of the fields.
+ */
+function outsideFields([east, north]) {
+  const factor = Math.max(1, (FIELDS * 0.93) / SCALE / Math.hypot(east, north))
+  return [east * factor, north * factor]
+}
+
 function buildLandmarks() {
   const blocks = createBlocks()
   LANDMARKS.forEach(([longitude, latitude, turn, lean, size, build]) => {
-    const matrix = standOnPlanet(toMap(longitude, latitude), 1)
+    const matrix = standOnPlanet(outsideFields(toMap(longitude, latitude)), 1)
       .multiply(new Matrix4().makeRotationAxis(LEAN_AXIS, lean))
       .multiply(new Matrix4().makeRotationY(turn))
       .multiply(new Matrix4().makeScale(size, size, size))

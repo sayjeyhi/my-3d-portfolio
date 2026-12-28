@@ -57,11 +57,6 @@ export function startWalk() {
   if (journey.phase === 'walk') journey.isAutomatic = true
 }
 
-export function skipDive() {
-  if (journey.phase !== 'dive') return
-  journey.travel = () => setWalk(0)
-}
-
 /** Fades out, then starts again at the desk or at a stop. */
 export function goHome() {
   journey.travel = () => setWalk(0)
