@@ -35,7 +35,8 @@ export function createMesher() {
 
   /** Drawing tools that send each local point through `place`. */
   const tools = place => {
-    const quad = (material, corners, color, uvs) => {
+    /** `normals` give a round look, one for each corner. */
+    const quad = (material, corners, color, uvs, normals) => {
       const p = corners.map(corner => place(...corner))
       const tint = toColor(color)
       let map = uvs
@@ -49,8 +50,16 @@ export function createMesher() {
           [0, height]
         ]
       }
-      triangle(material, [p[0], p[1], p[2]], [map[0], map[1], map[2]], tint)
-      triangle(material, [p[0], p[2], p[3]], [map[0], map[2], map[3]], tint)
+      const round = normals?.map((normal, i) =>
+        subtract(place(...corners[i].map((value, axis) => value + normal[axis])), p[i])
+      )
+      for (const order of [
+        [0, 1, 2],
+        [0, 2, 3]
+      ]) {
+        const pick = list => order.map(i => list[i])
+        triangle(material, pick(p), pick(map), tint, round && pick(round))
+      }
     }
 
     /** Upright rectangle in the xy plane that faces +z. The bricks of neighbours line up. */
@@ -106,6 +115,7 @@ export function createMesher() {
 
     /** Round bar through a list of points. */
     const pipe = (material, points, radius, color, sides = 6) => {
+      let last = null
       const rings = points.map((point, i) => {
         const along = subtract(
           points[Math.min(i + 1, points.length - 1)],
@@ -113,7 +123,14 @@ export function createMesher() {
         )
         const helper = Math.abs(along[1]) > 0.9 * Math.hypot(...along) ? [1, 0, 0] : [0, 1, 0]
         const unit = vector => vector.map(value => value / Math.hypot(...vector))
-        const side = unit(cross(helper, along))
+        const way = unit(along)
+        // Each ring starts at the same side as the ring before, or the pipe between them would be twisted
+        const lean = last && last[0] * way[0] + last[1] * way[1] + last[2] * way[2]
+        const isUsable = last && Math.abs(lean) < 0.95
+        const side = unit(
+          isUsable ? last.map((value, axis) => value - lean * way[axis]) : cross(helper, along)
+        )
+        last = side
         const up = unit(cross(along, side))
         const size = Array.isArray(radius) ? radius[i] : radius
         return Array.from({ length: sides + 1 }, (_, k) => {

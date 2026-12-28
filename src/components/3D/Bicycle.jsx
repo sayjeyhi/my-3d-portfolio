@@ -68,39 +68,134 @@ const circle = (radius, parts, from = 0, to = Math.PI * 2, [x, y, z] = [0, 0, 0]
   })
 
 function addWheel({ pipe }, fine) {
-  pipe('bike', circle(0.328, fine ? 40 : 16), 0.022, BLACK, fine ? 10 : 4)
-  pipe('bike', circle(0.3, fine ? 40 : 16), 0.011, STEEL, fine ? 6 : 3)
+  // With a multiple of 4 parts and of 8 spokes, a wheel looks the same after a quarter of a turn
+  const parts = fine ? 64 : 32
+  pipe('bike', circle(0.328, parts), 0.022, BLACK, fine ? 10 : 6)
+  pipe('bike', circle(0.3, parts), 0.011, STEEL, fine ? 6 : 4)
+  // Hub with a wider flange on both sides for the spokes
   pipe(
     'bike',
     [
-      [-0.05, 0, 0],
-      [0.05, 0, 0]
+      [-0.041, 0, 0],
+      [-0.04, 0, 0],
+      [-0.03, 0, 0],
+      [0.03, 0, 0],
+      [0.04, 0, 0],
+      [0.041, 0, 0]
     ],
-    0.028,
+    [0, 0.03, 0.02, 0.02, 0.03, 0],
     STEEL,
-    fine ? 12 : 5
+    fine ? 14 : 7
   )
-  const spokes = fine ? 28 : 8
+  const spokes = fine ? 28 : 16
   for (let i = 0; i < spokes; i++) {
     const angle = (i / spokes) * Math.PI * 2
-    const side = i % 2 ? 0.03 : -0.03
+    const side = i % 2 ? 0.035 : -0.035
     pipe(
       'bike',
       [
-        [side, 0, 0],
+        [side, Math.sin(angle) * 0.02, Math.cos(angle) * 0.02],
         [0, Math.sin(angle) * 0.3, Math.cos(angle) * 0.3]
       ],
-      fine ? 0.0016 : 0.003,
+      fine ? 0.0016 : 0.0022,
       STEEL,
       3
     )
   }
 }
 
+/** Radius of the mudguards. They are curved plates close to the tyre. */
+const GUARD = 0.374
+
+/** Mudguard around the middle of a wheel, between two angles. */
+function addMudguard({ quad }, middle, [from, to], color, fine) {
+  const parts = Math.ceil((to - from) * (fine ? 14 : 7))
+  // Half of the profile and its mirror image: [x, distance below the top, how far the normal leans to the side]
+  const profile = [
+    [-0.034, 0.014, -0.9],
+    [-0.02, 0.002, -0.4],
+    [0.02, 0.002, 0.4],
+    [0.034, 0.014, 0.9]
+  ]
+  for (let i = 0; i < parts; i++) {
+    const [a, b] = [i, i + 1].map(n => from + ((to - from) * n) / parts)
+    for (let k = 0; k < profile.length - 1; k++) {
+      const corners = [
+        [a, profile[k]],
+        [a, profile[k + 1]],
+        [b, profile[k + 1]],
+        [b, profile[k]]
+      ]
+      const point = ([angle, [x, low]], inside) => {
+        const r = GUARD - low - inside
+        return [x, middle[1] + Math.sin(angle) * r, middle[2] + Math.cos(angle) * r]
+      }
+      const normal = ([angle, [, , lean]], sign) => {
+        const up = Math.sqrt(1 - lean * lean)
+        return [lean, Math.sin(angle) * up, Math.cos(angle) * up].map(value => value * sign)
+      }
+      const outside = corners.map(corner => point(corner, 0))
+      const normals = corners.map(corner => normal(corner, 1))
+      quad('bike', outside, color, undefined, normals)
+      const under = [...corners].reverse()
+      quad(
+        'bike',
+        under.map(corner => point(corner, 0.002)),
+        color,
+        undefined,
+        under.map(corner => normal(corner, -1))
+      )
+    }
+  }
+}
+
+/** Closed case around the chain, on the right side of the bike. */
+function addChainCase(tools, fine) {
+  const { backWheel, crank } = BIKE
+  const [small, large] = [0.045, 0.082]
+  const [dz, dy] = [crank[2] - backWheel[2], crank[1] - backWheel[1]]
+  // The straight sides touch both circles
+  const lean = Math.asin((large - small) / Math.hypot(dz, dy))
+  const way = Math.atan2(dy, dz)
+  const arc = ([, y, z], radius, from, to, parts) =>
+    Array.from({ length: parts + 1 }, (_, i) => {
+      const angle = from + ((to - from) * i) / parts
+      return { point: [z + Math.cos(angle) * radius, y + Math.sin(angle) * radius], angle }
+    })
+  const quarter = Math.PI / 2
+  const outline = [
+    ...arc(crank, large, way - quarter - lean, way + quarter + lean, fine ? 18 : 10),
+    ...arc(backWheel, small, way + quarter + lean, way + 3 * quarter - lean, fine ? 12 : 6)
+  ]
+  // In these tools x is the z of the bike, and z goes to the right side
+  const side = tools.at(0, 0, 0, -quarter)
+  const [inner, outer] = [0.056, 0.074]
+  const points = outline.map(({ point }) => point)
+  side.face('bike', points, outer, BLACK)
+  side.face('bike', points, inner, BLACK, true)
+  outline.forEach((a, i) => {
+    const b = outline[(i + 1) % outline.length]
+    const normals = [a, b, b, a].map(({ angle }) => [Math.cos(angle), Math.sin(angle), 0])
+    side.quad(
+      'bike',
+      [
+        [...a.point, outer],
+        [...b.point, outer],
+        [...b.point, inner],
+        [...a.point, inner]
+      ].reverse(),
+      BLACK,
+      undefined,
+      normals
+    )
+  })
+}
+
 /** Everything that stays in line with the saddle. */
-function addFrame({ pipe, box }, color, fine) {
+function addFrame(tools, color, fine) {
+  const { pipe, quad } = tools
   const { backWheel, crank, saddle } = BIKE
-  const sides = fine ? 14 : 5
+  const sides = fine ? 14 : 7
   const tube = (points, radius, paint = color) => pipe('bike', points, radius, paint, sides)
   const head = [0, 0.84, 0.36]
   const seat = [0, 0.78, -0.2]
@@ -124,61 +219,103 @@ function addFrame({ pipe, box }, color, fine) {
     ],
     0.024
   )
-  for (const x of [-0.055, 0.055]) {
+  // Case of the crank axle, and the nuts of the back axle
+  tube(
+    [
+      [-0.056, crank[1], crank[2]],
+      [-0.055, crank[1], crank[2]],
+      [0.055, crank[1], crank[2]],
+      [0.056, crank[1], crank[2]]
+    ],
+    [0, 0.026, 0.026, 0]
+  )
+  const [, axleY, axleZ] = backWheel
+  /** Point on the back mudguard, `lower` metres under its top. */
+  const onGuard = (angle, x = 0, lower = 0) => [
+    x,
+    axleY + Math.sin(angle) * (GUARD - lower),
+    axleZ + Math.cos(angle) * (GUARD - lower)
+  ]
+  const [rackY, rackX, rackEnd] = [0.765, 0.062, -0.88]
+  for (const side of [-1, 1]) {
+    const x = side * 0.05
     tube(
       [
-        [x, crank[1], crank[2]],
-        [x, backWheel[1], backWheel[2]]
+        [side * 0.036, axleY, axleZ],
+        [side * 0.078, axleY, axleZ],
+        [side * 0.079, axleY, axleZ]
       ],
-      0.011
+      [0.012, 0.012, 0],
+      STEEL
+    )
+    // From the axle to the crank, and from the axle to the seat tube
+    tube(
+      [
+        [x, axleY, axleZ - 0.012],
+        [x, axleY, axleZ],
+        [side * 0.042, crank[1], crank[2]]
+      ],
+      0.01
     )
     tube(
       [
-        [x, seat[1] - 0.05, seat[2]],
-        [x, backWheel[1], backWheel[2]]
+        [x, axleY - 0.012, axleZ],
+        [x, axleY, axleZ],
+        [x, 0.67, -0.262],
+        [side * 0.01, 0.745, -0.188]
       ],
       0.009
     )
-    // Luggage rack
+    // Luggage rack: two rails from the seat tube to the back, with legs to the axle
     tube(
       [
-        [x * 1.2, 0.76, -0.3],
-        [x * 1.2, 0.76, -0.86]
+        [side * 0.01, rackY - 0.005, -0.193],
+        [side * rackX, rackY, -0.29],
+        [side * rackX, rackY, rackEnd]
+      ],
+      0.0065,
+      BLACK
+    )
+    for (const z of [-0.6, -0.82])
+      tube(
+        [
+          [side * 0.066, axleY, axleZ],
+          [side * rackX, rackY, z]
+        ],
+        0.005,
+        BLACK
+      )
+    // Bar that holds the end of the mudguard
+    tube([[side * 0.066, axleY, axleZ], onGuard(3.25, side * 0.033, 0.012)], 0.003, STEEL)
+  }
+  for (const z of [-0.32, -0.46, -0.6, -0.74, rackEnd])
+    tube(
+      [
+        [-rackX - 0.006, rackY, z],
+        [rackX + 0.006, rackY, z]
       ],
       0.006,
       BLACK
     )
-    tube(
-      [
-        [x, backWheel[1], backWheel[2]],
-        [x * 1.2, 0.76, -0.74]
-      ],
-      0.005,
-      BLACK
-    )
-  }
-  for (const z of [-0.36, -0.5, -0.64, -0.78])
-    tube(
-      [
-        [-0.066, 0.76, z],
-        [0.066, 0.76, z]
-      ],
-      0.005,
-      BLACK
-    )
-  // Mudguard, chain case, stand
-  tube(circle(0.375, fine ? 22 : 7, 0.6, 3.5, backWheel), 0.018, color)
-  box('bike', [-0.085, 0.26, -0.56], [-0.06, 0.37, 0.05], BLACK)
+  addMudguard({ quad }, backWheel, [0.35, 3.5], color, fine)
+  // The mudguard hangs on the seat tube and on the rack
+  tube([onGuard(0.75, 0, 0.004), [0, 0.61, -0.14]], 0.007)
+  tube([onGuard(1.8, 0, 0.004), [0, rackY, -0.6]], 0.006, BLACK)
+  addChainCase(tools, fine)
+  // Stand, folded up along the wheel
   tube(
     [
-      [0.07, 0.3, -0.4],
-      [0.16, 0.3, -0.5]
+      [0.045, 0.334, -0.36],
+      [0.075, 0.326, -0.38],
+      [0.092, 0.29, -0.68],
+      [0.092, 0.289, -0.69]
     ],
-    0.008,
+    [0.012, 0.009, 0.008, 0],
     STEEL
   )
+  const round = (points, radius, paint) => pipe('bike', points, radius, paint, fine ? 20 : 12)
   // Saddle
-  tube(
+  round(
     [
       [0, 0.905, -0.37],
       [0, 0.91, -0.36],
@@ -191,20 +328,24 @@ function addFrame({ pipe, box }, color, fine) {
     [0, 0.03, 0.085, 0.05, 0.022, 0],
     LEATHER
   )
-  tube(
+  // Light on the end of the rack
+  round(
     [
-      [0, 0.68, -0.885],
-      [0, 0.68, -0.91]
+      [0, 0.745, -0.871],
+      [0, 0.745, -0.872],
+      [0, 0.745, -0.9],
+      [0, 0.745, -0.91],
+      [0, 0.745, -0.912]
     ],
-    [0.03, 0.005],
+    [0, 0.026, 0.028, 0.018, 0],
     '#c22a22'
   )
 }
 
 /** Everything that turns with the handlebar, without the wheel. */
-function addFront({ pipe, at }, color, fine) {
+function addFront({ pipe, quad, at }, color, fine) {
   const { frontWheel, grip } = BIKE
-  const sides = fine ? 14 : 5
+  const sides = fine ? 14 : 7
   const tube = (points, radius, paint = color) => pipe('bike', points, radius, paint, sides)
   tube(
     [
@@ -224,7 +365,7 @@ function addFront({ pipe, at }, color, fine) {
       0.012
     )
   }
-  tube(circle(0.375, fine ? 18 : 6, 0.5, 2.5, frontWheel), 0.018, color)
+  addMudguard({ quad }, frontWheel, [0.5, 2.6], color, fine)
   // Handlebar that bends back to the rider
   for (const side of [-1, 1]) {
     const mirror = ([x, y, z]) => [side * x, y, z]
@@ -351,7 +492,7 @@ export function buildStreetBike() {
       BIKE.crank,
       1
     ),
-    // With 8 spokes a wheel looks the same after each turn of the pedals, so the phase can start again
+    // With 16 spokes a wheel looks the same after each turn of the pedals, so the phase can start again
     ...[BIKE.frontWheel, BIKE.backWheel].map(wheel =>
       spin(
         build(world => addWheel(world.at(...wheel), false)),
@@ -366,8 +507,8 @@ function addCrank({ pipe, box }, fine) {
   pipe(
     'bike',
     [
-      [-0.08, 0, 0],
-      [0.08, 0, 0]
+      [-0.098, 0, 0],
+      [0.098, 0, 0]
     ],
     0.014,
     STEEL,
@@ -378,8 +519,8 @@ function addCrank({ pipe, box }, fine) {
     pipe(
       'bike',
       [
-        [side * 0.08, 0, 0],
-        [side * 0.08, y, 0]
+        [side * 0.09, 0.012 * side, 0],
+        [side * 0.09, y, 0]
       ],
       0.01,
       STEEL,

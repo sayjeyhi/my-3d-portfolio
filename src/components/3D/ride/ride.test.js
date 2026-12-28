@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
 import { createServer } from 'vite'
 import { isInStairs, placeObjects, walkWay } from '../city/places.js'
+import { footprint, HOUSE, placeBelt, placeDistricts, TERRACE, waterGap } from '../city/plan.js'
 import {
   CHASE,
   chaseHeight,
@@ -368,5 +369,46 @@ test('the lamps of the tram street stand on the pavement, next to stairs and car
     assert.equal(raised, 0.08)
     for (const cart of carts)
       assert.ok(Math.abs(cart[1] - v) > 2 || Math.abs(cart[0] - u) > 1.75, `lamp ${u} in a cart`)
+  }
+})
+
+test('no building of the city stands in the water or in another building', () => {
+  const { blocks } = placeDistricts()
+  const buildings = [
+    ...placeBelt().map(([x, z, turn]) => ({ x, z, turn, size: HOUSE })),
+    ...blocks.map(([x, z, turn, , length]) => ({
+      x,
+      z,
+      turn,
+      size: [TERRACE[0].map(value => value * length), TERRACE[1]]
+    }))
+  ]
+  assert.ok(buildings.length > 3000)
+  // The streets of the ride go on in the haze, also there must be land
+  for (let u = -330; u <= 330; u += 5)
+    for (const v of [-40, 0, 29, 73]) assert.ok(waterGap(...bend(u, v)) > 0, `street at ${u}, ${v}`)
+  const cells = new Map()
+  const cellsAround = (x, z) =>
+    [-1, 0, 1].flatMap(i =>
+      [-1, 0, 1].flatMap(
+        k => cells.get(`${Math.floor(x / 40) + i},${Math.floor(z / 40) + k}`) ?? []
+      )
+    )
+  for (const building of buildings) {
+    const { x, z, turn, size } = building
+    for (const [px, pz] of footprint(x, z, turn, ...size)) {
+      assert.ok(waterGap(px, pz) > 0, `water at ${px}, ${pz}`)
+      for (const other of cellsAround(px, pz)) {
+        const [dx, dz] = [px - other.x, pz - other.z]
+        const [cos, sin] = [Math.cos(other.turn), Math.sin(other.turn)]
+        const [a, b] = [dx * cos - dz * sin, dx * sin + dz * cos]
+        // Neighbours in a curve touch a little at the back
+        const [[x0, x1], [z0, z1]] = other.size
+        const isInside = a > x0 + 0.7 && a < x1 - 0.7 && b > z0 + 0.7 && b < z1 - 0.7
+        assert.ok(!isInside, `building at ${px}, ${pz}`)
+      }
+    }
+    const key = `${Math.floor(x / 40)},${Math.floor(z / 40)}`
+    cells.set(key, [...(cells.get(key) ?? []), building])
   }
 })
