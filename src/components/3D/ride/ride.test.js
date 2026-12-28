@@ -3,7 +3,10 @@ import { readdirSync } from 'node:fs'
 import test, { after } from 'node:test'
 import { createServer } from 'vite'
 import { isInStairs, placeObjects, walkWay } from '../city/places.js'
-import { ANGRY, CALLS, FRIGHT, RIDERS, TALKS, TO_VISITOR } from '../city/talks.js'
+import { chooseLine, createMemory } from '../city/speech.js'
+import { allFiles, captionOf, CALLERS, GROUPS, PEOPLE, RIDERS, WALKERS } from '../city/talks.js'
+import { REPLIES, TALK_REPLIES } from '../city/replies.js'
+import { languageOf } from '../city/language.js'
 import { moveWalkers, PAVEMENTS, placeWalker } from '../city/crowd.js'
 import { createRandom } from '../city/random.js'
 import { footprint, HOUSE, placeBelt, placeDistricts, TERRACE, waterGap } from '../city/plan.js'
@@ -471,16 +474,70 @@ test('no building of the city stands in the water or in another building', () =>
   }
 })
 
-test('each line of a talk has a voice and a speaker', () => {
-  const talks = [...TALKS, ...CALLS]
-  for (const { cast, lines } of talks) {
-    assert.match(cast, /^[mf]{1,2}$/)
-    for (const [, speaker] of lines) assert.ok(cast[speaker])
+test('everybody has one voice of their own, and each line has a file', () => {
+  const people = Object.values({ ...PEOPLE, ...WALKERS, ...RIDERS })
+  assert.equal(new Set(people.map(({ voice }) => voice)).size, people.length)
+  const names = [...GROUPS, ...CALLERS].flatMap(({ cast, talks }) => {
+    for (const [speaker] of talks.flat()) assert.ok(PEOPLE[cast[speaker]])
+    return cast
+  })
+  // Nobody stands at two places
+  assert.deepEqual([...names].sort(), Object.keys(PEOPLE).sort())
+  for (const { lines } of people)
+    for (const line of lines) assert.equal(line.split(' | ').length, 2, line)
+  const files = allFiles().map(({ id }) => `${id}.mp3`)
+  assert.equal(new Set(files).size, files.length)
+  const folders = ['en', 'nl'].flatMap(language =>
+    readdirSync(`public/audio/talks/${language}`).map(file => `${language}/${file}`)
+  )
+  assert.deepEqual(folders.sort(), files.sort())
+})
+
+test('the groups have the size of their places', () => {
+  const sizes = placeObjects(doors).talks.map(([, , size]) => size)
+  const sizesOf = groups => groups.map(({ cast }) => cast.length)
+  assert.deepEqual(
+    sizes.filter(size => size > 1),
+    sizesOf(GROUPS)
+  )
+  assert.deepEqual(
+    sizes.filter(size => size === 1),
+    sizesOf(CALLERS)
+  )
+})
+
+test('the screen shows the words and their meaning, without the mood', () => {
+  const line = '[sighs] Hoi! [laughs] Dag. | Hi! [laughs] Bye.'
+  assert.equal(captionOf(line, 'nl'), '“Hoi! Dag.”\nHi! Bye.')
+  assert.equal(captionOf(line, 'en'), '“Hi! Bye.”')
+})
+
+test('people speak Dutch in 3 of 10 cases', () => {
+  const languages = Array.from({ length: 100 }, (_, i) => languageOf(i))
+  assert.equal(languages.filter(language => language === 'nl').length, 30)
+  assert.equal(languages[0], 'en')
+})
+
+test('the visitor can answer everybody, and each group after its first talk', () => {
+  assert.deepEqual(Object.keys(REPLIES).sort(), Object.keys(PEOPLE).sort())
+  assert.equal(TALK_REPLIES.length, GROUPS.length)
+  for (const [name, { line, options }] of Object.entries(REPLIES)) {
+    assert.ok(PEOPLE[name].lines[line], name)
+    assert.equal(options.length, 2)
   }
-  const shouts = [...ANGRY, ...FRIGHT, ...RIDERS, ...TO_VISITOR]
-  const ids = [...talks.flatMap(({ lines }) => lines), ...shouts].map(([id]) => id)
-  assert.equal(new Set(ids).size, ids.length)
-  assert.deepEqual(readdirSync('public/audio/talks').sort(), ids.map(id => `${id}.mp3`).sort())
+  TALK_REPLIES.forEach(({ speaker }, i) => assert.ok(GROUPS[i].cast[speaker]))
+})
+
+test('a person says the line that fits, and does not repeat the others soon', () => {
+  const memory = createMemory()
+  const say = (visit, isRaining = false) => chooseLine(memory, 7, { visit, isRaining })
+  assert.deepEqual([say(0), say(0), say(0), say(0), say(0)], [0, 4, 5, 6, 4])
+  assert.deepEqual([say(0, true), say(0, true)], [2, 5], 'once in each shower')
+  assert.deepEqual([say(1), say(1)], [1, 6], 'the visitor comes back')
+  assert.equal(say(1, true), 2, 'the next shower')
+  const asks = createMemory(6)
+  const first = [0, 0].map(() => chooseLine(asks, 7, { visit: 0, isRaining: false }))
+  assert.deepEqual(first, [0, 6], 'the line with answers comes soon')
 })
 
 test('only a fast bike that comes straight to somebody is a danger', () => {

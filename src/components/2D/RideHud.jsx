@@ -2,9 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { gameAtom, isMutedAtom, restartAtom } from '@/atoms/game'
 import { isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
-import { captionAtom, isAtDeskAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
+import {
+  captionAtom,
+  isAtDeskAtom,
+  nearStopAtom,
+  panelAtom,
+  phaseAtom,
+  repliesAtom
+} from '@/atoms/ride'
 import { formatTime, isComplete, TULIPS } from '@/components/3D/ride/game'
 import { bike, goToStart, journey, ringBell } from '@/components/3D/ride/journey'
+import { answer } from '@/components/3D/ride/chat'
 import { angleAt, nameAt, STOPS } from '@/components/3D/ride/map'
 import { nearMiss } from '@/components/3D/ride/nearMiss'
 import { muteSound, playFinish, startSound } from '@/components/3D/ride/sound'
@@ -79,6 +87,7 @@ export function RideHud() {
           <RideHint />
           {isTouchDevice ? <ShortStatus game={game} /> : <Status game={game} />}
           <Caption />
+          <Replies />
           <NearMiss />
           {nearStop && (
             <button
@@ -128,6 +137,7 @@ const ALL_KEYS = [
   ['R', 'Back to the start'],
   ['Drag', 'Look around'],
   ['Enter', 'Open a shop'],
+  ['1 2', 'Answer somebody'],
   ['H', 'Show or hide this list']
 ]
 
@@ -195,6 +205,40 @@ function Caption() {
       {words}
       {meaning && <span className="block text-sm font-normal text-white/75">{meaning}</span>}
     </p>
+  )
+}
+
+/** Answers to somebody next to the bike. The keys 1 and 2 pick them too. */
+function Replies() {
+  const replies = useAtomValue(repliesAtom)
+  useEffect(() => {
+    if (!replies) return
+    const handleKeyDown = ({ key, target }) => {
+      if (target.closest?.('input, textarea, select, [contenteditable]')) return
+      if (replies[key - 1]) answer(key - 1)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [replies])
+  if (!replies) return null
+  return (
+    <div
+      role="group"
+      aria-label="Your answer"
+      className="fixed bottom-[calc(31%+5.5rem)] left-1/2 z-20 flex w-max max-w-[92vw] -translate-x-1/2 flex-col gap-2 md:bottom-32 md:flex-row"
+    >
+      {replies.map((words, i) => (
+        <button
+          key={words}
+          type="button"
+          onClick={() => answer(i)}
+          className={`${BADGE} flex min-h-[2.75rem] items-center gap-3 px-4 py-2 text-left text-base font-medium hover:bg-primary hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white`}
+        >
+          {!isTouchDevice && <Key>{i + 1}</Key>}
+          {words}
+        </button>
+      ))}
+    </div>
   )
 }
 

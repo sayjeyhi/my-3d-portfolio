@@ -104,15 +104,18 @@ function readMouth(buffer) {
 }
 
 const voices = new Map()
+/** More voices than this use too much memory on a phone. The oldest one goes first. */
+const MAX_VOICES = 140
 const speaking = new Set()
 /** Loads the voice of a line, so it is ready when the bike comes close. */
 export function loadVoice(id) {
   if (!audio || voices.has(id)) return
   voices.set(id, null)
+  if (voices.size > MAX_VOICES) voices.delete(voices.keys().next().value)
   fetch(`/audio/talks/${id}.mp3`)
     .then(answer => (answer.ok ? answer.arrayBuffer() : Promise.reject(answer.status)))
     .then(data => audio.decodeAudioData(data))
-    .then(buffer => voices.set(id, { buffer, mouth: readMouth(buffer) }))
+    .then(buffer => voices.has(id) && voices.set(id, { buffer, mouth: readMouth(buffer) }))
     // The words on the screen are still there without the voice
     .catch(() => {})
 }

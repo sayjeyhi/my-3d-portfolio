@@ -12,3 +12,5 @@ export const panelAtom = atom(null)
 export const isReadyAtom = atom(false)
 /** What somebody next to the bike says, or null. */
 export const captionAtom = atom(null)
+/** The answers that the visitor can give to somebody next to the bike, or null. */
+export const repliesAtom = atom(null)

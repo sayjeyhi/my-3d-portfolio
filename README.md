@@ -34,7 +34,7 @@ bun dev
 
 The people on the street are avatars of the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT licence, Copyright (c) Microsoft Corporation. `node scripts/bake-people.mjs <folder>` makes the files in `public/models/people` from the original FBX and TGA files. Run `npm i --no-save meshoptimizer` once before it.
 
-The voices of the people in `public/audio/talks` are made with [ElevenLabs](https://elevenlabs.io). The Dutch voices, from `58.mp3` on, are made with [Piper](https://github.com/OHF-Voice/piper1-gpl) and its voices `nl_NL-pim`, `nl_NL-ronnie` and `nl_BE-nathalie`, which come from CC0 recordings.
+The voices of the people in `public/audio/talks` are made with [ElevenLabs](https://elevenlabs.io). The words and the voice of each person are in `src/components/3D/city/talks.js`, and the answers of the visitor in `replies.js` next to it. After a change, delete the old files in `en` and `nl` and run `ELEVENLABS_API_KEY=... node scripts/make-voices.mjs`, which makes the files that do not exist.
 
 
 ## Tests

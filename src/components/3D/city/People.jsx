@@ -11,10 +11,10 @@ import {
   Object3D,
   sRGBEncoding
 } from 'three'
-import { captionAtom } from '@/atoms/ride'
+import { captionAtom, repliesAtom } from '@/atoms/ride'
 import { angleAt, bend, FENCE, groundAt, heightAt, unbend, VIEW_END } from '../ride/map'
 import { obstacles } from '../ride/chase'
-import { bike as rider, journey, shared } from '../ride/journey'
+import { bike as rider, journey, shared, weather } from '../ride/journey'
 import { addNearMiss } from '../ride/nearMiss'
 import { escapeFrom, isInDanger } from '../ride/danger'
 import { hushVoices, loadVoice, playVoice, updateVoices } from '../ride/sound'
@@ -32,7 +32,11 @@ import { cabins, FLOOR, placePassengers } from './cabins'
 import { moveWalkers, PAVEMENTS, placeWalker } from './crowd'
 import { walkWay } from './places'
 import { createRandom } from './random'
-import { ANGRY, CALLS, FRIGHT, RIDERS, TALKS, TO_VISITOR } from './talks'
+import { CALLERS, captionOf, GROUPS, PEOPLE, RIDERS, talkId, WALKERS, withoutMood } from './talks'
+import { REPLIES, TALK_REPLIES } from './replies'
+import { languageOf } from './language'
+import { chat } from '../ride/chat'
+import { chooseLine, createMemory, FRIGHT } from './speech'
 
 /** Colours that change the clothes, so the same person does not come back in the same coat. */
 const CLOTHES = [
@@ -91,7 +95,7 @@ const otherLane = lane => CYCLISTS[CYCLISTS.findIndex(([v]) => v === lane) ^ 1][
 function createWalkers(count) {
   const random = createRandom(91)
   return Array.from({ length: count }, (_, i) => ({
-    ...createPerson(random, i),
+    ...createSpeaker(WALKERS, random, i),
     ...placeWalker(random, i, count, VIEW_END),
     clip: random.pick(['walk', 'walk', 'stroll', 'calls']),
     /** The clip after the run from the bike. */
@@ -105,7 +109,7 @@ function createCyclists(count) {
   return Array.from({ length: count }, (_, i) => {
     const [v, direction] = CYCLISTS[i % CYCLISTS.length]
     return {
-      ...createPerson(random, i),
+      ...createSpeaker(RIDERS, random, i),
       u: random.between(-CYCLE_END, CYCLE_END),
       v: v + random.between(-0.15, 0.15),
       home: v,
@@ -134,6 +138,13 @@ function pickFigure(figure, i) {
   return figure === RARE && round % 4 !== 1 ? 1 + 2 * (round % 5) : figure
 }
 
+/** Somebody with the voice and the lines of one of the `people` of the same sex. */
+function createSpeaker(people, random, i) {
+  const person = createPerson(random, i)
+  const names = Object.keys(people).filter(name => people[name].sex === FIGURES[person.figure][1])
+  return { ...person, name: names[Math.floor(i / 2) % names.length], language: languageOf(i) }
+}
+
 const createPerson = (random, i) => ({
   // Another order in each round, so two people do not walk together all the time
   figure: pickFigure((i * 5 + Math.floor(i / FIGURES.length) * 7) % FIGURES.length, i),
@@ -145,6 +156,9 @@ const createPerson = (random, i) => ({
   mouth: [0, 0],
   /** Direction of the body, it turns to the heading. */
   facing: null,
+  /** The name in `talks.js`, for the voice and the lines. */
+  name: null,
+  shouts: 0,
   /** Time until which the person does not complain again. */
   calmAt: 0,
   /** Time until which a close pass does not count again. */
@@ -177,16 +191,18 @@ function createGroups(talks) {
   return talks.map(([u, v, size]) => {
     const turn = random.between(-0.5, 0.5)
     const radius = size > 2 ? 0.62 : 0.47
-    const [all, first] =
-      size > 1 ? [TALKS, talkCount++ % TALKS.length] : [CALLS, callCount++ % CALLS.length]
-    const { cast } = all[first]
+    const [all, first, place] =
+      size > 1 ? [GROUPS, talkCount++, 0] : [CALLERS, callCount++, GROUPS.length]
+    const { cast, talks: own } = all[first % all.length]
     const people = Array.from({ length: size }, (_, k) => {
       const angle = turn + (k / size) * Math.PI * 2 + Math.PI / 2
       const [du, dv] = size > 1 ? [Math.sin(angle) * radius, Math.cos(angle) * radius] : [0, 0]
       const person = createPerson(random, next++)
       return {
         ...person,
-        figure: figureOf(person.figure, cast[k]),
+        name: cast[k],
+        memory: createMemory(REPLIES[cast[k]].line),
+        figure: figureOf(person.figure, PEOPLE[cast[k]].sex),
         u: u + du,
         v: v + dv,
         // To the middle of the group, or to the street
@@ -204,13 +220,19 @@ function createGroups(talks) {
       u,
       v,
       people,
-      /** All talks for these people, the first one first. `talk` is the one of now, and `line` the line in it. */
-      talks: [...all.slice(first), ...all.slice(0, first)].filter(talk => talk.cast === cast),
+      /** Their talks. `talk` is the one of now, and `line` the line in it. The files have the number `id`. */
+      talks: own,
+      id: place + (first % all.length),
       talk: 0,
       line: 0,
       /** From this time on, somebody can say something to the visitor. */
       greetAt: 0,
       greetings: 0,
+      /** How often the visitor came here, and whether they are still here. */
+      visit: 0,
+      /** The language of this visit, 'nl' or 'en'. Nobody changes it in the middle of a call. Null while the visitor is far. */
+      language: null,
+      hasVisitor: false,
       speaker: 0,
       turns: 0,
       time: 0,
@@ -229,7 +251,16 @@ const BLEND_SECONDS = 0.5
 /** Distance in metres at which the visitor can hear people. */
 const EAR = 9
 /** From this distance on, the voices of a group load. */
-const LOAD = 45
+const LOAD = 28
+/** From this distance on, the lines for the visitor load. */
+const LOAD_OWN = 14
+/** Farther than this, the visitor is gone. */
+const LEFT = 22
+/** Farther than this, the visitor cannot answer. Seconds in which the visitor can pick an answer. */
+const CHAT = 6
+const CHAT_SECONDS = 10
+/** The visitor, as somebody who speaks. */
+const visitor = { x: 0, z: 0, mouth: [0, 0] }
 /** Length of a line without a voice, and the time between two lines. */
 const LINE_SECONDS = 3.5
 const LINE_GAP = 0.35
@@ -241,9 +272,12 @@ const GREET_AFTER = 1
 const GREET_PAUSE = 3.2
 /** Closer than this, people only move like speakers when the visitor hears them. */
 const SILENT = 20
+const SPEAKERS = { ...PEOPLE, ...WALKERS, ...RIDERS }
+/** Places of the first and the last line in `WALKERS` for a bike on the pavement, and for a bike in danger. */
+const ON_PAVEMENT = [0, 1]
+const SCARED = [2, 3]
 const RUN_SPEED = 3.7
 const RETURN_SPEED = 1.2
-const SHOUTS = [...ANGRY, ...FRIGHT, ...RIDERS]
 
 /** Cyclists of one lane keep a distance. Returns the share of the own speed that is possible. */
 function gapSpeed(people, person) {
@@ -418,12 +452,16 @@ export function People({ taken, talks }) {
     group: null,
     /** The person who speaks to the visitor. */
     greeter: null,
-    greetings: 0,
     mute: null,
     isShout: false,
-    shouts: 0
+    shouts: 0,
+    /** What the visitor can answer: who asked, the words, and the button that the visitor picked. */
+    offer: null,
+    /** How many visits to a group have a language. */
+    visits: 0
   })
   const setCaption = useSetAtom(captionAtom)
+  const setReplies = useSetAtom(repliesAtom)
 
   useLayoutEffect(() => {
     const talkers = groups.flatMap(({ people }) => people)
@@ -460,25 +498,83 @@ export function People({ taken, talks }) {
       if (group) group.heardUntil = speech.current.until + 0.2
       setCaption(text)
     }
-    /** One person complains about the bike. The others wait, so they do not all shout together. */
-    const shout = (lines, person) => {
+    const sayOwn = (person, line, group) => {
+      const { language } = group ?? person
+      const words = captionOf(SPEAKERS[person.name].lines[line], language)
+      say(`${language}/${person.name}-${line}`, words, person, group)
+    }
+    const loadOwn = (person, language) => {
+      const { length } = SPEAKERS[person.name].lines
+      for (let i = 0; i < length; i++) loadVoice(`${language}/${person.name}-${i}`)
+    }
+    const loadReplies = (id, options) =>
+      options.forEach((_, i) => {
+        loadVoice(`en/${id}-me-${i}`)
+        loadVoice(`en/${id}-then-${i}`)
+      })
+    /** Shows buttons with answers to the line that somebody says now. */
+    const askVisitor = (group, person, id, options) => {
+      chat.choice = null
+      const until = speech.current.until + CHAT_SECONDS
+      speech.current.offer = { group, person, id, options, until, choice: null, isAsked: false }
+      setReplies(options.map(([mine]) => withoutMood(mine)))
+    }
+    const endChat = () => {
+      speech.current.offer.group.greetAt = Math.max(now, speech.current.until) + GREET_PAUSE
+      speech.current.offer = null
+      setReplies(null)
+    }
+    /**
+     * One person complains about the bike, with one of the lines from `first` to `last`. The others wait, so they
+     * do not all shout together.
+     */
+    const shout = (person, first, last) => {
       person.interest = 3
       if (now < person.calmAt || speech.current.isShout) return
       person.calmAt = now + 6
       hushVoices()
-      const own = lines.filter(([, sex]) => sex === FIGURES[person.figure][1])
-      const [id, , text] = own[speech.current.shouts++ % own.length]
-      say(id, text, person)
+      // A group has one language, somebody who passes has their own
+      const group = groups.find(({ people }) => people.includes(person))
+      if (group) person.language = group.language ?? 'en'
+      sayOwn(person, first + (person.shouts++ % (last - first + 1)))
       speech.current.isShout = true
     }
     updateVoices(camera)
     if (speech.current.mute)
       // Without the voice, the mouth moves in the rhythm of a sentence
       speech.current.mute.mouth = [Math.abs(Math.sin(now * 9.1) * Math.sin(now * 5.3 + 1)), 0]
-    if (isRiding) for (const [id] of SHOUTS) loadVoice(id)
     if (speech.current.text && now > speech.current.until) {
       finish()
       setCaption(null)
+    }
+    Object.assign(visitor, { x: rider.x, z: rider.z })
+    const { offer } = speech.current
+    if (offer) {
+      const { group, person, id, options } = offer
+      const isGone =
+        !isRiding ||
+        speech.current.isShout ||
+        group.people.some(({ escape }) => escape) ||
+        Math.hypot(person.x - rider.x, person.z - rider.z) > CHAT
+      if (offer.choice === null && chat.choice !== null) {
+        offer.choice = chat.choice
+        setReplies(null)
+      }
+      if (isGone || (offer.choice === null && now > offer.until)) endChat()
+      else if (offer.choice !== null && !speech.current.text) {
+        const [mine, then] = options[offer.choice]
+        if (!offer.isAsked) {
+          offer.isAsked = true
+          say(`en/${id}-me-${offer.choice}`, `You: “${withoutMood(mine)}”`, visitor, group)
+        } else {
+          giveWord(figures, group, group.people.indexOf(person))
+          say(`en/${id}-then-${offer.choice}`, `“${withoutMood(then)}”`, person, group)
+          speech.current.greeter = person
+          // The visitor speaks English, so the group goes on in English. A call does not change.
+          if (group.people.length > 1) group.language = 'en'
+          endChat()
+        }
+      }
     }
     for (const { meshes } of figures) for (const mesh of meshes) mesh.count = 0
     let bikeCount = 0
@@ -512,7 +608,7 @@ export function People({ taken, talks }) {
         // In front of the bike if it rides along the street, or away from it
         const way = Math.sin(rider.heading - angleAt(rider.u))
         person.direction = Math.sign(Math.abs(way) > 0.4 ? way : person.u - rider.u) || 1
-        shout(FRIGHT, person)
+        shout(person, ...SCARED)
       }
     moveWalkers(walkers, ways, rider, VIEW_END, RUN_SPEED, step)
     for (const person of walkers) {
@@ -530,10 +626,11 @@ export function People({ taken, talks }) {
       show(person, u, person.v, face(person, heading, step))
       const gap = Math.hypot(person.x - rider.x, person.z - rider.z)
       if (isRiding && isRinging && gap < 14) person.interest = 2.5
+      if (isRiding && gap < LOAD_OWN) loadOwn(person, person.language)
       if (isRiding && gap < 1.05 && Math.abs(rider.speed) > 3 && now > person.missed) {
         addNearMiss(gap - 0.55, now)
         person.missed = now + 3
-        shout(ANGRY, person)
+        shout(person, ...ON_PAVEMENT)
       }
     }
 
@@ -543,7 +640,7 @@ export function People({ taken, talks }) {
       if (isRiding && isInDanger(rider, person, pace, heading + angleAt(u))) {
         // Brakes, goes to the side, and shouts
         person.scared = 1.5
-        shout(RIDERS, person)
+        shout(person, 0, RIDERS[person.name].lines.length - 1)
       }
       person.scared = Math.max(0, person.scared - step)
       cycle(cyclists, person, step)
@@ -596,8 +693,9 @@ export function People({ taken, talks }) {
           changeClip(figures, person, 'run')
         }
         shout(
+          people.find(person => isInDanger(rider, person)),
           FRIGHT,
-          people.find(person => isInDanger(rider, person))
+          FRIGHT
         )
         Object.assign(group, { line: 0, quietUntil: Infinity, greetAt: now + 9 })
       }
@@ -617,9 +715,22 @@ export function People({ taken, talks }) {
         } else if (group.time > clip.seconds * 0.9)
           giveWord(figures, group, (group.speaker + 1) % people.length)
       }
-      if (isRiding && distance < LOAD) {
-        for (const [id] of group.talks[group.talk].lines) loadVoice(id)
-        for (const [id] of TO_VISITOR) loadVoice(id)
+      if (distance > LOAD + 8) group.language = null
+      else if (isRiding && distance < LOAD) {
+        const { id, talk, talks } = group
+        group.language ??= languageOf(speech.current.visits++)
+        talks[talk].forEach((_, line) => loadVoice(`${group.language}/${talkId(id, talk, line)}`))
+        if (!talk && TALK_REPLIES[id]) loadReplies(talkId(id, talk), TALK_REPLIES[id].options)
+      }
+      if (isRiding && distance < LOAD_OWN)
+        for (const person of people) {
+          const { line, options } = REPLIES[person.name]
+          loadOwn(person, group.language)
+          loadReplies(`${person.name}-${line}`, options)
+        }
+      if (group.hasVisitor && distance > LEFT) {
+        group.hasVisitor = false
+        group.visit++
       }
       for (const person of people) {
         const { seconds } = figures[person.figure].clips[person.clip]
@@ -627,7 +738,9 @@ export function People({ taken, talks }) {
         if (isRiding && (distance < 4 || (isRinging && distance < 14)))
           person.interest = Math.max(person.interest, 0.6)
         const heading =
-          person.escape === 'wait' || person === speech.current.greeter
+          person.escape === 'wait' ||
+          person === speech.current.greeter ||
+          person === speech.current.offer?.person
             ? Math.atan2(rider.x - person.x, rider.z - person.z) - angleAt(person.u)
             : person.escape
             ? Math.atan2(person.goal[0] - person.u, person.goal[1] - person.v)
@@ -639,26 +752,35 @@ export function People({ taken, talks }) {
       if ((isTalking || isGreeting) && (!closest || distance < closest.distance))
         closest = { group, distance, isGreeting }
     }
-    if (isRiding && closest && !speech.current.text) {
+    if (isRiding && closest && !speech.current.text && !speech.current.offer) {
       const { group, isGreeting } = closest
       const { people } = group
       if (isGreeting) {
-        // They take turns, and nobody says the same words twice in a row
+        // They take turns
         const speaker = group.greetings++ % people.length
         const person = people[speaker]
-        const own = TO_VISITOR.filter(([, sex]) => sex === FIGURES[person.figure][1])
-        const [id, , text] = own[speech.current.greetings++ % own.length]
+        const { visit } = group
+        const { length } = PEOPLE[person.name].lines
+        const line = chooseLine(person.memory, length, { visit, isRaining: weather.rain > 0.3 })
+        group.hasVisitor = true
         giveWord(figures, group, speaker)
-        say(id, text, person, group)
+        sayOwn(person, line, group)
+        const replies = REPLIES[person.name]
+        if (line === replies.line)
+          askVisitor(group, person, `${person.name}-${line}`, replies.options)
         speech.current.greeter = person
         group.greetAt = speech.current.until + GREET_PAUSE
       } else {
-        const { lines } = group.talks[group.talk]
-        const [id, speaker, text] = lines[group.line]
+        const lines = group.talks[group.talk]
+        const [speaker, line] = lines[group.line]
         giveWord(figures, group, speaker)
-        say(id, text, people[speaker], group)
+        const { id, talk, language } = group
+        const file = `${language}/${talkId(id, talk, group.line)}`
+        say(file, captionOf(line, language), people[speaker], group)
         group.line = (group.line + 1) % lines.length
         if (!group.line) {
+          const replies = talk === 0 && closest.distance < CHAT && TALK_REPLIES[id]
+          if (replies) askVisitor(group, people[replies.speaker], talkId(id, talk), replies.options)
           group.talk = (group.talk + 1) % group.talks.length
           group.quietUntil = speech.current.until + QUIET_SECONDS
           group.greetAt = speech.current.until + GREET_AFTER
