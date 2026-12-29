@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
@@ -152,6 +152,12 @@
       body:has([data-dialogue]) [data-metasouls-widget]:not(:focus-within) {
         display: none;
       }
+      /* On a phone the chat is behind the menu */
+      @media (pointer: coarse) {
+        body:not([data-menu-open]) [data-metasouls-widget] {
+          display: none;
+        }
+      }
       .arrival__name,
       .arrival__caption {
         margin: 0;
@@ -186,8 +192,8 @@
         transition: transform 0.4s ease-out;
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-51dcd321.js"></script>
-    <link rel="stylesheet" href="/assets/index-f911927e.css">
+    <script type="module" crossorigin src="/assets/index-4f7a4ada.js"></script>
+    <link rel="stylesheet" href="/assets/index-da69df72.css">
   </head>
   <body>
     <!-- Google Tag Manager (noscript) -->
