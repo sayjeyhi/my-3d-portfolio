@@ -38,7 +38,7 @@ export function Office(props) {
   const materials = useModelMaterials(sourceMaterials)
   const lampShade = useMemo(
     () => ({
-      on: createMaterial({ color: '#ffd45c', emissive: '#ff9a2e', emissiveIntensity: 0.6 }),
+      on: createMaterial({ color: '#ffe3b8', emissive: '#ffb066', emissiveIntensity: 0.6 }),
       off: createMaterial({ color: '#f0a35e' })
     }),
     []
@@ -105,7 +105,7 @@ export function Office(props) {
      */
     if (!isFanClicked) {
       if (Math.floor(state.clock.getElapsedTime()) % 8 === 0) {
-        fanRef.current.position.x = Math.sin(state.clock.getElapsedTime() * 15) / 80 - 1.2
+        fanRef.current.position.x = Math.sin(state.clock.getElapsedTime() * 12) / 260 - 1.2
       }
     }
 
@@ -154,7 +154,7 @@ export function Office(props) {
   return (
     <group dispose={null}>
       <group ref={modelRef} scale={props.scale}>
-        <OfficeRoom isLampOn={isStandLampOn} isFanOn={isFanTurnedOn} />
+        <OfficeRoom isLampOn={isStandLampOn} />
         <mesh
           geometry={nodes['Monitor_-_1'].geometry}
           material={materials['9']}

@@ -831,14 +831,14 @@ export function Home() {
       </group>
       <pointLight
         position={[-1.7, 2.1, -1.7]}
-        color="#ffd9a8"
+        color="#ffe8cf"
         intensity={0.8}
         distance={5}
         decay={1.6}
       />
       <pointLight
         position={[0.9, 2.5, -2]}
-        color="#ffd9a8"
+        color="#ffe8cf"
         intensity={1.5}
         distance={8}
         decay={1.5}
