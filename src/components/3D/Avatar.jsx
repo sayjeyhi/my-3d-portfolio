@@ -16,6 +16,8 @@ const MODEL = '/models/rider.glb'
 /** Made by scripts/bake-clips.mjs */
 const CLIPS = '/animations/avatar.json'
 const FADE_SECONDS = 0.25
+/** Strength of the light from the sky. With less, the head is dark in the shade of the street. */
+const SKY_LIGHT = 1.15
 const WALK = ['WalkStride', 'WalkCalm']
 const TRACKS = { quaternion: THREE.QuaternionKeyframeTrack, vector: THREE.VectorKeyframeTrack }
 const readClip = ({ name, duration, tracks }) =>
@@ -164,10 +166,21 @@ export function Avatar() {
     measureHands(geometry, skeleton)
     return pickLimbs(geometry, skeleton)
   }, [geometry])
-  const skin = useMemo(() => wearGloves(materials.Wolf3D_Avatar), [materials])
+  const skin = useMemo(
+    () => wearGloves(Object.assign(materials.Wolf3D_Avatar, { envMapIntensity: SKY_LIGHT })),
+    [materials]
+  )
   // So close to the eyes, the normal map gives hard black patches on the bent sleeves
   const closeSkin = useMemo(
-    () => wearGloves(createMaterial({ map: skin.map, color: skin.color, roughness: 0.8 })),
+    () =>
+      wearGloves(
+        createMaterial({
+          map: skin.map,
+          color: skin.color,
+          roughness: 0.8,
+          envMapIntensity: SKY_LIGHT
+        })
+      ),
     [skin]
   )
   const shadowOnly = useMemo(

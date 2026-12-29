@@ -15,8 +15,7 @@ const ANCHORS = {
   shelf: [-0.33, 2.32, BACK_WALL_Z],
   mug: [0.33, 1.195, -0.47],
   lamp: [-1.53, 1.72, -0.67],
-  rug: [-0.45, FLOOR_Y, 0.42],
-  breeze: [0.66, 2.5, -0.72]
+  rug: [-0.45, FLOOR_Y, 0.42]
 }
 
 const COLORS = {
@@ -38,17 +37,9 @@ const STEAM = `
   alpha = 0.06 * sin(life * 3.1416);
 `
 
-const BREEZE = `
-  float life = fract(t * (0.35 + 0.25 * seed.w) + seed.x);
-  p = vec3((seed.y - 0.5) * 0.7, -1.1 * life * life - 0.1, 1.3 * life + (seed.z - 0.5) * 0.1);
-  p.x += sin(life * 8.0 + seed.y * 9.0) * 0.06;
-  alpha = 0.7 * sin(life * 3.1416);
-`
-
-export function OfficeRoom({ isLampOn, isFanOn }) {
+export function OfficeRoom({ isLampOn }) {
   const lampLight = useRef()
   const lampAmount = useMemo(() => ({ value: 1 }), [])
-  const breezeAmount = useMemo(() => ({ value: 0 }), [])
   const materials = useMemo(
     () =>
       Object.fromEntries(
@@ -59,7 +50,6 @@ export function OfficeRoom({ isLampOn, isFanOn }) {
 
   useFrame((_, delta) => {
     lampAmount.value = MathUtils.damp(lampAmount.value, isLampOn ? 1 : 0, 6, delta)
-    breezeAmount.value = MathUtils.damp(breezeAmount.value, isFanOn ? 1 : 0, 3, delta)
     lampLight.current.intensity = 0.55 * lampAmount.value
   })
 
@@ -95,22 +85,13 @@ export function OfficeRoom({ isLampOn, isFanOn }) {
       <group position={ANCHORS.lamp}>
         <pointLight
           ref={lampLight}
-          color="#ffab52"
+          color="#ffc891"
           distance={4.2}
           decay={1.6}
           position={[0.12, 0, 0.12]}
         />
       </group>
 
-      <group position={ANCHORS.breeze}>
-        <ParticleField
-          count={90}
-          size={0.035}
-          motion={BREEZE}
-          colors={['#c9f3ff', '#ffffff']}
-          amount={breezeAmount}
-        />
-      </group>
     </group>
   )
 }

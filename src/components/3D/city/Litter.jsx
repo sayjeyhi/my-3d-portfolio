@@ -13,7 +13,7 @@ import {
   Vector3
 } from 'three'
 import { bend, angleAt, CANAL, CROSSINGS, heightAt, VIEW_END, WATER_Y } from '../ride/map'
-import { bike, shared } from '../ride/journey'
+import { bike, journey, shared } from '../ride/journey'
 import { Instances } from './Instances'
 import { createRandom } from './random'
 
@@ -298,7 +298,8 @@ export function Litter({ trees }) {
   useFrame(({ camera }) => {
     uniforms.uRider.value.set(bike.x, bike.z, Math.abs(bike.speed))
     uniforms.uCamera.value.copy(camera.position)
-    falling.visible = camera.position.y < 14 && !shared.isStill
+    // No leaves fall in the office, only on the ride
+    falling.visible = journey.phase === 'ride' && camera.position.y < 14 && !shared.isStill
   })
   return (
     <>

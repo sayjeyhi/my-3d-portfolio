@@ -44,7 +44,8 @@ export function ScreenEffects({ quality, hasPicture }) {
   // A priority above 0 takes the drawing over from react-three-fiber. `Picture` has 1, so it draws first
   useFrame(({ scene, camera }) => {
     const { dive, blur } = journey
-    const corners = Math.max(pulse(dive, 0.12, 0.36, 0.6, 0.86), blur.corners)
+    // The blur of the dive is gentle, so the clouds stay readable
+    const corners = Math.max(pulse(dive, 0.12, 0.36, 0.6, 0.86) * 0.5, blur.corners)
     if (!hasPicture) gl.render(scene, camera)
     if (corners === 0 && blur.dialogue === 0) return
 
@@ -162,17 +163,17 @@ function createScreen(samples) {
             layer * 0.42
           ).toFixed(1)} + ${layer % 97}.0;
           place += uTime * vec2(0.05, 0.03);
-          float density = smoothstep(0.42, 0.8, cloud(place));
+          float density = smoothstep(0.34, 0.7, cloud(place));
           float shade = cloud(place + vec2(${(SUN.x * 0.5).toFixed(3)}, ${(SUN.z * 0.5).toFixed(
             3
           )}));
           density *= down * smoothstep(1.0, 1.35, height) * (1.0 - smoothstep(2.6, 4.5, height));
-          color = mix(color, mix(vec3(1.0, 0.98, 0.94), vec3(0.76, 0.83, 0.9), shade), density * mix(0.34, 0.95, edge) * uMist);
+          color = mix(color, mix(vec3(1.0, 0.98, 0.94), vec3(0.76, 0.83, 0.9), shade), density * mix(0.5, 0.97, edge) * uMist);
         }`
           )
           .join('')}
         // Thin haze between the layers
-        return mix(color, vec3(0.86, 0.91, 0.95), (0.06 + 0.56 * edge * edge) * uMist);
+        return mix(color, vec3(0.86, 0.91, 0.95), (0.05 + 0.4 * edge * edge) * uMist);
       }
 
       void main() {

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useAtom } from 'jotai'
 import { goHome, goToStop } from '@/components/3D/ride/journey'
 import { STOPS } from '@/components/3D/ride/map'
+import { DepthAvatar } from './DepthAvatar'
 import { isSidebarOpenedAtom } from '@/atoms/menu.js'
 
 export const Menu = () => {
@@ -54,25 +55,22 @@ export const Menu = () => {
         />
       </button>
       <div
+        aria-hidden="true"
+        className={`hidden md:block fixed inset-0 z-[9] pointer-events-none bg-black/50 backdrop-blur-md transition-opacity duration-300 ${
+          menuOpened ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+      <div
         className={`z-10 pointer-events-auto fixed top-0 right-0 bottom-0 max-h-[100vh] bg-gray-50 rounded-none transition-all overflow-hidden flex flex-col justify-between
-      ${menuOpened ? 'w-full md:w-80' : 'invisible w-0'}`}
+      ${menuOpened ? 'w-full md:w-80 md:shadow-[0_0_60px_10px_rgba(255,255,255,0.35)]' : 'invisible w-0'}`}
       >
         <div className="mt-10 mb-10 flex align-center justify-center">
-          <svg
-            className="w-48 [&:hover]:scale-110 transition-all [&:hover]:grayscale"
-            viewBox="0 0 200 200"
-          >
-            <defs>
-              <pattern id="squircle" patternUnits="userSpaceOnUse" width="200" height="200">
-                <image xlinkHref="/me.jpeg" x="0" y="0" width="200" height="200"></image>
-              </pattern>
-            </defs>
-
-            <path
-              d="M100,200c43.8,0,68.2,0,84.1-15.9C200,168.2,200,143.8,200,100s0-68.2-15.9-84.1C168.2,0,143.8,0,100,0S31.8,0,15.9,15.9C0,31.8,0,56.2,0,100s0,68.2,15.9,84.1C31.8,200,56.2,200,100,200z"
-              fill="url(#squircle)"
-            />
-          </svg>
+          <DepthAvatar
+            image="/me-2025.jpeg"
+            depth="/me-2025-depth-2.jpeg"
+            active={menuOpened}
+            className="w-48 h-48 transition-all hover:scale-110"
+          />
         </div>
         <div className="flex items-start justify-center flex-col gap-4 px-8 inter">
           <MenuButton label="About" onClick={goHome} />
