@@ -212,3 +212,41 @@ a:focus-visible {
   outline: 3px solid #ffd34d;
   outline-offset: 2px;
 }
+
+/* On a touch screen a long press must not select text, open the callout or zoom the page */
+@media (pointer: coarse) {
+  html,
+  body,
+  body * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  input,
+  textarea,
+  [contenteditable],
+  [data-metasouls-widget] * {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+/* The game fills the screen, so a swipe must not move or stretch the page */
+@media (pointer: coarse) {
+  html:has(canvas),
+  body:has(canvas) {
+    overflow: hidden;
+    overscroll-behavior: none;
+    height: 100%;
+  }
+  body:has(canvas) {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+  }
+  canvas {
+    touch-action: none;
+  }
+}

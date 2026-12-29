@@ -6,6 +6,11 @@ import { isSidebarOpenedAtom } from '@/atoms/menu.js'
 
 export const Menu = () => {
   const [menuOpened, setMenuOpened] = useAtom(isSidebarOpenedAtom)
+  // The chat of a phone shows only with the menu, see the style in index.html
+  useEffect(() => {
+    document.body.toggleAttribute('data-menu-open', menuOpened)
+    return () => document.body.removeAttribute('data-menu-open')
+  }, [menuOpened])
 
   // A click anywhere else closes the menu. The bike cannot move while it is open.
   useEffect(() => {
@@ -84,7 +89,7 @@ export const Menu = () => {
           ))}
         </div>
 
-        <div className="flex items-center justify-center flex-row gap-4 p-8">
+        <div className="flex items-center justify-start md:justify-center flex-row gap-4 p-8">
           <a
             href="https://www.linkedin.com/in/jafar-rezaei/"
             target="_blank"

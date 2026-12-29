@@ -18,6 +18,8 @@ export const journey = {
   walkTarget: 0,
   /** The walk goes on without scrolling. */
   isAutomatic: false,
+  /** The automatic walk is fast, after the button to head out. */
+  isHurried: false,
   /** Speed that the scroll wheel adds in the next frame. */
   push: 0,
   speed: 0,
@@ -72,7 +74,7 @@ export function ringBell() {
 }
 
 export function startWalk() {
-  if (journey.phase === 'walk') journey.isAutomatic = true
+  if (journey.phase === 'walk') Object.assign(journey, { isAutomatic: true, isHurried: true })
 }
 
 /** Fades out, then starts again at the desk or at a stop. */
@@ -107,6 +109,7 @@ function setWalk(value) {
     walk: value,
     walkTarget: value,
     isAutomatic: false,
+    isHurried: false,
     push: 0
   })
   resetBike()

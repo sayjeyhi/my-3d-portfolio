@@ -31,6 +31,9 @@ const { clamp, damp, lerp, smoothstep, smootherstep } = MathUtils
 
 const DIVE_SECONDS = 7.5
 const AUTOMATIC_SECONDS = 15
+/** Seconds of the walk after the button to head out, and the shortest time for the avatar to follow it. */
+const HURRIED_SECONDS = 4.5
+const FASTEST_WALK = 1.2
 const READY_FRAMES = 6
 const EYES = 1.66
 const DESK_FOV = 50.5
@@ -236,11 +239,13 @@ export function Director() {
     if (keys.forward) journey.walkTarget += step / 11
     if (keys.back) journey.walkTarget -= step / 11
     if (keys.back) journey.isAutomatic = false
-    if (journey.isAutomatic) journey.walkTarget += step / AUTOMATIC_SECONDS
+    if (journey.isAutomatic)
+      journey.walkTarget += step / (journey.isHurried ? HURRIED_SECONDS : AUTOMATIC_SECONDS)
     journey.walkTarget = clamp(journey.walkTarget, 0, 1)
     // A fast scroll does not make the avatar fly
+    const limit = journey.isHurried ? FASTEST_WALK : 3.2
     const wanted = (journey.walkTarget - journey.walk) * (1 - Math.exp(-5 * step))
-    journey.walk += clamp(wanted, -step / 3.2, step / 3.2)
+    journey.walk += clamp(wanted, -step / limit, step / limit)
     if (journey.walkTarget === 1 && journey.walk > 0.998) {
       Object.assign(journey, { walk: 1, phase: 'ride', isAutomatic: false, push: 0 })
       resetBike()
@@ -259,8 +264,12 @@ export function Director() {
     moveBike(
       bike,
       {
-        throttle: (keys.forward ? 1 : 0) - (keys.back ? 1 : 0),
-        steer: (keys.left ? 1 : 0) - (keys.right ? 1 : 0),
+        throttle: clamp((keys.forward ? 1 : 0) - (keys.back ? 1 : 0) + controls.stick.y, -1, 1),
+        steer: clamp(
+          (keys.left ? 1 : 0) - (keys.right ? 1 : 0) + controls.tilt + controls.stick.x,
+          -1,
+          1
+        ),
         brake: Boolean(keys.brake) || isBlocked,
         push: clamp(journey.push, -2, 2),
         wheelie: Boolean(keys.wheelie),

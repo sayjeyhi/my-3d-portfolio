@@ -11,7 +11,7 @@ import {
   repliesAtom
 } from '@/atoms/ride'
 import { formatTime, isComplete, TULIPS } from '@/components/3D/ride/game'
-import { bike, goToStart, journey, ringBell } from '@/components/3D/ride/journey'
+import { bike, goToStart, journey, ringBell, startWalk } from '@/components/3D/ride/journey'
 import { answer } from '@/components/3D/ride/chat'
 import { angleAt, nameAt, STOPS } from '@/components/3D/ride/map'
 import { nearMiss } from '@/components/3D/ride/nearMiss'
@@ -25,6 +25,7 @@ import { Books } from './Resume/Books.jsx'
 import { Projects } from './Resume/Projects'
 import { Talks } from './Resume/Talks'
 import { TouchControls } from './TouchControls'
+import { TouchSettings } from './TouchSettings'
 
 const PANELS = {
   projects: { title: 'Projects', text: 'The open source projects I worked on', Content: Projects },
@@ -85,6 +86,14 @@ export function RideHud() {
   return (
     <>
       <Veil />
+      {phase === 'walk' && isAtDesk && isTouchDevice && !journey.isHurried && !isCovered && (
+        <button
+          onClick={startWalk}
+          className="skip-squircle fixed bottom-6 right-4 z-10 whitespace-nowrap rounded-2xl bg-white px-6 py-4 font-display text-lg font-bold text-gray-900 shadow-2xl"
+        >
+          Head out
+        </button>
+      )}
       {phase === 'walk' && !isAtDesk && !isCovered && (
         <Hint>
           {isTouchDevice ? 'Swipe up to walk to the bike' : 'Scroll or hold W to walk to the bike'}
@@ -113,7 +122,10 @@ export function RideHud() {
           {isTouchDevice && <TouchControls />}
         </>
       )}
-      {phase !== 'dive' && !isCovered && <Settings isRiding={phase === 'ride'} />}
+      {phase !== 'dive' && !isCovered && !isTouchDevice && <Settings isRiding={phase === 'ride'} />}
+      {phase !== 'dive' && !isAtDesk && !isCovered && isTouchDevice && (
+        <TouchSettings isRiding={phase === 'ride'} />
+      )}
       {PANELS[panel] && <Panel key={panel} name={panel} onClose={() => setPanel(null)} />}
       {panel === FINISH && <Finish seconds={game.seconds} onClose={() => setPanel(null)} />}
     </>
@@ -242,7 +254,7 @@ function Dialogue({ caption, replies }) {
         aria-label="Dialogue"
         className={`pointer-events-none fixed z-20 flex flex-col items-end gap-4 text-right text-white ${
           isTouchDevice
-            ? 'bottom-[14.5rem] right-4 max-w-[80vw] short:bottom-20 short:right-44 short:max-w-[45vw] short:gap-2'
+            ? 'bottom-8 right-4 max-w-[80vw] short:max-w-[45vw] short:gap-2'
             : 'bottom-8 right-8 max-w-[26rem]'
         }`}
       >
@@ -473,8 +485,6 @@ const ICON = `${BADGE} skip-squircle flex h-12 w-12 items-center justify-center`
 /** Buttons for the sound and the camera. On a phone they are next to the chat button. */
 function Settings({ isRiding }) {
   const [isMuted, setIsMuted] = useAtom(isMutedAtom)
-  // A phone has little space, so its buttons are behind one button
-  const [isOpen, setIsOpen] = useState(!isTouchDevice)
   const [isHelpOpen, setIsHelpOpen] = useState(false)
   useEffect(() => {
     const handleKeyDown = event => {
@@ -496,40 +506,7 @@ function Settings({ isRiding }) {
     action()
   }
   return (
-    <div
-      className={`fixed z-10 flex gap-3 ${
-        isTouchDevice ? 'bottom-6 right-28' : 'right-[5.5rem] top-4'
-      }`}
-    >
-      {isOpen && isRiding && isTouchDevice && (
-        <button className={ICON} onClick={ringBell} aria-label="Ring the bell">
-          <Icon path="M5 16h14l-1.6-2.6V10a5.4 5.4 0 0 0-10.8 0v3.4zM10 19.2a2.2 2.2 0 0 0 4 0M12 4.6V3" />
-        </button>
-      )}
-      {isOpen && isRiding && isTouchDevice && (
-        <button className={ICON} onClick={handle(changeCamera)} aria-label="Change the camera (C)">
-          <Icon path="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
-        </button>
-      )}
-      {isOpen && isTouchDevice && (
-        <button
-          className={ICON}
-          aria-pressed={isMuted}
-          aria-label="Mute the sound"
-          onClick={handle(() => {
-            startSound()
-            setIsMuted(!isMuted)
-          })}
-        >
-          <Icon
-            path={
-              isMuted
-                ? 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5m0-5l-5 5'
-                : 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11'
-            }
-          />
-        </button>
-      )}
+    <div className="fixed right-[5.5rem] top-4 z-10 flex gap-3">
       {isRiding && !isTouchDevice && (
         <button
           className={ICON}
@@ -542,16 +519,6 @@ function Settings({ isRiding }) {
         </button>
       )}
       {isRiding && isHelpOpen && !isTouchDevice && <Controls />}
-      {isTouchDevice && (
-        <button
-          className={ICON}
-          aria-expanded={isOpen}
-          aria-label="More buttons"
-          onClick={() => setIsOpen(!isOpen)}
-        >
-          <Icon path={isOpen ? 'M6 6l12 12M18 6L6 18' : 'M5 12h.01M12 12h.01M19 12h.01'} />
-        </button>
-      )}
     </div>
   )
 }
