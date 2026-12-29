@@ -56,6 +56,34 @@ function Hold({ name, label, className, children }) {
   )
 }
 
+const ARROWS = [
+  { name: 'forward', label: 'Ride', place: 'top-0 left-1/2 -translate-x-1/2', sign: '▲' },
+  { name: 'back', label: 'Go back', place: 'bottom-0 left-1/2 -translate-x-1/2', sign: '▼' },
+  { name: 'left', label: 'Steer left', place: 'left-0 top-1/2 -translate-y-1/2', sign: '◀' },
+  { name: 'right', label: 'Steer right', place: 'right-0 top-1/2 -translate-y-1/2', sign: '▶' }
+]
+
+/** An arrow on the stick. A keyboard or a switch holds it as a button. A finger on it moves the stick around it. */
+function Arrow({ name, label, place, sign }) {
+  const [isDown, setIsDown] = useState(false)
+  useEffect(() => () => press(name, false), [name])
+  const set = next => {
+    setIsDown(next)
+    press(name, next)
+  }
+  return (
+    <button
+      aria-label={label}
+      className={`skip-squircle absolute flex h-8 w-8 touch-none items-center justify-center rounded-full text-xs ${place} ${
+        isDown ? 'bg-white/30 text-white' : 'text-white/40'
+      }`}
+      {...holdWithKeys(isDown, set)}
+    >
+      <span aria-hidden="true">{sign}</span>
+    </button>
+  )
+}
+
 /** A stick for the left thumb. Up rides, down goes back, left and right steer. The further it moves, the stronger it works. */
 const STICK = 128
 const KNOB = 56
@@ -93,19 +121,8 @@ function Stick() {
       onPointerCancel={release}
       onContextMenu={event => event.preventDefault()}
     >
-      {[
-        ['top-2 left-1/2 -translate-x-1/2', '▲'],
-        ['bottom-2 left-1/2 -translate-x-1/2', '▼'],
-        ['left-2 top-1/2 -translate-y-1/2', '◀'],
-        ['right-2 top-1/2 -translate-y-1/2', '▶']
-      ].map(([place, arrow]) => (
-        <span
-          key={arrow}
-          aria-hidden="true"
-          className={`pointer-events-none absolute text-xs text-white/40 ${place}`}
-        >
-          {arrow}
-        </span>
+      {ARROWS.map(arrow => (
+        <Arrow key={arrow.name} {...arrow} />
       ))}
       <span
         style={{
