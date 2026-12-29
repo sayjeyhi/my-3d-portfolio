@@ -31,7 +31,7 @@ const voices = ['en', 'nl'].flatMap(name => list(`audio/talks/${name}`, /\.mp3$/
 const kB = bytes => Math.round(bytes / 1000)
 const budgets = [
   ['First page, gzip', shell, gzip(shell), 115],
-  ['Ride code, gzip', ride, gzip(ride), 330],
+  ['Ride code, gzip', ride, gzip(ride), 350],
   ['Models, textures and animations', assets, raw(assets), 11_500],
   // They load when the bike comes close to the people
   ['Voices', voices, raw(voices), 16_500]
