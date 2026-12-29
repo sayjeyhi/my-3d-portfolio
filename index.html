@@ -152,6 +152,60 @@
       body:has([data-dialogue]) [data-metasouls-widget]:not(:focus-within) {
         display: none;
       }
+      /* On desktop the menu covers the chat corner, so the chat fades out and comes back on the left.
+         The host gets the size of the screen so its transform moves the fixed launcher. */
+      @media (pointer: fine) and (min-width: 768px) {
+        [data-metasouls-widget] {
+          width: 100vw !important;
+          height: 100vh !important;
+          animation: chat-to-right 0.5s ease both;
+        }
+        body[data-menu-open] [data-metasouls-widget] {
+          transform: translateX(calc(-100vw + 100px));
+          animation: chat-to-left 0.5s ease both;
+        }
+      }
+      @keyframes chat-to-left {
+        0% {
+          opacity: 1;
+          transform: none;
+        }
+        45% {
+          opacity: 0;
+          transform: none;
+        }
+        55% {
+          opacity: 0;
+          transform: translateX(calc(-100vw + 100px));
+        }
+        100% {
+          opacity: 1;
+          transform: translateX(calc(-100vw + 100px));
+        }
+      }
+      @keyframes chat-to-right {
+        0% {
+          opacity: 1;
+          transform: translateX(calc(-100vw + 100px));
+        }
+        45% {
+          opacity: 0;
+          transform: translateX(calc(-100vw + 100px));
+        }
+        55% {
+          opacity: 0;
+          transform: none;
+        }
+        100% {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        [data-metasouls-widget] {
+          animation: none !important;
+        }
+      }
       /* On a phone the chat is behind the menu */
       @media (pointer: coarse) {
         body:not([data-menu-open]) [data-metasouls-widget] {
@@ -192,8 +246,8 @@
         transition: transform 0.4s ease-out;
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-4f7a4ada.js"></script>
-    <link rel="stylesheet" href="/assets/index-da69df72.css">
+    <script type="module" crossorigin src="/assets/index-fb25aa55.js"></script>
+    <link rel="stylesheet" href="/assets/index-64d4c1af.css">
   </head>
   <body>
     <!-- Google Tag Manager (noscript) -->
