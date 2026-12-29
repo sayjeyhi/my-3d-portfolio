@@ -147,7 +147,9 @@
         --to: 85%;
       }
       /* The chat waits until the visitor is in the office */
-      body:has(.arrival, [data-phase='dive']) [data-metasouls-widget] {
+      body:has(.arrival, [data-phase='dive']) [data-metasouls-widget],
+      /* A dialogue of the ride takes its corner, but not while the visitor writes in the chat */
+      body:has([data-dialogue]) [data-metasouls-widget]:not(:focus-within) {
         display: none;
       }
       .arrival__name,
@@ -184,8 +186,8 @@
         transition: transform 0.4s ease-out;
       }
     </style>
-    <script type="module" crossorigin src="/assets/index-fe0b7b52.js"></script>
-    <link rel="stylesheet" href="/assets/index-2fdfa0b2.css">
+    <script type="module" crossorigin src="/assets/index-51dcd321.js"></script>
+    <link rel="stylesheet" href="/assets/index-f911927e.css">
   </head>
   <body>
     <!-- Google Tag Manager (noscript) -->
