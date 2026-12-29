@@ -29,6 +29,8 @@ export const journey = {
   // A phone held upright is too narrow for the handlebar
   isThirdPerson: window.matchMedia('(pointer: coarse) and (orientation: portrait)').matches,
   isFirstPerson: false,
+  /** Turn of the head of the rider to the person in a chat, in radians. Positive is to the left. */
+  gaze: 0,
   /** How far the hand is at the door handle, 0 to 1, and where the handle is. */
   reach: 0,
   /** 0 closed, 1 open. */
@@ -38,6 +40,10 @@ export const journey = {
   altitude: 1,
   /** Counts how often the bell rang. */
   bell: 0,
+  /** Counts the restarts. The director empties the crate when it changes. */
+  restarts: 0,
+  /** Blur of the picture, 0 to 1: at all corners, and behind a dialogue at the bottom right. */
+  blur: { corners: 0, dialogue: 0 },
   /** Black screen between two places, 0 to 1. */
   veil: 0,
   travel: null
@@ -90,9 +96,9 @@ export function goToStart(onArrive) {
   }
 }
 
-/** The bike goes back to the house. The game keeps its tulips. */
+/** The bike goes back to the house, and the game starts again: the tulips are back in the streets. */
 export function resetRide() {
-  if (journey.phase === 'ride' && !journey.travel) goToStart(() => {})
+  if (journey.phase === 'ride' && !journey.travel) goToStart(() => journey.restarts++)
 }
 
 function setWalk(value) {

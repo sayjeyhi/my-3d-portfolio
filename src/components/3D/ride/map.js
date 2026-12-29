@@ -49,11 +49,13 @@ export const START = { u: 2.7, v: 5.6, turn: Math.PI / 2 + 0.3 }
 const PARKING = [1.7, 4.6, STREETS.quayA[1], 5.7]
 /** Places with content. The menu puts the bike some metres before the shop, so its sign is in view. */
 export const STOPS = {
-  projects: { label: 'Projects', color: '#12a66a', shop: 46, u: 38, v: 26, turn: Math.PI / 2 },
-  talks: { label: 'Talks', color: '#f07818', shop: -22, u: -14, v: 53.8, turn: -Math.PI / 2 },
-  contact: { label: 'Contact', color: '#2468e8', shop: -40, u: -32, v: 4.8, turn: -Math.PI / 2 }
+  projects: { label: 'Projects', color: '#12a66a', shop: 46, u: 41.5, v: 26, turn: Math.PI / 2 },
+  talks: { label: 'Talks', color: '#f07818', shop: -22, u: -17.5, v: 53.8, turn: -Math.PI / 2 },
+  books: { label: 'Books', color: '#8a3fd1', shop: 44, u: 39.5, v: 60.2, turn: Math.PI / 2 },
+  contact: { label: 'Contact', color: '#2468e8', shop: -40, u: -35.5, v: 4.8, turn: -Math.PI / 2 }
 }
-const STOP_REACH = 10
+/** Metres along the street and across it in which the bike is at a shop. About the width of the shop. */
+const STOP_REACH = [5, 3]
 
 /** Angle of the plan at `u`. A model with this turn around y looks along +v. */
 export const angleAt = u => u / RADIUS
@@ -133,7 +135,7 @@ export function streetTurn(u, v, turn) {
 /** The stop next to a point of the plan, or null. */
 export function stopAt(u, v) {
   const found = Object.entries(STOPS).find(
-    ([, stop]) => Math.abs(u - stop.shop) < STOP_REACH && Math.abs(v - stop.v) < 4
+    ([, stop]) => Math.abs(u - stop.shop) < STOP_REACH[0] && Math.abs(v - stop.v) < STOP_REACH[1]
   )
   return found ? found[0] : null
 }

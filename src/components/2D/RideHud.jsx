@@ -21,6 +21,7 @@ import { isTouchDevice } from '@/loading'
 import { ContactLinks } from './Contact'
 import { Dialog } from './Dialog'
 import { MiniMap } from './MiniMap'
+import { Books } from './Resume/Books.jsx'
 import { Projects } from './Resume/Projects'
 import { Talks } from './Resume/Talks'
 import { TouchControls } from './TouchControls'
@@ -28,6 +29,11 @@ import { TouchControls } from './TouchControls'
 const PANELS = {
   projects: { title: 'Projects', text: 'The open source projects I worked on', Content: Projects },
   talks: { title: 'Talks', text: 'The talks I gave here and there', Content: Talks },
+  books: {
+    title: 'Books',
+    text: 'Free on GitHub. I wrote them back when AI could not write a book in minutes.',
+    Content: Books
+  },
   contact: {
     title: 'Contact',
     text: 'Send me a message, or find me on these sites',
@@ -46,6 +52,8 @@ export function RideHud() {
   const [game, setGame] = useAtom(gameAtom)
   const isMenuOpen = useAtomValue(isSidebarOpenedAtom)
   const isInformationOpen = useAtomValue(showFullInformationAtom)
+  const caption = useAtomValue(captionAtom)
+  const replies = useAtomValue(repliesAtom)
   const isCovered = panel || isMenuOpen || isInformationOpen
 
   const openStop = name => {
@@ -86,8 +94,8 @@ export function RideHud() {
         <>
           <RideHint />
           {isTouchDevice ? <ShortStatus game={game} /> : <Status game={game} />}
-          <Caption />
-          <Replies />
+          {replies ? <Dialogue caption={caption} replies={replies} /> : <Caption text={caption} />}
+          {!replies && !isTouchDevice && <Speed />}
           <NearMiss />
           {nearStop && (
             <button
@@ -134,7 +142,8 @@ const ALL_KEYS = [
   ['V', 'Hold to ride with no hands'],
   ['B', 'Bell'],
   ['C', 'Camera'],
-  ['R', 'Back to the start'],
+  ['M', 'Mute or unmute'],
+  ['R', 'Start again'],
   ['Drag', 'Look around'],
   ['Enter', 'Open a shop'],
   ['1 2', 'Answer somebody'],
@@ -194,10 +203,9 @@ const Controls = () => (
 )
 
 /** What the people next to the bike say. The meaning of Dutch words is on the second line. */
-function Caption() {
-  const caption = useAtomValue(captionAtom)
-  if (!caption) return null
-  const [words, meaning] = caption.split('\n')
+function Caption({ text }) {
+  if (!text) return null
+  const [words, meaning] = text.split('\n')
   return (
     <p
       className={`${BADGE} pointer-events-none fixed bottom-[31%] left-1/2 z-10 w-max max-w-[80vw] -translate-x-1/2 px-4 py-2 text-center text-base font-medium md:bottom-9`}
@@ -208,11 +216,13 @@ function Caption() {
   )
 }
 
-/** Answers to somebody next to the bike. The keys 1 and 2 pick them too. */
-function Replies() {
-  const replies = useAtomValue(repliesAtom)
+/**
+ * A question to the visitor, and the answers to pick, also with the keys 1 and 2.
+ * It is at the bottom right, where the speed and the chat button make place for it. On a phone it is above
+ * the pedals. The meaning of Dutch words is on the second line.
+ */
+function Dialogue({ caption, replies }) {
   useEffect(() => {
-    if (!replies) return
     const handleKeyDown = ({ key, target }) => {
       if (target.closest?.('input, textarea, select, [contenteditable]')) return
       if (replies[key - 1]) answer(key - 1)
@@ -220,25 +230,48 @@ function Replies() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [replies])
-  if (!replies) return null
+  const [words, meaning] = caption?.split('\n') ?? []
   return (
-    <div
-      role="group"
-      aria-label="Your answer"
-      className="fixed bottom-[calc(31%+5.5rem)] left-1/2 z-20 flex w-max max-w-[92vw] -translate-x-1/2 flex-col gap-2 md:bottom-32 md:flex-row"
-    >
-      {replies.map((words, i) => (
-        <button
-          key={words}
-          type="button"
-          onClick={() => answer(i)}
-          className={`${BADGE} flex min-h-[2.75rem] items-center gap-3 px-4 py-2 text-left text-base font-medium hover:bg-primary hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white`}
-        >
-          {!isTouchDevice && <Key>{i + 1}</Key>}
-          {words}
-        </button>
-      ))}
-    </div>
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed bottom-0 right-0 h-[75vh] w-[min(60rem,100vw)] bg-[radial-gradient(farthest-side_at_100%_100%,rgb(0_0_0/0.62),rgb(0_0_0/0.3)_50%,transparent)] motion-safe:animate-appear"
+      />
+      <section
+        data-dialogue
+        aria-label="Dialogue"
+        className={`pointer-events-none fixed z-20 flex flex-col items-end gap-4 text-right text-white ${
+          isTouchDevice
+            ? 'bottom-[14.5rem] right-4 max-w-[80vw] short:bottom-20 short:right-44 short:max-w-[45vw] short:gap-2'
+            : 'bottom-8 right-8 max-w-[26rem]'
+        }`}
+      >
+        {caption && (
+          <p
+            key={caption}
+            className="text-lg font-semibold leading-snug [text-shadow:0_1px_4px_rgb(0_0_0/0.9)] motion-safe:animate-appear"
+          >
+            {words}
+            {meaning && (
+              <span className="mt-1 block text-sm font-normal text-white/85">{meaning}</span>
+            )}
+          </p>
+        )}
+        <div role="group" aria-label="Your answer" className="flex flex-col items-end gap-2">
+          {replies.map((mine, i) => (
+            <button
+              key={mine}
+              type="button"
+              onClick={() => answer(i)}
+              className={`${BADGE} skip-squircle flex min-h-[2.75rem] items-center gap-3 px-4 py-2 text-right text-base font-medium transition-colors hover:bg-white hover:text-gray-900 motion-safe:animate-appear`}
+            >
+              {mine}
+              {!isTouchDevice && <Key>{i + 1}</Key>}
+            </button>
+          ))}
+        </div>
+      </section>
+    </>
   )
 }
 
@@ -396,7 +429,6 @@ function Status({ game }) {
           <PlaceName />
         </div>
       </section>
-      <Speed />
     </>
   )
 }
@@ -447,12 +479,16 @@ function Settings({ isRiding }) {
   useEffect(() => {
     const handleKeyDown = event => {
       const isShortcut = event.metaKey || event.ctrlKey || event.altKey || event.repeat
-      if (event.code !== 'KeyH' || isShortcut || event.target.closest?.('input, textarea')) return
-      setIsHelpOpen(old => !old)
+      if (isShortcut || event.target.closest?.('input, textarea')) return
+      if (event.code === 'KeyH') setIsHelpOpen(old => !old)
+      if (event.code === 'KeyM') {
+        startSound()
+        setIsMuted(old => !old)
+      }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [setIsMuted])
   useEffect(() => muteSound(isMuted), [isMuted])
   // A button that keeps the focus would catch the space bar, and that is the brake
   const handle = action => event => {
@@ -470,12 +506,12 @@ function Settings({ isRiding }) {
           <Icon path="M5 16h14l-1.6-2.6V10a5.4 5.4 0 0 0-10.8 0v3.4zM10 19.2a2.2 2.2 0 0 0 4 0M12 4.6V3" />
         </button>
       )}
-      {isOpen && isRiding && (
+      {isOpen && isRiding && isTouchDevice && (
         <button className={ICON} onClick={handle(changeCamera)} aria-label="Change the camera (C)">
           <Icon path="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />
         </button>
       )}
-      {isOpen && (
+      {isOpen && isTouchDevice && (
         <button
           className={ICON}
           aria-pressed={isMuted}

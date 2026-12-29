@@ -151,7 +151,8 @@ export function placeObjects(doors) {
   for (const [front, { shop }] of [
     [0, STOPS.contact],
     [29, STOPS.projects],
-    [51, STOPS.talks]
+    [51, STOPS.talks],
+    [63, STOPS.books]
   ]) {
     const tub = ((STOP_WIDTH / 2 - 0.12) * RADIUS) / (RADIUS + front)
     for (const side of [-1, 1]) taken.push([front, shop + side * tub, 0.3, 0.95])

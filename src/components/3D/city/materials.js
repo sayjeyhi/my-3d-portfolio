@@ -386,7 +386,7 @@ export const SIGNS = [
 function createSigns() {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
-  canvas.height = 2048
+  canvas.height = SIGNS.length * 128
   const context = canvas.getContext('2d')
   const colors = ['#1d4b3c', '#7a1f1f', '#1f2f4d', '#2b2b2b', '#5b3a1e', '#24483a']
   SIGNS.forEach((name, i) => {

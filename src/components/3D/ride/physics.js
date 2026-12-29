@@ -19,6 +19,8 @@ const POWER = 12.9
 const ROLLING = 0.16
 const AIR = 0.028
 const BRAKES = 9.5
+/** How fast the bike comes down to a speed limit, in m/s2. Softer than the brakes. */
+const EASE = 6
 /** Share of the real weight on a slope. The bridges are short, so the full weight would feel like a wall. */
 const WEIGHT = 0.7
 /** Turn of the crank for each metre. */
@@ -79,18 +81,27 @@ export function createBike({ u, v, turn }) {
 /**
  * Moves the bike. `throttle` and `steer` go from -1 to 1, a positive `steer` is to the left.
  * `push` adds speed at once, it comes from the scroll wheel. `wheelie` and `noHands` are the tricks.
+ * A bike that is faster than `limit` slows down to it.
  */
 export function moveBike(
   bike,
-  { throttle = 0, steer = 0, brake = false, push = 0, wheelie = false, noHands = false },
+  {
+    throttle = 0,
+    steer = 0,
+    brake = false,
+    push = 0,
+    wheelie = false,
+    noHands = false,
+    limit = MAX_SPEED
+  },
   delta
 ) {
-  bike.speed = clamp(bike.speed + push, -REVERSE_SPEED, MAX_SPEED)
+  bike.speed = clamp(bike.speed + push, -REVERSE_SPEED, Math.max(bike.speed, limit))
   let time = Math.min(delta, MAX_FRAME)
   while (time > 1e-6) {
     const dt = Math.min(time, STEP)
     balance(bike, wheelie, noHands, brake, dt)
-    step(bike, throttle, steer, brake, dt)
+    step(bike, throttle, steer, brake, limit, dt)
     time -= STEP
   }
   return bike
@@ -156,9 +167,11 @@ function balance(bike, wheelie, noHands, brake, dt) {
   bike.hands = towards(bike.hands, noHands && isPossible && !wheelie ? 1 : 0, 2.8 * dt)
 }
 
-function step(bike, throttle, steer, brake, dt) {
+function step(bike, throttle, steer, brake, limit, dt) {
   const before = { v: bike.v, speed: bike.speed }
   move(bike, throttle, steer, brake, dt)
+  if (bike.speed > limit)
+    bike.speed = Math.max(limit, Math.min(bike.speed, before.speed - EASE * dt))
   shake(bike, before, throttle, dt)
   const isWaiting = Math.abs(bike.speed) < FOOT_SPEED && (brake || !throttle)
   bike.foot = towards(bike.foot, isWaiting ? 1 : 0, 3.5 * dt)

@@ -2,7 +2,7 @@ import { obstacles } from './chase.js'
 import { bend, isOpen, unbend } from './map.js'
 
 /** Slower than this, the bike frightens nobody. In metres per second. */
-const CALM = 2
+const CALM = 3.5
 
 /**
  * True when the bike comes straight to somebody at x, z. `speed` and `heading` are the way
@@ -14,7 +14,7 @@ export function isInDanger(bike, { x, z }, speed = 0, heading = 0) {
   const along = (x - bike.x) * sin + (z - bike.z) * cos
   const side = (x - bike.x) * cos - (z - bike.z) * sin
   const closing = bike.speed - speed * Math.cos(heading - bike.heading)
-  return Math.abs(side) < 0.95 && along > 0 && closing > 1 && along < 1 + 1.25 * closing
+  return Math.abs(side) < 0.7 && along > 0 && closing > 1.5 && along < 1 + closing
 }
 
 /** Metres that somebody runs to the side. */

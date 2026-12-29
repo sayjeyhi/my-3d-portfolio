@@ -147,7 +147,9 @@
         --to: 85%;
       }
       /* The chat waits until the visitor is in the office */
-      body:has(.arrival, [data-phase='dive']) [data-metasouls-widget] {
+      body:has(.arrival, [data-phase='dive']) [data-metasouls-widget],
+      /* A dialogue of the ride takes its corner, but not while the visitor writes in the chat */
+      body:has([data-dialogue]) [data-metasouls-widget]:not(:focus-within) {
         display: none;
       }
       .arrival__name,

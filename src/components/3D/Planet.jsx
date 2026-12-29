@@ -65,6 +65,7 @@ const RADIUS = PLANET_RADIUS * SCALE
 export function Planet() {
   const { nodes } = useModel('models/planet.glb')
   const material = useMemo(() => createMaterial({ vertexColors: true }), [])
+  const ground = useMemo(createGround, [])
   const globe = useRef()
 
   // The globe never turns: it is one solid body with the city on it, and only the camera moves.
@@ -75,15 +76,18 @@ export function Planet() {
   const { geometry, position, scale } = nodes.Planet
   const landmarks = useMemo(() => {
     lowerUnderCity(geometry, position, scale.x)
-    // The triangles share no corners, so this gives each one a flat side
+    // The triangles share no corners, so this gives each one a flat side. Then the land gets soft hills,
+    // but the sides of mountains and trees keep their edges.
     geometry.computeVertexNormals()
+    smoothNormals(geometry, 0.5)
+    smoothColors(geometry, 0.12)
     return buildLandmarks(geometry, position, scale.x)
   }, [geometry, position, scale])
 
   return (
     <group ref={globe} position-y={BELOW - RADIUS} scale={SCALE}>
       <group position-y={PLANET_RADIUS}>
-        <mesh geometry={geometry} position={position} scale={scale} material={material} />
+        <mesh geometry={geometry} position={position} scale={scale} material={ground} />
         <mesh geometry={landmarks} material={material} />
         <Clouds places={CLOUDS} />
         <Pin name="Amsterdam" position={onPlanet([0, 0], 14)} color="#c8402f" />
@@ -99,6 +103,120 @@ export function Planet() {
 }
 
 preloadModel('models/planet.glb')
+
+/**
+ * Averages the normals of corners at the same place, if their triangles turn less than `crease`
+ * radians to each other. It makes low hills round and keeps sharp edges sharp.
+ */
+function smoothNormals({ attributes }, crease) {
+  const { position, normal } = attributes
+  const limit = Math.cos(crease)
+  const places = new Map()
+  for (let i = 0; i < position.count; i++) {
+    const key = [position.getX(i), position.getY(i), position.getZ(i)]
+      .map(value => Math.round(value * 1e4))
+      .join(',')
+    if (!places.has(key)) places.set(key, [])
+    places.get(key).push(i)
+  }
+  const faces = Float32Array.from(normal.array)
+  const [own, other, sum] = [new Vector3(), new Vector3(), new Vector3()]
+  for (const corners of places.values()) {
+    if (corners.length < 2) continue
+    for (const i of corners) {
+      own.fromArray(faces, i * 3)
+      sum.set(0, 0, 0)
+      for (const k of corners) {
+        other.fromArray(faces, k * 3)
+        if (own.dot(other) >= limit) sum.add(other)
+      }
+      sum.normalize()
+      normal.setXYZ(i, sum.x, sum.y, sum.z)
+    }
+  }
+  normal.needsUpdate = true
+}
+
+/**
+ * Gives each corner the mean colour of the triangles around it that have a similar colour. The sea and
+ * the fields get soft gradients, while coasts and borders, which have other colours, stay sharp.
+ */
+function smoothColors({ attributes }, difference) {
+  const { position, color } = attributes
+  const places = new Map()
+  for (let i = 0; i < position.count; i++) {
+    const key = [position.getX(i), position.getY(i), position.getZ(i)]
+      .map(value => Math.round(value * 1e4))
+      .join(',')
+    if (!places.has(key)) places.set(key, [])
+    places.get(key).push(i)
+  }
+  const flat = Array.from({ length: color.count }, (_, i) => [
+    color.getX(i),
+    color.getY(i),
+    color.getZ(i)
+  ])
+  for (const corners of places.values()) {
+    if (corners.length < 2) continue
+    for (const i of corners) {
+      const own = flat[i]
+      const sum = [0, 0, 0]
+      let count = 0
+      for (const k of corners) {
+        const other = flat[k]
+        const gap =
+          Math.abs(own[0] - other[0]) + Math.abs(own[1] - other[1]) + Math.abs(own[2] - other[2])
+        if (gap > difference) continue
+        for (let c = 0; c < 3; c++) sum[c] += other[c]
+        count++
+      }
+      color.setXYZ(i, sum[0] / count, sum[1] / count, sum[2] / count)
+    }
+  }
+  color.needsUpdate = true
+}
+
+/** Material of the land of the globe: the colours of the model, with grass, fields and waves in them. */
+function createGround() {
+  const material = createMaterial({ vertexColors: true })
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSpot;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vSpot;
+        float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.71))) * 43758.5); }
+        float noise3(vec3 p) {
+          vec3 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+            mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y),
+            f.z);
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Water is the colour that is much more blue than red
+        float water = smoothstep(0.08, 0.2, diffuseColor.b - diffuseColor.r);
+        // The model is about 2 units wide
+        vec3 spot = vSpot * 16.0;
+        float large = noise3(spot) * 0.6 + noise3(spot * 2.7 + 3.1) * 0.4;
+        float small = noise3(spot * 6.0) * 0.5 + noise3(spot * 13.0 + 1.7) * 0.5;
+        // Meadows and woods of other greens, and a fine grain of grass and crops
+        vec3 land = diffuseColor.rgb * (0.86 + 0.26 * large) * (0.93 + 0.14 * small);
+        land = mix(land, land * vec3(0.92, 1.04, 0.86), smoothstep(0.55, 0.75, large) * 0.6);
+        // Waves, and deeper water away from the coast
+        vec3 sea = diffuseColor.rgb * (0.94 + 0.1 * noise3(spot * 9.0 + 7.0));
+        diffuseColor.rgb = mix(land, sea, water);`
+      )
+  }
+  return material
+}
 
 /** The land of the city replaces the globe around Amsterdam. No hill or coast may stick out of it. */
 function lowerUnderCity({ attributes }, offset, scale) {

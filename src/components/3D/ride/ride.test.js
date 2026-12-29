@@ -659,3 +659,14 @@ test('two people talk in front of the house, and nobody stands in another person
     assert.ok(!isFree(u, v), `${u}, ${v} is in the lane of the bikes`)
   })
 })
+
+test('a speed limit slows the bike down softly, and neither the pedals nor the scroll wheel break it', () => {
+  const bike = createBike({ u: 14, v: 3.4, turn: Math.PI / 2 })
+  bike.speed = 7
+  moveBike(bike, { throttle: 1, limit: 1.5 }, 0.1)
+  assert.ok(bike.speed > 6 && bike.speed < 7, `${bike.speed} after 0.1 s`)
+  for (let i = 0; i < 20; i++) moveBike(bike, { throttle: 1, push: 1, limit: 1.5 }, 0.1)
+  assert.ok(Math.abs(bike.speed - 1.5) < 1e-6, `${bike.speed} at the limit`)
+  for (let i = 0; i < 20; i++) moveBike(bike, { throttle: 1 }, 0.1)
+  assert.ok(bike.speed > 3, `${bike.speed} without a limit`)
+})

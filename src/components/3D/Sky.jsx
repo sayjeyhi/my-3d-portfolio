@@ -26,6 +26,31 @@ const SUNLIGHT = 2.35
 const AREA = 42
 
 const LIGHT = '/textures/sky.hdr'
+const EXPOSURE = 1.12
+// Inside of the office, as in Home.jsx. The sky light does not know about walls, so it is dimmed in here.
+const ROOM = { left: -2.5, right: 2.5, back: -4.34, front: -0.3, top: 3.05 }
+const INDOOR = { sky: 0.5, exposure: 1.02 }
+
+/** 0 outside, 1 in the room. It rises over the last metre and a half before the room. */
+function roomAmount({ x, y, z }) {
+  const gap = Math.hypot(
+    Math.max(ROOM.left - x, 0, x - ROOM.right),
+    Math.max(y - ROOM.top, 0),
+    Math.max(ROOM.back - z, 0, z - ROOM.front)
+  )
+  return 1 - MathUtils.smoothstep(gap, 0, 1.5)
+}
+
+/** Sets the strength of the sky light on every material that uses it. */
+function dimSky(scene, amount) {
+  scene.traverse(({ material }) => {
+    for (const item of [material].flat()) {
+      if (!item || item.envMapIntensity === undefined) continue
+      item.userData.skyLight ??= item.envMapIntensity
+      item.envMapIntensity = item.userData.skyLight * MathUtils.lerp(1, INDOOR.sky, amount)
+    }
+  })
+}
 const setUpLight = loader => loader.setDataType(FloatType)
 /** Share of the colour of the sky that the light keeps. Streets get much light back from the walls, so shade is not blue. */
 const SKY_HUE = 0.45
@@ -46,6 +71,7 @@ export function Sky({ quality }) {
   const { scene } = useThree()
   const sun = useRef()
   const dome = useRef()
+  const indoor = useRef({ amount: 0, applied: 0 })
   const photo = useTexture('/textures/sky.webp')
   const light = useLoader(RGBELoader, LIGHT, setUpLight)
   useMemo(() => soften(light), [light])
@@ -70,7 +96,19 @@ export function Sky({ quality }) {
   }, [scene, light])
 
   const [forward, center] = useMemo(() => [new Vector3(), new Vector3()], [])
-  useFrame(({ camera }) => {
+  useFrame(({ camera, gl }, delta) => {
+    // The room darkens and brightens the eye over about a second, so the change is not sudden
+    const room = indoor.current
+    room.amount = MathUtils.damp(room.amount, roomAmount(camera.position), 3, delta)
+    if (
+      Math.abs(room.amount - room.applied) > 0.01 ||
+      (room.amount === 0) !== (room.applied === 0)
+    ) {
+      if (room.amount < 0.005) room.amount = 0
+      room.applied = room.amount
+      dimSky(scene, room.amount)
+    }
+    gl.toneMappingExposure = MathUtils.lerp(EXPOSURE, EXPOSURE * INDOOR.exposure, room.amount)
     uniforms.uAltitude.value = journey.altitude
     dome.current.position.copy(camera.position)
     dome.current.scale.setScalar(camera.far * 0.9)

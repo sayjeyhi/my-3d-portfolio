@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Matrix4 } from 'three'
 import { Instances } from './Instances'
+import { LampLight, lightGlass } from './LampLight'
 import { preloadModel, useModel } from '../useModel'
 
 /** Poly Haven models: [list of places, folder, size, height above the ground]. */
@@ -16,9 +17,14 @@ const MODELS = [
 const url = name => `/models/street/${name}.glb`
 
 export function Props({ places }) {
-  return MODELS.map(([list, name, size, lift]) => (
-    <Model key={name} url={url(name)} places={places[list]} size={size} lift={lift} />
-  ))
+  return (
+    <>
+      {MODELS.map(([list, name, size, lift]) => (
+        <Model key={name} url={url(name)} places={places[list]} size={size} lift={lift} />
+      ))}
+      <LampLight places={places.lamps} />
+    </>
+  )
 }
 
 function Model({ url, places, size, lift }) {
@@ -28,6 +34,7 @@ function Model({ url, places, size, lift }) {
     scene.updateMatrixWorld(true)
     scene.traverse(({ isMesh, geometry, material, matrixWorld }) => {
       if (isMesh) {
+        if (material.name === 'street_lamp_01_glass') lightGlass(material)
         found.push({
           geometry,
           material,

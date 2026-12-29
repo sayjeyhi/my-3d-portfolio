@@ -43,6 +43,7 @@ const createRain = () =>
       uTime: shared.uTime,
       uRain: shared.uRain,
       uColor: { value: new Color('#c9d3dc') },
+      uShown: { value: 1 },
       /** Way of a drop for one metre down, as the rider sees it. */
       uFall: { value: new Vector3() }
     },
@@ -76,9 +77,10 @@ const createRain = () =>
       }`,
     fragmentShader: `
       uniform vec3 uColor;
+      uniform float uShown;
       varying float vLight;
       void main() {
-        gl_FragColor = vec4(uColor, 0.46 * vLight);
+        gl_FragColor = vec4(uColor, 0.46 * vLight * uShown);
         #include <tonemapping_fragment>
         #include <encodings_fragment>
       }`
@@ -90,7 +92,10 @@ export function Rain() {
   const drops = useMemo(buildDrops, [])
   const material = useMemo(createRain, [])
   useFrame(() => {
-    mesh.current.visible = shared.uRain.value > 0.01 && journey.phase !== 'dive'
+    // Sharp drops in front of a blurred street flicker, so the rain fades while a panel is open
+    const shown = 1 - journey.blur.corners
+    material.uniforms.uShown.value = shown
+    mesh.current.visible = shared.uRain.value > 0.01 && shown > 0 && journey.phase !== 'dive'
     if (!mesh.current.visible) return
     const speed = journey.phase === 'ride' ? bike.speed / SPEED : 0
     material.uniforms.uFall.value.set(

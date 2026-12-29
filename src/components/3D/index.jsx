@@ -6,12 +6,12 @@ import { phaseAtom } from '@/atoms/ride'
 import { isTouchDevice } from '@/loading'
 import { City } from './city/City'
 import { Director } from './Director'
-import { DiveEffects } from './DiveEffects'
 import { Guide } from './Guide'
 import { Home } from './Home'
 import { Picture } from './Picture'
 import { Planet } from './Planet'
 import { Rain } from './Rain'
+import { ScreenEffects } from './ScreenEffects'
 import { Sky } from './Sky'
 import { Tulips } from './Tulips'
 
@@ -28,6 +28,8 @@ export const ThreeD = () => {
     setDpr(Math.min(window.devicePixelRatio, DPR[next]))
   }
 
+  const hasPicture = phase !== 'dive' && quality > 0
+
   return (
     <>
       {/* Loading makes the first frames slow, and a change of quality stops the picture for a moment */}
@@ -40,8 +42,8 @@ export const ThreeD = () => {
       <Tulips />
       <Rain />
       <Planet />
-      {phase === 'dive' && <DiveEffects quality={quality} />}
-      {phase !== 'dive' && quality > 0 && <Picture quality={quality} />}
+      {hasPicture && <Picture quality={quality} />}
+      <ScreenEffects quality={quality} hasPicture={hasPicture} />
     </>
   )
 }

@@ -1,7 +1,9 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
+  DataTexture,
   IcosahedronGeometry,
+  LinearFilter,
   InstancedMesh,
   Mesh,
   MeshStandardMaterial,
@@ -11,7 +13,15 @@ import {
 import { journey } from '../ride/journey'
 import { Instances } from './Instances'
 import { createMesher } from './mesher'
-import { addLandmarks, CITY, PLAN_SHADER, placeBelt, placeDistricts, toRide } from './plan'
+import {
+  addLandmarks,
+  bakeTown,
+  PLAN_SHADER,
+  placeBelt,
+  placeDistricts,
+  toRide,
+  TOWN_MAP
+} from './plan'
 import { createRandom } from './random'
 import { buildSimpleHouse, NEAR, WALLS } from './Skyline'
 
@@ -27,14 +37,15 @@ export function landAt(distance) {
   return -1.8 + (globe + 1.8) * t * t * (3 - 2 * t)
 }
 
-function createLand() {
-  const geometry = new RingGeometry(0.1, FIELDS, 128, 48).rotateX(-Math.PI / 2)
+function createLand(townMap) {
+  const geometry = new RingGeometry(0.1, FIELDS, 256, 96).rotateX(-Math.PI / 2)
   const { position } = geometry.attributes
   for (let i = 0; i < position.count; i++)
     position.setY(i, landAt(Math.hypot(position.getX(i), position.getZ(i))))
   geometry.computeVertexNormals()
   const material = new MeshStandardMaterial({ roughness: 0.95, transparent: true })
   material.onBeforeCompile = shader => {
+    shader.uniforms.uTown = { value: townMap }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPlace;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = position.xz;')
@@ -43,6 +54,7 @@ function createLand() {
         '#include <common>',
         `#include <common>
         varying vec2 vPlace;
+        uniform sampler2D uTown;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -66,15 +78,22 @@ function createLand() {
         land = mix(land, vec3(0.27, 0.22, 0.1), step(0.86, hash(floor(field) + 4.0)));
         vec2 edge = min(fract(field), 1.0 - fract(field)) * vec2(150.0, 46.0);
         land = mix(WATER * 1.6, land, smoothstep(1.2, 2.6, min(edge.x, edge.y)));
-        float angle = atan(vPlace.x, vPlace.y);
-        float border = ${CITY}.0 * (0.84 + 0.07 * sin(angle * 3.0 + 1.0) + 0.05 * sin(angle * 7.0 + 4.0));
-        float rim = smoothstep(border - 10.0, border + 70.0, far);
-        vec3 color = mix(town, land, rim);
+        // Hedges along the ditches, and a farm lane on some of the long field edges
+        land = mix(land, GREEN * 0.55, 0.8 * (1.0 - smoothstep(2.4, 4.2, min(edge.x, edge.y))) * smoothstep(1.2, 2.6, min(edge.x, edge.y)));
+        float lane = step(0.55, hash(vec2(floor(field.x + 0.5), 5.0))) * (1.0 - smoothstep(1.6, 2.4, abs(field.x - floor(field.x + 0.5)) * 150.0));
+        land = mix(land, vec3(0.2, 0.18, 0.14), lane);
+        // The map of the town says where the houses and the roads are. Noise breaks up its soft edge.
+        vec4 plan = texture2D(uTown, (vPlace + ${TOWN_MAP.extent}.0) / ${2 * TOWN_MAP.extent}.0);
+        float built = smoothstep(0.42, 0.58, plan.r + 0.22 * (noise(vPlace * 0.045) - 0.5));
+        vec3 color = mix(land, town, built);
+        // A strip of grass where the gardens meet the fields
+        color = mix(color, GREEN * 1.1, 0.7 * (1.0 - smoothstep(0.0, 0.2, abs(plan.r - 0.4))) * (1.0 - built));
+        color = mix(color, vec3(0.11, 0.11, 0.12), smoothstep(0.35, 0.7, plan.g));
         color = mix(GREEN * (0.9 + 0.35 * noise(vPlace * 0.06)), color, smoothstep(0.0, 5.0, parkGap(dam)));
         color = mix(WATER, color, smoothstep(-0.8, 0.8, waterGap(dam)));
         // The fields end in patches, so the edge is not a circle
-        float patches = far + 220.0 * (hash(floor(field / vec2(1.0, 3.0)) + 9.0) - 0.5) + 500.0 * (noise(vPlace * 0.004) - 0.5);
-        diffuseColor = vec4(color, (1.0 - smoothstep(1650.0, 2050.0, patches)) * (1.0 - smoothstep(${
+        float patches = far + 260.0 * (hash(floor(field) + 9.0) - 0.5) + 500.0 * (noise(vPlace * 0.004) - 0.5);
+        diffuseColor = vec4(color, (1.0 - smoothstep(2080.0, 2120.0, patches)) * (1.0 - smoothstep(${
           FIELDS * 0.9
         }.0, ${FIELDS}.0, far)));`
       )
@@ -143,6 +162,11 @@ export function FarCity() {
   const city = useRef()
   const [land, meshes, belt] = useMemo(() => {
     const { blocks, trees } = placeDistricts()
+    const houses = placeBelt()
+    const townMap = new DataTexture(bakeTown(blocks, houses), TOWN_MAP.size, TOWN_MAP.size)
+    townMap.magFilter = LinearFilter
+    townMap.minFilter = LinearFilter
+    townMap.needsUpdate = true
     const wall = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
     const leaves = new MeshStandardMaterial({ color: '#5d7f3a', roughness: 1, flatShading: true })
     const landmarks = createMesher()
@@ -158,7 +182,7 @@ export function FarCity() {
       return mesh
     }
     return [
-      createLand(),
+      createLand(townMap),
       [
         ...Array.from({ length: VARIANTS }, (_, n) =>
           place(
@@ -184,7 +208,7 @@ export function FarCity() {
         // Not the same material as the blocks: three.js would mix up copies with and without a tint
         material: wall.clone(),
         tints: WALLS,
-        places: placeBelt()
+        places: houses
           .filter(([x, z]) => Math.hypot(x, z) >= NEAR)
           .map(house => toRide(house, landAt(Math.hypot(house[0], house[1])) + 1.8))
       }

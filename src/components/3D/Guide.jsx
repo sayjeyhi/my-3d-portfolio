@@ -52,14 +52,44 @@ function createArrow() {
   return geometry
 }
 
+/** Largest radius of a turn of the arrows, in metres. */
+const CURVE = 5.5
+
+/** The way with round turns: each corner becomes a soft curve, as a cyclist rides it. */
+function roundCorners(route) {
+  if (route.length < 3) return route
+  const points = [route[0]]
+  for (let i = 1; i < route.length - 1; i++) {
+    const [before, corner, after] = [route[i - 1], route[i], route[i + 1]]
+    const [inLength, outLength] = [
+      Math.hypot(corner[0] - before[0], corner[1] - before[1]),
+      Math.hypot(after[0] - corner[0], after[1] - corner[1])
+    ]
+    // Half of each side at most, so two turns never overlap
+    const radius = Math.min(CURVE, inLength / 2, outLength / 2)
+    const start = corner.map((value, k) => value + ((before[k] - value) * radius) / inLength)
+    const end = corner.map((value, k) => value + ((after[k] - value) * radius) / outLength)
+    for (let step = 0; step <= 12; step++) {
+      const t = step / 12
+      points.push(
+        [0, 1].map(k => (1 - t) ** 2 * start[k] + 2 * (1 - t) * t * corner[k] + t * t * end[k])
+      )
+    }
+  }
+  points.push(route[route.length - 1])
+  return points
+}
+
 /** Points on the way, one for each arrow: [u, v, direction]. `side` keeps the three ways apart. */
 function placeArrows(route, side) {
+  const way = roundCorners(route)
   const places = []
   let next = 2.6
   let passed = 0
-  for (let i = 1; i < route.length; i++) {
-    const [[u0, v0], [u1, v1]] = [route[i - 1], route[i]]
+  for (let i = 1; i < way.length; i++) {
+    const [[u0, v0], [u1, v1]] = [way[i - 1], way[i]]
     const length = Math.hypot(u1 - u0, v1 - v0)
+    if (length < 1e-6) continue
     const [du, dv] = [(u1 - u0) / length, (v1 - v0) / length]
     for (; next < passed + length && places.length < PER_STOP; next += GAP) {
       const t = next - passed
@@ -110,6 +140,29 @@ function drawBoard(context, { label, color }, turn, distance) {
 
 const dummy = new Object3D()
 const forward = new Vector3()
+/** Space between the post and somebody, in metres. */
+const CLEAR = 0.9
+
+/**
+ * True when nobody stands at x, z, and nobody walks through it soon. Walkers keep their line along the
+ * street, so the post must be out of their line.
+ */
+function isClear(x, z) {
+  const [, v] = unbend(x, z)
+  const isOutOfLine = person =>
+    !Number.isFinite(person.x) ||
+    Math.abs(unbend(person.x, person.z)[1] - v) > person.radius + CLEAR ||
+    Math.hypot(person.x - x, person.z - z) > 30
+  const isAway = thing => Math.hypot(thing.x - x, thing.z - z) > thing.radius + CLEAR
+  return (
+    // Cyclists ride around the post, see `stepAside`
+    obstacles.walkers.every(isOutOfLine) &&
+    obstacles.cyclists.every(isAway) &&
+    obstacles.talkers?.every(isAway) !== false &&
+    obstacles.fixed.every(isAway) &&
+    Math.hypot(bike.x - x, bike.z - z) > 1.6
+  )
+}
 
 /**
  * Directions for a visitor who stands still: a signpost in front of the bike and arrows on the street to each stop.
@@ -148,7 +201,7 @@ export function Guide() {
       const isNear = name === near
       boards.current[n].visible = !isNear
       const route = routeTo(name, bike.u, bike.v)
-      const places = isNear ? [] : placeArrows(route, (n - 1) * 0.85)
+      const places = isNear ? [] : placeArrows(route, (n - (NAMES.length - 1) / 2) * 0.7)
       for (let i = 0; i < PER_STOP; i++) {
         const index = n * PER_STOP + i
         const place = places[i]
@@ -180,17 +233,25 @@ export function Guide() {
     arrows.current.instanceColor.needsUpdate = true
 
     // The post stands where the visitor looks, a little to the left. At a wall it comes closer.
-    // In the view from behind it stands in front of the rider.
+    // In the view from behind it stands in front of the rider. It keeps out of the way of people.
     camera.getWorldDirection(forward)
     const { isThirdPerson } = journey
     const from = isThirdPerson ? bike : camera.position
-    const angle = (isThirdPerson ? bike.heading : Math.atan2(forward.x, forward.z)) + 0.13
-    let away = isThirdPerson ? 4 : 4.6
-    let [x, z] = [0, 0]
-    do {
-      ;[x, z] = [from.x + Math.sin(angle) * away, from.z + Math.cos(angle) * away]
-      away -= 0.3
-    } while (away > (isThirdPerson ? 2 : 2.6) && !isFree(...unbend(x, z)))
+    const look = isThirdPerson ? bike.heading : Math.atan2(forward.x, forward.z)
+    const [farthest, nearest] = isThirdPerson ? [4, 2] : [4.6, 2.6]
+    const placeAt = (turn, away) => [from.x + Math.sin(turn) * away, from.z + Math.cos(turn) * away]
+    let found = null
+    let fallback = null
+    for (const turn of [0.13, 0.35, -0.12, 0.6, -0.38, 0.9, -0.65]) {
+      for (let away = farthest; away > nearest && !found; away -= 0.3) {
+        const place = placeAt(look + turn, away)
+        if (!isFree(...unbend(...place))) continue
+        fallback ??= place
+        if (isClear(...place)) found = place
+      }
+      if (found) break
+    }
+    const [x, z] = found ?? fallback ?? placeAt(look + 0.13, nearest)
     post.current.position.set(x, heightAt(...unbend(x, z)), z)
     obstacles.signs = [{ x, z, radius: BOARD[0] / 2 }]
     post.current.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z)

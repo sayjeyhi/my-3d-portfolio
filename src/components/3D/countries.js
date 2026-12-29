@@ -209,6 +209,65 @@ function readGround({ attributes: { position, color } }, offset, scale) {
   })
 }
 
+/** The colour a little lighter or darker, so no two trees are the same. */
+function shade(color, amount) {
+  const value = parseInt(color.slice(1), 16)
+  const channel = shift =>
+    Math.round(Math.min(255, Math.max(0, ((value >> shift) & 255) * amount)))
+      .toString(16)
+      .padStart(2, '0')
+  return `#${channel(16)}${channel(8)}${channel(0)}`
+}
+
+/** Pine of three layers that get smaller to the top. The lower layers are in shade, so darker. */
+function addPine({ tube }, random, size) {
+  const color = random.pick(PINE)
+  const light = random.between(0.9, 1.12)
+  tube(0.35 * size, 0.5 * size, 2.4 * size, [0, 0, 0], TRUNK, 5)
+  const layers = [
+    [3.9, 5.2, 1.6, 0.8],
+    [3, 4.4, 4.4, 0.95],
+    [2, 3.6, 7.2, 1.12]
+  ]
+  for (const [width, height, y, tint] of layers)
+    tube(0.05, width * size, height * size, [0, y * size, 0], shade(color, light * tint), 7)
+}
+
+/** Tree with a trunk and a round crown of some balls of leaves. */
+function addLeafTree({ tube, ball }, random, size) {
+  const color = random.pick(LEAF)
+  const light = random.between(0.9, 1.1)
+  tube(0.45 * size, 0.75 * size, 4.6 * size, [0, 0, 0], TRUNK, 6)
+  ball(3 * size, [0, 6.3 * size, 0], shade(color, light * 0.88), 1)
+  for (let i = 0; i < 3; i++) {
+    const angle = i * 2.1 + random.next()
+    ball(
+      random.between(1.7, 2.2) * size,
+      [
+        Math.sin(angle) * 1.9 * size,
+        (6.8 + random.between(0, 1.4)) * size,
+        Math.cos(angle) * 1.9 * size
+      ],
+      shade(color, light * random.between(0.98, 1.14)),
+      0
+    )
+  }
+}
+
+/** Low bush of two or three balls on dry land. */
+function addBush({ ball }, random, size) {
+  const color = shade(random.pick(LEAF), random.between(0.75, 0.95))
+  for (let i = 0; i < 3; i++) {
+    const angle = i * 2.4
+    ball(
+      random.between(1.3, 1.9) * size,
+      [Math.sin(angle) * 1.3 * size, 1.1 * size, Math.cos(angle) * 1.3 * size],
+      shade(color, random.between(0.92, 1.1)),
+      0
+    )
+  }
+}
+
 /** Trees, towns, mountains and ships of the countries around the Netherlands. `isFree` is false at a landmark. */
 export function addCountries(blocks, geometry, offset, scale, isFree) {
   const random = createRandom(83)
@@ -271,14 +330,11 @@ export function addCountries(blocks, geometry, offset, scale, isFree) {
     for (let i = 0; i < count; i++) {
       const point = pointIn(corners)
       if (!isOpen(point, 26)) continue
-      const { tube, ball } = blocks.on(standOn(point, random.between(0, 6)))
+      const tools = blocks.on(standOn(point, random.between(0, 6)))
       const size = random.between(0.75, 1.3)
-      if (kind === 'wood' || random.chance(0.3)) {
-        tube(0.3, 3.6 * size, 11 * size, [0, 1, 0], random.pick(PINE), 5)
-      } else {
-        tube(0.7, 0.9, 4 * size, [0, 0, 0], TRUNK, 4)
-        ball(3.3 * size, [0, 6 * size, 0], random.pick(LEAF), 0)
-      }
+      if (kind === 'wood' || random.chance(0.3)) addPine(tools, random, size)
+      else if (kind === 'dry' && random.chance(0.5)) addBush(tools, random, size)
+      else addLeafTree(tools, random, size)
     }
   }
 }

@@ -54,7 +54,7 @@ export const ROWS = [
   [-30, 0, null],
   [29, Math.PI, 'projects'],
   [51, 0, 'talks'],
-  [63, Math.PI, null]
+  [63, Math.PI, 'books']
 ]
 
 /** Flat strip of the plan that follows the curve and the bridges. */

@@ -1,155 +1,16 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { DoubleSide, MeshStandardMaterial, Shape } from 'three'
-import { angleAt, bend, STOPS, STOP_WIDTH } from '../ride/map'
+import { bend, STOPS, STOP_WIDTH } from '../ride/map'
 import { shared } from '../ride/journey'
 import { createMesher } from './mesher'
+import { BookStand } from './BookStand'
 import { ROWS } from './streets'
 
 const WHITE = '#ffffff'
 const DARK = '#1d2126'
 
-/** Laptop with code on its screen. All models are about 2.4 m wide, stand around the origin and look to +z. */
-function laptop({ box, at }, color) {
-  box('model', [-1.2, -0.85, -0.7], [1.2, -0.75, 0.75], '#cfd6dc')
-  for (let row = 0; row < 4; row++)
-    for (let i = 0; i < 9; i++)
-      box(
-        'model',
-        [-1.02 + i * 0.23, -0.75, -0.5 + row * 0.2],
-        [-0.84 + i * 0.23, -0.72, -0.35 + row * 0.2],
-        DARK,
-        'b'
-      )
-  box('model', [-0.3, -0.75, 0.36], [0.3, -0.735, 0.66], '#aab3bb', 'b')
-  box('model', [-1.2, -0.75, -0.76], [1.2, 0.85, -0.68], '#cfd6dc')
-  box('model', [-1.12, -0.66, -0.69], [1.12, 0.77, -0.665], DARK, 'f')
-  // </>
-  const bar = (x, y, length, turn) => {
-    const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
-    const [dx, dy] = [(cos * length) / 2, (sin * length) / 2]
-    at(0, 0, 0).pipe(
-      'glow',
-      [
-        [x - dx, y - dy, -0.62],
-        [x + dx, y + dy, -0.62]
-      ],
-      0.055,
-      color,
-      8
-    )
-  }
-  for (const side of [-1, 1]) {
-    bar(side * 0.62, 0.2, 0.44, -side * 0.75)
-    bar(side * 0.62, -0.09, 0.44, side * 0.75)
-  }
-  bar(0, 0.055, 0.78, 1.25)
-}
-
-/** Microphone of a speaker. */
-function microphone({ pipe }, color) {
-  const ball = Array.from({ length: 11 }, (_, i) => (i / 10) * Math.PI)
-  pipe(
-    'model',
-    ball.map(a => [0, 0.55 - Math.cos(a) * 0.56, 0]),
-    ball.map(a => 0.03 + 0.5 * Math.sin(a)),
-    '#aeb6bd',
-    20
-  )
-  for (const y of [0.35, 0.55, 0.75])
-    pipe(
-      'glow',
-      [
-        [0, y - 0.03, 0],
-        [0, y + 0.03, 0]
-      ],
-      y === 0.55 ? 0.55 : 0.52,
-      color,
-      24
-    )
-  pipe(
-    'model',
-    [
-      [0, 0.1, 0],
-      [0, -0.05, 0]
-    ],
-    [0.36, 0.3],
-    DARK,
-    20
-  )
-  pipe(
-    'model',
-    [
-      [0, -0.05, 0],
-      [0, -1.15, 0]
-    ],
-    [0.27, 0.17],
-    DARK,
-    20
-  )
-  pipe(
-    'model',
-    [
-      [0, -1.15, 0],
-      [0, -1.151, 0]
-    ],
-    [0.17, 0.001],
-    DARK,
-    20
-  )
-  // Sound
-  for (const side of [-1, 1])
-    for (const radius of [0.85, 1.15])
-      pipe(
-        'glow',
-        Array.from({ length: 9 }, (_, i) => {
-          const angle = (i / 8 - 0.5) * 1.3
-          return [side * Math.cos(angle) * radius, 0.55 + Math.sin(angle) * radius, 0]
-        }),
-        0.05,
-        color,
-        8
-      )
-}
-
-/** Letter with a seal. */
-function envelope({ box, pipe, face }, color) {
-  box('model', [-1.2, -0.8, -0.12], [1.2, 0.8, 0.12], WHITE)
-  for (const z of [0.13, -0.13]) {
-    pipe(
-      'glow',
-      [
-        [-1.14, 0.74, z],
-        [0, -0.12, z],
-        [1.14, 0.74, z]
-      ],
-      0.05,
-      color,
-      8
-    )
-    for (const side of [-1, 1])
-      pipe(
-        'model',
-        [
-          [side * 1.14, -0.74, z],
-          [side * 0.3, 0.06, z]
-        ],
-        0.028,
-        '#c3ccd6',
-        6
-      )
-  }
-  const seal = Array.from({ length: 24 }, (_, i) => [
-    Math.cos(i * 0.2618) * 0.24,
-    -0.1 + Math.sin(i * 0.2618) * 0.24
-  ])
-  face('glow', seal, 0.2, color)
-  face('glow', seal, -0.2, color, true)
-}
-
-const MODELS = { projects: laptop, talks: microphone, contact: envelope }
-
-/** Flags, lamps and a carpet that show from far away that this house is special. */
+/** Flags and lamps that show from far away that this house is special. */
 function buildFront(tools, color) {
   const { box, pipe, quad } = tools
   const half = STOP_WIDTH / 2
@@ -206,9 +67,6 @@ function buildFront(tools, color) {
       )
     }
   }
-  // Carpet over the pavement
-  box('model', [-1.7, 0.02, 0.1], [1.7, 0.135, 2], color, 'b')
-  for (const x of [-1.55, 1.45]) box('model', [x, 0.03, 0.12], [x + 0.1, 0.142, 1.98], WHITE, 'b')
   // Letters of light around the sign
   for (let i = 0; i <= 16; i++) {
     const x = -half + 0.25 + ((STOP_WIDTH - 0.5) * i) / 16
@@ -216,10 +74,6 @@ function buildFront(tools, color) {
       box('glow', [x - 0.04, y - 0.04, 0.1], [x + 0.04, y + 0.04, 0.18], '#fff1c4', 'f')
   }
 }
-
-/** Middle of the turning models, and how much larger than life they are. */
-const HEIGHT = 6.1
-const SIZE = 1.25
 
 const WAYPOINT_ARROW = new Shape()
   .moveTo(-0.075, 0.32)
@@ -271,24 +125,17 @@ function PlaceBeacon({ position, phase }) {
   )
 }
 
-/** The three shops with the content: a large turning model, banners, and a light on the street. */
+/** The shops with the content: banners, lamps and a light on the street. */
 export function Shops() {
-  const spinners = useRef([])
   const [shops, materials] = useMemo(() => {
     const found = Object.entries(STOPS).map(([name, { shop, color, v }]) => {
       const [front, turn] = ROWS.find(row => row[2] === name)
       const mesher = createMesher()
       buildFront(mesher.standing(shop, front, turn), color)
-      const model = createMesher()
-      MODELS[name](model.world, color)
-      const out = turn ? -1.9 : 1.9
       return {
         name,
-        color,
+        row: [shop, front, turn],
         front: mesher.build(),
-        model: model.build(),
-        turn: turn + angleAt(shop),
-        place: bend(shop, front + out),
         stop: bend(shop, v)
       }
     })
@@ -312,29 +159,14 @@ export function Shops() {
     ]
   }, [])
 
-  useFrame(() => {
-    const time = shared.uTime.value
-    spinners.current.forEach((spinner, i) => {
-      spinner.rotation.y = shops[i].turn + 0.65 * Math.sin(time * 0.7 + i)
-      spinner.position.y = HEIGHT + 0.12 * Math.sin(time * 1.4 + i)
-    })
-  })
-
-  return shops.map(({ name, color, front, model, place, stop }, i) => (
+  return shops.map(({ name, row, front, stop }, i) => (
     <group key={name}>
       {Object.entries(front).map(([part, geometry]) => (
         <mesh key={part} geometry={geometry} material={materials[part]} castShadow receiveShadow />
       ))}
-      <group
-        ref={item => (spinners.current[i] = item)}
-        position={[place[0], HEIGHT, place[1]]}
-        scale={SIZE}
-      >
-        {Object.entries(model).map(([part, geometry]) => (
-          <mesh key={part} geometry={geometry} material={materials[part]} castShadow />
-        ))}
-      </group>
       <PlaceBeacon position={stop} phase={i * 1.8} />
+      {/* In front of the shop window, which is left of the door */}
+      {name === 'books' && <BookStand place={row} x={-0.65} />}
     </group>
   ))
 }

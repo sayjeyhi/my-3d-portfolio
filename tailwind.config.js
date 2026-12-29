@@ -12,9 +12,13 @@ export default {
       },
       animation: {
         fall: 'fall 0.5s ease-in-out',
-        jump: 'jump 0.5s ease-in-out'
+        jump: 'jump 0.5s ease-in-out',
+        appear: 'appear 0.35s ease-out'
       },
       keyframes: {
+        appear: {
+          '0%': { opacity: 0, transform: 'translateX(1.5rem)' }
+        },
         fall: {
           '0%': { transform: 'translateY(0)' },
           '100%': { transform: 'translateY(500px)' }

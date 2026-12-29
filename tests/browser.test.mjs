@@ -236,6 +236,7 @@ test('keys ride the bike, and the game remembers a tulip and a stop', SLOW, asyn
   await page.waitForSelector('text=Open Projects')
   await page.keyboard.press('Enter')
   await page.waitForSelector('dialog[open]')
+  await page.waitForFunction(() => window.ride.journey.blur.corners === 1)
   await page.keyboard.press('Escape')
   await page.waitForSelector('dialog', { state: 'detached' })
   await page.evaluate(() => window.ride.resetBike({ u: 14, v: 3.4, turn: Math.PI / 2 }))
@@ -268,6 +269,69 @@ test('the menu and the chat wait for the office', SLOW, async () => {
   assert.deepEqual(errors, [])
   await context.close()
 })
+
+test(
+  'a question takes the corner of the speed and the chat, and slows the bike',
+  SLOW,
+  async () => {
+    const { page, context, errors } = await open()
+    await startRide(page)
+    const speed = page.locator('text=km/h')
+    await speed.waitFor()
+    await page.evaluate(() => {
+      const host = document.createElement('div')
+      host.setAttribute('data-metasouls-widget', '')
+      document.body.append(host)
+      // Next to somebody with a free street in front of the bike
+      const { u } = window.ride.obstacles.talkers.find(({ name }) => name === 'noor')
+      window.ride.resetBike({ u: u + 3, v: 3.8, turn: -Math.PI / 2 })
+    })
+    await page.waitForSelector('[aria-label="Your answer"]')
+    assert.equal(await speed.count(), 0)
+    const display = () =>
+      page.evaluate(
+        () => window.getComputedStyle(document.querySelector('[data-metasouls-widget]')).display
+      )
+    assert.equal(await display(), 'none')
+    await page.waitForFunction(() => window.ride.journey.blur.dialogue === 1)
+
+    await page.evaluate(() => (window.ride.bike.speed = 5))
+    await page.waitForFunction(() => window.ride.bike.speed <= 1.5)
+    assert.ok(await page.evaluate(() => window.ride.bike.speed > 1), 'the bike stopped')
+    await page.keyboard.press('1')
+    await page.waitForSelector('[aria-label="Your answer"]', { state: 'detached' })
+    // The corner is free again while the two speak, and the rider looks at the other person
+    await speed.waitFor()
+    assert.equal(await display(), 'block')
+    await page.waitForFunction(() => {
+      const { bike, camera, journey, obstacles } = window.ride
+      const { x, z } = obstacles.talkers.find(({ name }) => name === 'noor')
+      const { elements } = camera.matrixWorld
+      const [toX, toZ] = [x - camera.position.x, z - camera.position.z]
+      const along = -(elements[8] * toX + elements[10] * toZ) / Math.hypot(toX, toZ)
+      const side = Math.sin(Math.atan2(x - bike.x, z - bike.z) - bike.heading)
+      return along > 0.97 && Math.sign(journey.gaze) === Math.sign(side)
+    })
+
+    // Nobody speaks from behind the rider
+    await page.evaluate(() => window.ride.resetBike())
+    await page.waitForFunction(() => window.ride.journey.gaze === 0)
+    await page.evaluate(() => {
+      const { u } = window.ride.obstacles.talkers.find(({ name }) => name === 'femke')
+      window.ride.resetBike({ u: u + 3, v: 3.8, turn: Math.PI / 2 })
+    })
+    await page.waitForTimeout(6000)
+    assert.equal(await page.locator('text=/^[“"]/').count(), 0)
+
+    await page.evaluate(() => window.ride.resetBike())
+    await page.waitForSelector('[data-dialogue]', { state: 'detached' })
+    await speed.waitFor()
+    assert.equal(await display(), 'block')
+    await page.waitForFunction(() => window.ride.journey.blur.dialogue === 0)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+)
 
 test(
   'a drag with the mouse looks behind the rider, and the ride turns the view back',

@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useAtomValue } from 'jotai'
 import { avatarCurrentAnimationAtom } from '@/atoms/3d.js'
-import { applyRidingPose, reachWithHand, rememberRest } from './ridingPose'
+import { applyRidingPose, reachWithHand, rememberRest, turnHead } from './ridingPose'
 import { bike, journey } from './ride/journey'
 import { createMaterial, useModelMaterials } from './material'
 import { preloadModel, useModel } from './useModel'
@@ -212,6 +212,7 @@ export function Avatar() {
     gloves.value = journey.ride
     if (journey.ride > 0) applyRidingPose(root, nodes, journey.ride, bike)
     if (journey.reach > 0) reachWithHand(root, nodes, journey.handle, journey.reach)
+    if (journey.gaze) turnHead(root, nodes, journey.gaze)
     limbs.current.visible = journey.isFirstPerson
     skinnedMesh.current.material = journey.isFirstPerson ? shadowOnly : skin
   })

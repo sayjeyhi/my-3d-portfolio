@@ -3,17 +3,25 @@ import { useFrame } from '@react-three/fiber'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { CatmullRomCurve3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import { avatarCurrentAnimationAtom } from '@/atoms/3d'
-import { gameAtom } from '@/atoms/game'
+import { gameAtom, restartAtom } from '@/atoms/game'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
-import { isAtDeskAtom, isReadyAtom, nearStopAtom, panelAtom, phaseAtom } from '@/atoms/ride'
+import {
+  isAtDeskAtom,
+  isReadyAtom,
+  nearStopAtom,
+  panelAtom,
+  phaseAtom,
+  repliesAtom
+} from '@/atoms/ride'
 import { Avatar } from './Avatar'
 import { BIKE, Bicycle, FOOT_LEAN, shownLean, STAND_LEAN } from './Bicycle'
 import { OFFICE } from './Home'
+import { chat } from './ride/chat'
 import { tulipAt } from './ride/game'
 import { bike, journey, resetBike, shared, weather } from './ride/journey'
 import { CHASE, chaseHeight, freeDistance, hitsTram, pushOut } from './ride/chase'
 import { heightAt, START, stopAt, unbend, wrap } from './ride/map'
-import { moveBike } from './ride/physics'
+import { MAX_SPEED, moveBike } from './ride/physics'
 import { playTulip, updateBikeSound, updateRain, updateWind } from './ride/sound'
 import { DOOR, sampleWalk } from './ride/walk'
 import { moveWeather } from './ride/weather'
@@ -27,8 +35,18 @@ const READY_FRAMES = 6
 const EYES = 1.66
 const DESK_FOV = 50.5
 const EYES_FOV = 74
+/** Highest speed in m/s while somebody waits for an answer. */
+const CHAT_SPEED = 1.5
+/** Speed of the time for the bike while a panel is open, so it rolls out in slow motion. */
+const PANEL_TIME = 0.35
+/** How fast the view follows the mouse. With an open panel it is five times slower. */
+const MOUSE_PACE = 5
+const PANEL_MOUSE_PACE = MOUSE_PACE / 5
 /** Largest turn of the head on the bike. */
 const EYES_TURN = 0.5
+/** Largest turn of the head of the rider to somebody in a chat, and of the view from the eyes. */
+const HEAD_TURN = 1.3
+const GAZE_TURN = 2.2
 /** Seconds after which a view that the visitor turned goes back to the street, while the bike rides. */
 const LOOK_SECONDS = 2
 
@@ -84,7 +102,9 @@ export function Director() {
   const isMenuOpen = useAtomValue(isSidebarOpenedAtom)
   const isInformationOpen = useAtomValue(showFullInformationAtom)
   const panel = useAtomValue(panelAtom)
+  const replies = useAtomValue(repliesAtom)
   const [game, setGame] = useAtom(gameAtom)
+  const restart = useSetAtom(restartAtom)
   const isBlocked = Boolean(isMenuOpen || isInformationOpen || panel)
   const controls = useControls(isBlocked)
   journey.isBlocked = isBlocked
@@ -98,12 +118,15 @@ export function Director() {
       euler: new Euler(0, 0, 0, 'YXZ'),
       last: new Vector3(),
       look: { x: 0, y: 0 },
+      /** The look at somebody in a chat: its turn from the way of the bike, its slope, and its strength from 0 to 1. */
+      gaze: { yaw: 0, pitch: 0, amount: 0 },
       /** The part of the view that comes from dragging. */
       free: { x: 0, y: 0 },
       frames: 0,
       /** Time that is not in the game yet, and the last tulip. */
       seconds: 0,
       tulip: -1,
+      restarts: 0,
       slope: 0,
       lean: 0,
       /** 0 is the view from the eyes, 1 the view from behind the bike. */
@@ -154,7 +177,15 @@ export function Director() {
     }
     const stop = next === 'ride' ? stopAt(bike.u, bike.v) : null
     if (stop !== nearStop) setNearStop(stop)
+    blurTo('corners', panel ? 1 : 0, step)
+    blurTo('dialogue', replies && next === 'ride' && !isBlocked ? 1 : 0, step)
   })
+
+  /** Below the last small step the blur is 0, so its pass does not run. */
+  function blurTo(part, goal, step) {
+    const value = damp(journey.blur[part], goal, 5, step)
+    journey.blur[part] = Math.abs(value - goal) < 0.01 ? goal : value
+  }
 
   function dive(camera, step) {
     // The first frames are slow. The globe waits under its picture until they are done.
@@ -233,13 +264,20 @@ export function Director() {
         brake: Boolean(keys.brake) || isBlocked,
         push: clamp(journey.push, -2, 2),
         wheelie: Boolean(keys.wheelie),
-        noHands: Boolean(keys.noHands)
+        noHands: Boolean(keys.noHands),
+        limit: chat.isOpen ? CHAT_SPEED : MAX_SPEED
       },
-      step
+      panel ? step * PANEL_TIME : step
     )
     journey.push = 0
     if (hitsTram(before, bike)) Object.assign(bike, before, { speed: 0 })
 
+    if (state.restarts !== journey.restarts) {
+      state.restarts = journey.restarts
+      Object.assign(state, { seconds: 0, tulip: -1 })
+      restart()
+      return
+    }
     if (!isBlocked && !game.isFinished && Math.abs(bike.speed) > 0.1) state.seconds += step
     const tulip = tulipAt(bike.u, bike.v, game.tulips)
     if (tulip >= 0 && tulip !== state.tulip) {
@@ -330,6 +368,24 @@ export function Director() {
     return free
   }
 
+  /** Follows the person that the visitor speaks to. A drag of the visitor is stronger. */
+  function gazeAt(step) {
+    const { gaze } = state
+    const { partner } = chat
+    const isLooking = partner && journey.phase === 'ride'
+    if (isLooking) {
+      const [x, z] = [partner.x - bike.x, partner.z - bike.z]
+      const angle = wrap(Math.atan2(x, z) - bike.heading)
+      const height = (partner.ground ?? 0) + EYES * partner.size - (bike.y + EYES)
+      gaze.yaw = clamp(angle, -GAZE_TURN, GAZE_TURN)
+      gaze.pitch = Math.atan2(height, Math.hypot(x, z))
+    }
+    gaze.amount = damp(gaze.amount, isLooking && !controls.drag.isActive ? 1 : 0, 4, step)
+    if (gaze.amount < 0.001) gaze.amount = 0
+    journey.gaze = clamp(gaze.yaw, -HEAD_TURN, HEAD_TURN) * gaze.amount
+    return gaze
+  }
+
   function follow(camera, step) {
     const { walk: progress, ride: seat } = journey
     const { target, point, euler, quaternion, look } = state
@@ -345,14 +401,17 @@ export function Director() {
     journey.altitude = 0
 
     const free = lookFreely(step)
+    const gaze = gazeAt(step)
     // The mouse turns the head
     const { mouse } = controls
+    const mousePace = panel ? PANEL_MOUSE_PACE : MOUSE_PACE
     const isSeated = seat * (1 - chase)
-    look.x = damp(look.x, -mouse.x * lerp(lerp(0.3, 1.3, seat), 2 * EYES_TURN, isSeated), 5, step)
+    const turn = lerp(lerp(0.3, 1.3, seat), 2 * EYES_TURN, isSeated)
+    look.x = damp(look.x, -mouse.x * turn, mousePace, step)
     // A look over the shoulder also goes up, or the own arm would fill the picture
     const lift = 0.3 * isSeated * smoothstep(Math.abs(look.x), 0.08, EYES_TURN)
     const nod = mouse.y > 0 ? lerp(0.2, 0.1, isSeated) : lerp(0.2, 0.6, seat)
-    look.y = damp(look.y, -mouse.y * nod, 5, step)
+    look.y = damp(look.y, -mouse.y * nod, mousePace, step)
 
     // Desk
     camera.up.copy(UP)
@@ -380,15 +439,18 @@ export function Director() {
         .set(-behind * 0.24, EYES + bob + behind * 0.06 + 0.05 * seat, 0.1 - behind - 0.32 * seat)
         .applyEuler(euler.set(tilt - bike.wheelie, heading, -state.lean * seat))
         .add(position)
+      // Turn of the view from the drag and from the look at somebody
+      const turned = free.x + gaze.amount * wrap(gaze.yaw - look.x - free.x)
       // The rider sees only the own arms and legs. The end of an arm at the shoulder must stay under the picture.
-      const aside = smoothstep(Math.abs(wrap(free.x)), 0.05, 0.5)
+      const aside = smoothstep(Math.abs(wrap(turned)), 0.05, 0.5)
       const lowest = lerp(-1.35, lerp(-0.4, 0.05, aside), seat)
       // Behind the rider, a street that goes up is a street that goes down
       // On one wheel the view goes up with the arms, or their ends at the shoulders would be in the picture
-      const slope = (tilt * 0.8 - bike.wheelie * 0.8) * Math.cos(free.x)
+      const slope = (tilt * 0.8 - bike.wheelie * 0.8) * Math.cos(turned)
+      const own = pitch + lift + look.y + free.y - slope
       euler.set(
-        clamp(pitch + lift + look.y + free.y - slope, lowest, 1.35),
-        heading + Math.PI + look.x + free.x,
+        clamp(lerp(own, gaze.pitch, gaze.amount), lowest, 1.35),
+        heading + Math.PI + look.x + turned,
         shownLean(bike) * 0.6 * seat + sway
       )
       quaternion.setFromEuler(euler)

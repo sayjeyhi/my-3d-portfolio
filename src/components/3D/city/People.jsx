@@ -9,7 +9,8 @@ import {
   MathUtils,
   MeshStandardMaterial,
   Object3D,
-  sRGBEncoding
+  sRGBEncoding,
+  Vector3
 } from 'three'
 import { captionAtom, repliesAtom } from '@/atoms/ride'
 import { angleAt, bend, FENCE, groundAt, heightAt, unbend, VIEW_END } from '../ride/map'
@@ -419,6 +420,14 @@ function runAway(figures, person, size, now, step) {
   changeClip(figures, person, person.escape || size > 1 ? 'listen' : 'phone')
 }
 
+const place = new Vector3()
+/** True when the head or the hips of a person are in the picture. */
+const isInView = ({ x, z, ground = 0 }, camera) =>
+  [1.6, 1].some(height => {
+    place.set(x, ground + height, z).project(camera)
+    return Math.abs(place.x) < 1 && Math.abs(place.y) < 1 && place.z < 1
+  })
+
 /** Turns the head to the visitor while the person is interested. */
 function lookAround(person, heading, step) {
   person.interest = Math.max(0, person.interest - step)
@@ -514,7 +523,7 @@ export function People({ taken, talks }) {
       })
     /** Shows buttons with answers to the line that somebody says now. */
     const askVisitor = (group, person, id, options) => {
-      chat.choice = null
+      Object.assign(chat, { choice: null, isOpen: true })
       const until = speech.current.until + CHAT_SECONDS
       speech.current.offer = { group, person, id, options, until, choice: null, isAsked: false }
       setReplies(options.map(([mine]) => withoutMood(mine)))
@@ -530,7 +539,7 @@ export function People({ taken, talks }) {
      */
     const shout = (person, first, last) => {
       person.interest = 3
-      if (now < person.calmAt || speech.current.isShout) return
+      if (now < person.calmAt || speech.current.isShout || !isInView(person, camera)) return
       person.calmAt = now + 6
       hushVoices()
       // A group has one language, somebody who passes has their own
@@ -558,6 +567,7 @@ export function People({ taken, talks }) {
         Math.hypot(person.x - rider.x, person.z - rider.z) > CHAT
       if (offer.choice === null && chat.choice !== null) {
         offer.choice = chat.choice
+        chat.partner = person
         setReplies(null)
       }
       if (isGone || (offer.choice === null && now > offer.until)) endChat()
@@ -576,6 +586,9 @@ export function People({ taken, talks }) {
         }
       }
     }
+    // The last words come after the offer
+    if (!speech.current.offer && speech.current.greeter !== chat.partner) chat.partner = null
+    chat.isOpen = Boolean(speech.current.offer || chat.partner)
     for (const { meshes } of figures) for (const mesh of meshes) mesh.count = 0
     let bikeCount = 0
     // The haze hides people who are far away. They walk on, but nobody draws them.
@@ -604,7 +617,7 @@ export function People({ taken, talks }) {
           person.usual = person.clip
           changeClip(figures, person, 'run')
         }
-        person.flight = 1.4
+        person.flight = 0.9
         // In front of the bike if it rides along the street, or away from it
         const way = Math.sin(rider.heading - angleAt(rider.u))
         person.direction = Math.sign(Math.abs(way) > 0.4 ? way : person.u - rider.u) || 1
@@ -627,7 +640,7 @@ export function People({ taken, talks }) {
       const gap = Math.hypot(person.x - rider.x, person.z - rider.z)
       if (isRiding && isRinging && gap < 14) person.interest = 2.5
       if (isRiding && gap < LOAD_OWN) loadOwn(person, person.language)
-      if (isRiding && gap < 1.05 && Math.abs(rider.speed) > 3 && now > person.missed) {
+      if (isRiding && gap < 0.85 && Math.abs(rider.speed) > 4 && now > person.missed) {
         addNearMiss(gap - 0.55, now)
         person.missed = now + 3
         shout(person, ...ON_PAVEMENT)
@@ -639,7 +652,7 @@ export function People({ taken, talks }) {
       const pace = person.pace * person.speed
       if (isRiding && isInDanger(rider, person, pace, heading + angleAt(u))) {
         // Brakes, goes to the side, and shouts
-        person.scared = 1.5
+        person.scared = 0.8
         shout(person, 0, RIDERS[person.name].lines.length - 1)
       }
       person.scared = Math.max(0, person.scared - step)
@@ -749,15 +762,19 @@ export function People({ taken, talks }) {
       }
       const isTalking = distance < EAR && now > group.quietUntil
       const isGreeting = !isTalking && !isAway && distance < GREET && now > group.greetAt
-      if ((isTalking || isGreeting) && (!closest || distance < closest.distance))
+      // Nobody speaks from behind the visitor
+      const isSeen = (isTalking || isGreeting) && people.some(person => isInView(person, camera))
+      if (isSeen && (!closest || distance < closest.distance))
         closest = { group, distance, isGreeting }
     }
     if (isRiding && closest && !speech.current.text && !speech.current.offer) {
       const { group, isGreeting } = closest
       const { people } = group
       if (isGreeting) {
-        // They take turns
-        const speaker = group.greetings++ % people.length
+        // They take turns, but only those in the picture
+        let speaker
+        do speaker = group.greetings++ % people.length
+        while (!isInView(people[speaker], camera))
         const person = people[speaker]
         const { visit } = group
         const { length } = PEOPLE[person.name].lines
@@ -780,7 +797,8 @@ export function People({ taken, talks }) {
         group.line = (group.line + 1) % lines.length
         if (!group.line) {
           const replies = talk === 0 && closest.distance < CHAT && TALK_REPLIES[id]
-          if (replies) askVisitor(group, people[replies.speaker], talkId(id, talk), replies.options)
+          if (replies && isInView(people[replies.speaker], camera))
+            askVisitor(group, people[replies.speaker], talkId(id, talk), replies.options)
           group.talk = (group.talk + 1) % group.talks.length
           group.quietUntil = speech.current.until + QUIET_SECONDS
           group.greetAt = speech.current.until + GREET_AFTER
@@ -829,7 +847,15 @@ function stepAside(person, limit, step) {
   const share = isBehind ? rider.speed / person.pace : person.scared > 0 ? limit * 0.4 : limit
   person.speed += (Math.min(1, Math.max(0, share)) - person.speed) * Math.min(1, 3 * step)
   const outside = Math.sign(-beside || 1) * (person.scared > 0 ? 1.1 : 0.8)
-  person.aside += ((isClose ? outside : 0) - person.aside) * Math.min(1, 4 * step)
+  // The signpost of the directions stands still, so a cyclist rides around it
+  let around = isClose ? outside : 0
+  for (const sign of obstacles.signs) {
+    const [u, v] = unbend(sign.x, sign.z)
+    const [signAhead, signBeside] = [(u - person.u) * person.direction, v - person.home]
+    if (signAhead > -1.5 && signAhead < 9 && Math.abs(signBeside) < sign.radius + 1.1)
+      around = -Math.sign(signBeside || 1) * (sign.radius + 1.2 - Math.abs(signBeside))
+  }
+  person.aside += (around - person.aside) * Math.min(1, 4 * step)
 }
 
 function cycle(people, person, step) {

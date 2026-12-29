@@ -28,11 +28,12 @@ const pulse = (value, from, full, fade, to) =>
   smoothstep(value, from, full) * (1 - smoothstep(value, fade, to))
 
 /**
- * The air of the dive: layers of mist, and a blur that fades the corners away.
- * It draws the scene as usual, copies the picture, and draws the copy with the effects. So the colours
- * stay the same, and the first and the last frame of the dive have no effect. Mount it only in the dive.
+ * The air of the dive: layers of mist, and a blur that fades the corners away. On the ride the same blur is
+ * around an open shop and behind a dialogue, as `journey.blur` says.
+ * It copies the picture, and draws the copy with the effects. So the colours stay the same, and nothing
+ * more is drawn while there is no effect. With `hasPicture` the scene is already on the screen.
  */
-export function DiveEffects({ quality }) {
+export function ScreenEffects({ quality, hasPicture }) {
   const { gl } = useThree()
   const screen = useMemo(() => createScreen(quality > 1 ? 24 : 12), [quality])
   const size = useMemo(() => new Vector2(), [])
@@ -40,21 +41,22 @@ export function DiveEffects({ quality }) {
 
   useEffect(() => () => screen.dispose(), [screen])
 
-  // A priority above 0 takes the drawing over from react-three-fiber until this part unmounts
+  // A priority above 0 takes the drawing over from react-three-fiber. `Picture` has 1, so it draws first
   useFrame(({ scene, camera }) => {
-    const { dive } = journey
-    const speed = pulse(dive, 0.12, 0.36, 0.6, 0.86)
-    gl.render(scene, camera)
-    if (speed === 0) return
+    const { dive, blur } = journey
+    const corners = Math.max(pulse(dive, 0.12, 0.36, 0.6, 0.86), blur.corners)
+    if (!hasPicture) gl.render(scene, camera)
+    if (corners === 0 && blur.dialogue === 0) return
 
     gl.getDrawingBufferSize(size)
     screen.resize(size)
     copyFrame(gl, corner, screen.uniforms.uFrame.value)
     screen.aim(camera, dive)
-    screen.uniforms.uBlur.value = speed
+    screen.uniforms.uBlur.value = corners
+    screen.uniforms.uDialogue.value = blur.dialogue
     screen.uniforms.uMist.value = pulse(dive, 0.3, 0.38, 0.66, 0.74)
     gl.render(screen.scene, screen.camera)
-  }, 1)
+  }, 2)
 
   return null
 }
@@ -78,6 +80,7 @@ function createScreen(samples) {
     uEye: { value: new Vector3() },
     uTime: shared.uTime,
     uBlur: { value: 0 },
+    uDialogue: { value: 0 },
     uMist: { value: 0 }
   }
   const material = new ShaderMaterial({
@@ -96,7 +99,7 @@ function createScreen(samples) {
       uniform vec2 uFocus;
       uniform mat4 uRay;
       uniform vec3 uEye;
-      uniform float uAspect, uTime, uBlur, uMist;
+      uniform float uAspect, uTime, uBlur, uDialogue, uMist;
       varying vec2 vUv;
 
       float hash(vec2 p) {
@@ -115,12 +118,17 @@ function createScreen(samples) {
 
       /** Soft blur that also follows the zoom. The samples lie on a disc, so bright points make no lines. */
       vec3 softBlur(float edge) {
+        // The bottom right corner, where the words of a dialogue are
+        float words = uDialogue * smoothstep(0.85, 0.2, length((vec2(1.0, 0.0) - vUv) * vec2(uAspect, 1.35)));
+        float amount = max(edge * uBlur, 0.75 * words);
         vec2 way = (uFocus - vUv) * 0.13 * edge * uBlur;
-        float radius = (0.002 + 0.03 * edge) * uBlur;
+        float radius = 0.002 * uBlur + 0.03 * amount;
+        if (radius == 0.0) return textureLod(uFrame, vUv, 0.0).rgb;
         float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        // Each sample reads a smaller copy of the frame that fills the gap to the next sample
+        // Each sample reads a smaller copy of the frame that fills the gap to the next sample.
+        // With less overlap, the few samples of a low quality draw stripes
         float gap = (radius + length(way) * 0.5) * float(textureSize(uFrame, 0).y) * ${(
-          2.2 / Math.sqrt(samples)
+          5.5 / Math.sqrt(samples)
         ).toFixed(3)};
         float level = log2(max(gap, 1.0));
         vec3 sum = vec3(0.0);

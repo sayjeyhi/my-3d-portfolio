@@ -191,6 +191,26 @@ export function reachWithHand(root, nodes, point, weight) {
   reach([nodes.RightArm, nodes.RightForeArm, nodes.RightHand], weight)
 }
 
+const [upwards, bearing] = [new Vector3(), new Quaternion()]
+/** Share of a turn of the head that each bone does. */
+const NECK = { Neck: 0.4, Head: 0.6 }
+
+/** Turns the head to the side, on top of the animation of this frame. A positive `angle` is to the left. */
+export function turnHead(root, nodes, angle) {
+  root.updateWorldMatrix(true, true)
+  for (const [name, share] of Object.entries(NECK)) {
+    const bone = nodes[name]
+    const memory = (bone.userData.gaze ??= { own: new Quaternion(), turned: new Quaternion() })
+    // An animation that stands still does not write the bone again. The turns would add up
+    if (!bone.quaternion.equals(memory.turned)) memory.own.copy(bone.quaternion)
+    bone.parent.getWorldQuaternion(parent).invert()
+    upwards.set(0, 1, 0).applyQuaternion(parent)
+    bone.quaternion.copy(memory.own).premultiply(bearing.setFromAxisAngle(upwards, angle * share))
+    memory.turned.copy(bone.quaternion)
+    bone.updateWorldMatrix(false, true)
+  }
+}
+
 /**
  * Puts the avatar on the bike, on top of the animation of this frame.
  * `root` is the group of the avatar: it has the same place, turn and size as the bike.
