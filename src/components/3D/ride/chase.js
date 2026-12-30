@@ -1,4 +1,4 @@
-import { bend, heightAt, isOpen, unbend } from './map.js'
+import { heightAt, isOpen } from './map.js'
 
 /** View from behind the bike: metres behind it, height, height of the point it looks at. */
 export const CHASE = { distance: 3.3, height: 2.15, target: 1.12, fov: 56 }
@@ -10,29 +10,29 @@ const LOWEST = 1.75
 const RADIUS = { trees: 0.35, lamps: 0.2 }
 /** A coffee cart is long, so it has a row of circles. */
 const CART = { radius: 0.65, offsets: [-0.95, -0.35, 0.25] }
-/** Circles { x, z, radius } that the camera must not enter. `isLow` things are not higher than 2 m. The people, the trams and the signpost move their own. */
-export const obstacles = { fixed: [], walkers: [], cyclists: [], trams: [], signs: [] }
+/** Circles { x, z, radius } that the camera must not enter. `isLow` things are not higher than 2 m. The people, the trams and the cars move their own. */
+export const obstacles = { fixed: [], walkers: [], cyclists: [], trams: [], cars: [] }
 
-const circle = (u, v, radius, isLow = false) => {
-  const [x, z] = bend(u, v)
-  return { x, z, radius, isLow }
-}
-
-/** True when a move of the bike would go into the side of a tram. A move away from it is possible. */
+/** True when a move of the bike would go into a tram or a car. A move away from it is possible. */
 export const hitsTram = (from, to) =>
-  obstacles.trams.some(({ x, z, radius }) => {
+  [...obstacles.trams, ...obstacles.cars].some(({ x, z, radius }) => {
     const gap = Math.hypot(to.x - x, to.z - z)
     return gap < radius + 0.5 && gap < Math.hypot(from.x - x, from.z - z)
   })
 
-/** Remembers the objects of the streets. `places` has lists of [u, v, turn, size]. */
+/** Remembers the objects of the streets. `places` has lists of [x, z, turn, size]. */
 export function fixObstacles(places) {
   obstacles.fixed = [
     ...Object.entries(RADIUS).flatMap(([list, radius]) =>
-      places[list].map(([u, v, , size]) => circle(u, v, radius * size))
+      places[list].map(([x, z, , size]) => ({ x, z, radius: radius * size }))
     ),
-    ...places.carts.flatMap(([u, v, turn]) =>
-      CART.offsets.map(offset => circle(u + offset * Math.cos(turn), v, CART.radius, true))
+    ...places.carts.flatMap(([x, z, turn]) =>
+      CART.offsets.map(offset => ({
+        x: x + offset * Math.cos(turn),
+        z: z - offset * Math.sin(turn),
+        radius: CART.radius,
+        isLow: true
+      }))
     )
   ]
 }
@@ -41,8 +41,7 @@ export function fixObstacles(places) {
 function distanceToWall(x, z, angle, wanted) {
   const [sin, cos] = [Math.sin(angle), Math.cos(angle)]
   let free = NEAREST
-  while (free < wanted && isOpen(...unbend(x - sin * (free + 0.4), z - cos * (free + 0.4))))
-    free += 0.1
+  while (free < wanted && isOpen(x - sin * (free + 0.4), z - cos * (free + 0.4))) free += 0.1
   return Math.min(free, wanted)
 }
 
@@ -96,5 +95,5 @@ export const chaseHeight = (x, z, y, lift, distance, wanted) =>
   Math.max(
     y + CHASE.height + lerp(0.5, lift, Math.min(1, distance / wanted)),
     // The street can go up to a bridge behind the rider
-    heightAt(...unbend(x, z)) + LOWEST
+    heightAt(x, z) + LOWEST
   )

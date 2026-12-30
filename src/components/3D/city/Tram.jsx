@@ -1,25 +1,27 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { angleAt, bend, HORIZON, RADIUS } from '../ride/map'
+import { heightAt } from '../ride/map'
 import { obstacles } from '../ride/chase'
-import { bike, shared } from '../ride/journey'
-import { cabins, FLOOR, KINDS, rowsOf, SEATS } from './cabins'
+import { bike, journey, shared } from '../ride/journey'
+import { updateTrams } from '../ride/sound'
+import { cabins, FLOOR, KINDS, rowsOf, SEATS, TRAMS } from './cabins'
 import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
-import { TRACKS } from './streets'
+import { CAR, createTrams, moveTrams } from './traffic'
 
-const CAR = 7.6
-const SPEED = 7
 /** Half of the width of the doors. */
 const DOOR = 0.8
 /** Middles of the circles that keep the camera out of a car. */
 const PARTS = [-2.9, -1.45, 0, 1.45, 2.9]
 
+/** The blue of the trains of NS, and its darker joints. */
+const [NS_BLUE, JOINT] = ['#003082', '#001d52']
+
 function buildCar(kind) {
   const mesher = createMesher()
   const { box, quad, pipe } = mesher.world
   const half = CAR / 2 - 0.2
-  const [white, blue] = ['#eceae4', '#2159a5']
+  const [white, blue] = ['#eceae4', NS_BLUE]
   const front = kind === 'front' ? half - 1 : half
   const isFront = kind === 'front'
   // The lower walls and the windows on both sides of the doors
@@ -39,7 +41,7 @@ function buildCar(kind) {
   for (const side of [1, -1]) {
     /** A part of the wall, from the inside to the outside. */
     const wall = (x0, x1, y0, y1, inner, outer, color) =>
-      box('paint', [x0, y0, side > 0 ? inner : -outer], [x1, y1, side > 0 ? outer : -inner], color)
+      box('gloss', [x0, y0, side > 0 ? inner : -outer], [x1, y1, side > 0 ? outer : -inner], color)
     wall(-half, front, 2.55, 2.75, 1.1, 1.2, white)
     // The step under the doors
     wall(-DOOR, DOOR, 0.35, FLOOR, 1.12, 1.19, '#24282b')
@@ -53,7 +55,7 @@ function buildCar(kind) {
       const middle = (left + right) / 2
       for (const x of [left + 0.05, middle, right - 0.05])
         wall(x - 0.05, x + 0.05, 1.3, 2.55, 1.1, 1.2, white)
-      wall(middle - 0.008, middle + 0.008, 0.48, 1.15, 1.17, 1.183, '#143a70')
+      wall(middle - 0.008, middle + 0.008, 0.48, 1.15, 1.17, 1.183, JOINT)
     }
     for (const x of [-DOOR, 0, DOOR]) wall(x - 0.04, x + 0.04, FLOOR, 2.55, 1.13, 1.21, '#2a2e31')
     const glass = mesher.world.at(0, 0, 0, side > 0 ? 0 : Math.PI)
@@ -64,8 +66,8 @@ function buildCar(kind) {
   }
   for (const x of rowsOf(kind))
     for (const z of SEATS) {
-      box('cloth', [x - 0.24, FLOOR + 0.38, z - 0.2], [x + 0.2, FLOOR + 0.47, z + 0.2], '#27437c')
-      box('cloth', [x - 0.3, FLOOR + 0.4, z - 0.2], [x - 0.23, FLOOR + 1.0, z + 0.2], '#2f4f90')
+      box('cloth', [x - 0.24, FLOOR + 0.38, z - 0.2], [x + 0.2, FLOOR + 0.47, z + 0.2], '#0b2f73')
+      box('cloth', [x - 0.3, FLOOR + 0.4, z - 0.2], [x - 0.23, FLOOR + 1.0, z + 0.2], '#123c8c')
       box('metal', [x - 0.1, FLOOR, z - 0.03], [x, FLOOR + 0.38, z + 0.03], '#55595c')
     }
   for (const x of [-0.95, 0.95])
@@ -95,9 +97,9 @@ function buildCar(kind) {
         ],
         color
       )
-    slope(half + 0.05, 0.35, half, 1.25, 0.95, 0.95, 'paint', blue)
+    slope(half + 0.05, 0.35, half, 1.25, 0.95, 0.95, 'gloss', blue)
     slope(half, 1.25, half - 0.45, 2.75, 0.95, 0.9, 'pane', '#ffffff')
-    slope(half - 0.45, 2.75, half - 1, 3.15, 0.9, 1.12, 'paint', white)
+    slope(half - 0.45, 2.75, half - 1, 3.15, 0.9, 1.12, 'gloss', white)
     for (const side of [1, -1]) {
       const cheek = [
         [half - 1, 0.35, 1.18],
@@ -113,7 +115,7 @@ function buildCar(kind) {
       ]
       const flip = corners =>
         side > 0 ? corners : corners.map(([x, y, z]) => [x, y, -z]).reverse()
-      quad('paint', flip(cheek), blue)
+      quad('gloss', flip(cheek), blue)
       quad('paint', flip(cheek).reverse(), '#b9b6ac')
       quad('pane', flip(glass), '#ffffff')
       box(
@@ -174,55 +176,61 @@ function buildCar(kind) {
   return mesher.build()
 }
 
-/** Two trams, one on each track. A tram waits when the bike is in front of it. */
+/** Farther than this from the bike the haze hides a tram. */
+const SIGHT = 170
+
+/** Trams on the real lines. A tram waits when the bike or somebody is in front of it. */
 export function Trams() {
   const materials = useCityMaterials()
   const cars = useMemo(() => KINDS.map(buildCar), [])
   const groups = useRef([])
-  const state = useRef([
-    { u: -60, speed: SPEED, direction: 1, v: TRACKS[1] },
-    { u: 95, speed: SPEED, direction: -1, v: TRACKS[0] }
-  ])
+  const trams = useMemo(createTrams, [])
 
   useEffect(() => {
-    obstacles.trams = Array.from({ length: 6 * PARTS.length }, () => ({
+    obstacles.trams = Array.from({ length: TRAMS * KINDS.length * PARTS.length }, () => ({
       x: 1e6,
       z: 1e6,
       radius: 1.4
     }))
   }, [])
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const step = shared.isStill ? 0 : Math.min(delta, 0.1)
-    state.current.forEach((tram, i) => {
-      const ahead = (bike.u - tram.u) * tram.direction
-      const isBlocked = Math.abs(bike.v - tram.v) < 2.2 && ahead > -14 && ahead < 26
-      tram.speed +=
-        ((isBlocked ? 0 : SPEED) - tram.speed) * (1 - Math.exp(-(isBlocked ? 3 : 0.8) * step))
-      tram.u += tram.speed * tram.direction * step
-      if (tram.u * tram.direction > HORIZON) tram.u = -HORIZON * tram.direction
-      // The street is a wide arc, so a metre on the plan is more than a metre on the ground
-      const metre = RADIUS / (RADIUS + tram.v)
-      for (let k = 0; k < 3; k++) {
-        const group = groups.current[i * 3 + k]
-        // Car 0 leads, car 2 looks back
-        const u = tram.u + (1 - k) * CAR * metre * tram.direction
-        const [x, z] = bend(u, tram.v)
-        const looksForward = k < 2 === tram.direction > 0
-        group.position.set(x, 0, z)
-        PARTS.forEach((offset, n) => {
-          const [cx, cz] = bend(u + offset * metre, tram.v)
-          Object.assign(obstacles.trams[(i * 3 + k) * PARTS.length + n] ?? {}, { x: cx, z: cz })
-        })
-        group.rotation.y = angleAt(u) + (looksForward ? 0 : Math.PI)
-        Object.assign(cabins[i * 3 + k], { x, z, turn: group.rotation.y })
-      }
-    })
+    moveTrams(trams, [bike, ...obstacles.walkers, ...obstacles.cyclists], obstacles.cars, step)
+    trams.forEach((tram, i) =>
+      tram.cars.forEach(({ x, z, turn }, k) => {
+        const number = i * KINDS.length + k
+        const group = groups.current[number]
+        const [dx, dz] = [Math.sin(turn), Math.cos(turn)]
+        const half = CAR * 0.31
+        const [front, back] = [1, -1].map(end => heightAt(x + dx * half * end, z + dz * half * end))
+        // Car 2 looks back
+        const looksBack = k === 2
+        const slope = Math.atan((front - back) / (2 * half)) * (looksBack ? -1 : 1)
+        const y = (front + back) / 2
+        group.position.set(x, y, z)
+        // The model looks to +x
+        group.rotation.set(0, turn - Math.PI / 2 + (looksBack ? Math.PI : 0), slope)
+        group.visible = Math.hypot(x - bike.x, z - bike.z) < SIGHT
+        PARTS.forEach((offset, n) =>
+          Object.assign(obstacles.trams[number * PARTS.length + n] ?? {}, {
+            x: x + dx * offset,
+            z: z + dz * offset,
+            turn,
+            move: tram.speed
+          })
+        )
+        Object.assign(cabins[number], { x, y: y + FLOOR, z, turn: group.rotation.y })
+      })
+    )
+    const isOutside = journey.phase === 'ride' || journey.walk > 0.7
+    // Trams that stand still for reduced motion are silent
+    if (step) updateTrams(trams, camera, isOutside)
   })
 
-  return [0, 1].flatMap(i =>
+  return trams.flatMap((_, i) =>
     cars.map((parts, k) => (
-      <group key={`${i}${k}`} ref={group => (groups.current[i * 3 + k] = group)}>
+      <group key={`${i}${k}`} ref={group => (groups.current[i * KINDS.length + k] = group)}>
         {Object.entries(parts).map(([name, geometry]) => (
           <mesh
             key={name}

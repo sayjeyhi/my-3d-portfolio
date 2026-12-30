@@ -5,7 +5,7 @@ import { AdditiveBlending, DoubleSide, MeshStandardMaterial } from 'three'
 import { gameAtom } from '@/atoms/game'
 import { journey, shared } from './ride/journey'
 import { TULIPS } from './ride/game'
-import { bend, heightAt } from './ride/map'
+import { heightAt } from './ride/map'
 import { paintTulip, useTulipModel } from './tulipModel'
 
 const COLORS = ['#e8432e', '#f2a51f', '#d94f86', '#8f4fb8']
@@ -30,14 +30,11 @@ export function Tulips() {
   ))
 }
 
-function Tulip({ place: [u, v], geometry, material, isCollected }) {
+function Tulip({ place: [x, z], geometry, material, isCollected }) {
   const group = useRef()
   const flower = useRef()
   const left = useRef(isCollected ? 0 : 1)
-  const position = useMemo(() => {
-    const [x, z] = bend(u, v)
-    return [x, heightAt(u, v), z]
-  }, [u, v])
+  const position = useMemo(() => [x, heightAt(x, z), z], [x, z])
 
   useFrame((_, delta) => {
     // A collected tulip jumps up and gets small
@@ -45,8 +42,8 @@ function Tulip({ place: [u, v], geometry, material, isCollected }) {
     group.current.visible = left.current > 0 && journey.phase !== 'dive'
     if (!group.current.visible) return
     const time = shared.uTime.value
-    flower.current.rotation.y = time * 1.3 + u + (1 - left.current) * 9
-    flower.current.position.y = 0.32 + 0.08 * Math.sin(time * 2.1 + u) + (1 - left.current) * 1.4
+    flower.current.rotation.y = time * 1.3 + x + (1 - left.current) * 9
+    flower.current.position.y = 0.32 + 0.08 * Math.sin(time * 2.1 + x) + (1 - left.current) * 1.4
     group.current.scale.setScalar(Math.min(1, left.current * 1.6))
   })
 

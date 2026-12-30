@@ -9,6 +9,7 @@ import {
   FogExp2,
   MathUtils,
   Object3D,
+  ShaderChunk,
   sRGBEncoding,
   Vector3
 } from 'three'
@@ -18,7 +19,14 @@ import { journey, shared } from './ride/journey'
 
 /** Direction to the sun. The photo of the sky is turned so that its sun is at the same place. */
 export const SUN = new Vector3(-0.37, 0.743, 0.557).normalize()
-const HAZE = new Color('#aeb9c6')
+const HAZE = new Color('#8297b0')
+// Far houses keep a part of their own colour. In full haze they are white shapes before a blue sky.
+ShaderChunk.fog_fragment = ShaderChunk.fog_fragment.replace(
+  'gl_FragColor.rgb = mix(',
+  'fogFactor = min(fogFactor, 0.5);\n\tgl_FragColor.rgb = mix('
+)
+/** Part of the light that the haze takes, for each metre. The houses at the end of a street keep their colour. */
+const DENSITY = 0.0042
 /** The haze, and the full sky, in a shower. */
 const RAIN_HAZE = new Color('#99a2ac')
 const SUNLIGHT = 2.35
@@ -87,7 +95,7 @@ export function Sky({ quality }) {
   }, [photo])
 
   useLayoutEffect(() => {
-    scene.fog = new FogExp2(HAZE, 0.009)
+    scene.fog = new FogExp2(HAZE, DENSITY)
     scene.environment = light
     return () => {
       scene.fog = null
@@ -114,7 +122,7 @@ export function Sky({ quality }) {
     dome.current.scale.setScalar(camera.far * 0.9)
     // Haze lies on the ground. A camera above it looks through less of it.
     const rain = shared.uRain.value
-    scene.fog.density = (0.0092 * (1 + 0.7 * rain)) / (1 + Math.max(0, camera.position.y - 6) / 14)
+    scene.fog.density = (DENSITY * (1 + 0.7 * rain)) / (1 + Math.max(0, camera.position.y - 6) / 14)
     scene.fog.color.lerpColors(HAZE, RAIN_HAZE, rain)
     // Clouds in front of the sun
     sun.current.intensity = SUNLIGHT * (1 - 0.8 * rain)
@@ -168,7 +176,7 @@ export function Sky({ quality }) {
               float height = max(ray.y, 0.004);
               vec2 uv = vec2(atan(ray.z, ray.x) * 0.1591549 + 0.5, asin(height) * 0.3183099 + 0.5);
               vec3 color = texture2D(uPhoto, uv, -8.0).rgb * 1.45;
-              color = mix(vec3(0.422, 0.485, 0.565), color, smoothstep(-0.01, 0.16, ray.y));
+              color = mix(vec3(0.223, 0.309, 0.434), color, smoothstep(-0.01, 0.16, ray.y));
               color = mix(color, vec3(0.32, 0.365, 0.415) * (1.0 + 0.25 * max(ray.y, 0.0)), 0.93 * uRain);
               vec3 cell = floor(ray * 210.0);
               float star = step(0.9965, hash(cell)) * smoothstep(0.5, 0.1, length(fract(ray * 210.0) - 0.5));

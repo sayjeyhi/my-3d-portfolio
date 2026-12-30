@@ -20,7 +20,7 @@ import { chat } from './ride/chat'
 import { tulipAt } from './ride/game'
 import { bike, journey, resetBike, shared, weather } from './ride/journey'
 import { CHASE, chaseHeight, freeDistance, hitsTram, pushOut } from './ride/chase'
-import { heightAt, START, stopAt, unbend, wrap } from './ride/map'
+import { heightAt, START, stopAt, wrap } from './ride/map'
 import { MAX_SPEED, moveBike } from './ride/physics'
 import { playTulip, updateBikeSound, updateRain, updateWind } from './ride/sound'
 import { DOOR, sampleWalk } from './ride/walk'
@@ -58,11 +58,13 @@ const fromOffice = (x, y, z) =>
 const DESK_CAMERA = fromOffice(2.085, 1.978, 3.022)
 const DESK_TARGET = fromOffice(-6.085, 0.076, -3.699)
 
-// The last part of the dive: from above the canal through the window to the desk
+// The last part of the dive: from above the roofs, over the small square, through the window to the desk
 const ENTRY = new CatmullRomCurve3(
   [
-    new Vector3(3.5, 6, 21),
-    new Vector3(0.2, 2.5, 8),
+    new Vector3(3.5, 28, 19),
+    new Vector3(2.8, 19, 13),
+    new Vector3(1, 6, 7.5),
+    new Vector3(-0.6, 2.2, 3.6),
     new Vector3(-0.9, 1.72, 1.2),
     new Vector3(-0.86, 1.6, -0.6),
     DESK_CAMERA
@@ -85,9 +87,7 @@ function widen(fov, aspect) {
 /** Slope of the ground under the bike, positive when it goes down. */
 function slopeAt() {
   const [front, back] = [0.5, -0.5].map(way =>
-    heightAt(
-      ...unbend(bike.x + Math.sin(bike.heading) * way, bike.z + Math.cos(bike.heading) * way)
-    )
+    heightAt(bike.x + Math.sin(bike.heading) * way, bike.z + Math.cos(bike.heading) * way)
   )
   return Math.atan(back - front)
 }
@@ -178,7 +178,7 @@ export function Director() {
       setIsAtDesk(desk)
       setSection(desk ? 0 : 1)
     }
-    const stop = next === 'ride' ? stopAt(bike.u, bike.v) : null
+    const stop = next === 'ride' ? stopAt(bike.x, bike.z) : null
     if (stop !== nearStop) setNearStop(stop)
     blurTo('corners', panel ? 1 : 0, step)
     blurTo('dialogue', replies && next === 'ride' && !isBlocked ? 1 : 0, step)
@@ -255,7 +255,7 @@ export function Director() {
   function ride(step) {
     const { keys, isBlocked } = controls
     // Close to the house, a scroll back while the bike stands still goes back to the walk
-    const isAtStart = Math.hypot(bike.u - START.u, bike.v - START.v) < 1.2
+    const isAtStart = Math.hypot(bike.x - START.x, bike.z - START.z) < 1.2
     if (isAtStart && journey.push < 0 && Math.abs(bike.speed) < 0.4) {
       Object.assign(journey, { phase: 'walk', walkTarget: 1 + journey.push * 0.05, push: 0 })
       return
@@ -288,7 +288,7 @@ export function Director() {
       return
     }
     if (!isBlocked && !game.isFinished && Math.abs(bike.speed) > 0.1) state.seconds += step
-    const tulip = tulipAt(bike.u, bike.v, game.tulips)
+    const tulip = tulipAt(bike.x, bike.z, game.tulips)
     if (tulip >= 0 && tulip !== state.tulip) {
       state.tulip = tulip
       playTulip()

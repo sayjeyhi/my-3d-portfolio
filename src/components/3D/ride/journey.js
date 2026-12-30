@@ -1,8 +1,9 @@
 import { Vector3 } from 'three'
-import { START, STOPS, unbend } from './map'
+import { START, STOPS } from './map'
 import { obstacles } from './chase'
 import { createBike } from './physics'
 import { playBell } from './sound'
+import * as map from './map'
 import { cityUniforms } from './uniforms'
 import { createWeather } from './weather'
 
@@ -81,10 +82,13 @@ export function startWalk() {
 export function goHome() {
   journey.travel = () => setWalk(0)
 }
-export function goToStop(name) {
+export const goToStop = name => goToPlace(STOPS[name])
+
+/** Puts the bike at a place { x, z, turn } of the map. */
+export function goToPlace(place) {
   journey.travel = () => {
     setWalk(1)
-    resetBike(STOPS[name])
+    resetBike(place)
     journey.phase = 'ride'
   }
 }
@@ -117,4 +121,4 @@ function setWalk(value) {
 
 // Lets a test put the visit in any state. It is not in the production build.
 if (import.meta.env.MODE !== 'production')
-  window.ride = { journey, bike, weather, shared, resetBike, goToStop, obstacles, unbend }
+  window.ride = { journey, bike, weather, shared, resetBike, goToStop, obstacles, map }

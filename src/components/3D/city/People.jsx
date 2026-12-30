@@ -13,7 +13,8 @@ import {
   Vector3
 } from 'three'
 import { captionAtom, repliesAtom } from '@/atoms/ride'
-import { angleAt, bend, FENCE, groundAt, heightAt, unbend, VIEW_END } from '../ride/map'
+import { isTouchDevice } from '@/loading'
+import { heightAt } from '../ride/map'
 import { obstacles } from '../ride/chase'
 import { bike as rider, journey, shared, weather } from '../ride/journey'
 import { addNearMiss } from '../ride/nearMiss'
@@ -29,9 +30,8 @@ import {
   rowsAt,
   unpack
 } from './figures'
-import { cabins, FLOOR, placePassengers } from './cabins'
-import { moveWalkers, PAVEMENTS, placeWalker } from './crowd'
-import { walkWay } from './places'
+import { cabins, placePassengers } from './cabins'
+import { createWay, moveCrowd, REACH, RUN_SPEED } from './crowd'
 import { createRandom } from './random'
 import { CALLERS, captionOf, GROUPS, PEOPLE, RIDERS, talkId, WALKERS, withoutMood } from './talks'
 import { REPLIES, TALK_REPLIES } from './replies'
@@ -78,57 +78,36 @@ function createBikeMaterial() {
   return material
 }
 
-// [v, direction along u] of the lanes. Traffic keeps to the right, and leaves space for people who walk.
-const CYCLISTS = [
-  [4.9, 1],
-  [3.45, -1],
-  [25.6, 1],
-  [24.2, -1],
-  [60.4, 1],
-  [53.6, -1],
-  [60.4, 1],
-  [53.6, -1]
-]
-/** Cyclists turn around before the fences and ride back in the other lane of their street. */
-const CYCLE_END = FENCE - 7
-const otherLane = lane => CYCLISTS[CYCLISTS.findIndex(([v]) => v === lane) ^ 1][0]
-/** People who walk along the houses. */
+/** Somebody who walks or rides through the streets around the visitor. */
 function createWalkers(count) {
   const random = createRandom(91)
   return Array.from({ length: count }, (_, i) => ({
     ...createSpeaker(WALKERS, random, i),
-    ...placeWalker(random, i, count, VIEW_END),
+    ...createWay('walkers', random, random.between(1.02, 1.42)),
     clip: random.pick(['walk', 'walk', 'stroll', 'calls']),
-    /** The clip after the run from the bike. */
+    /** The clip after the run from the bike, and seconds that are left of the run to the place `escape`. */
     usual: null,
+    flight: 0,
+    escape: null,
     radius: 0.4
   }))
 }
 
 function createCyclists(count) {
   const random = createRandom(53)
-  return Array.from({ length: count }, (_, i) => {
-    const [v, direction] = CYCLISTS[i % CYCLISTS.length]
-    return {
-      ...createSpeaker(RIDERS, random, i),
-      u: random.between(-CYCLE_END, CYCLE_END),
-      v: v + random.between(-0.15, 0.15),
-      home: v,
-      /** Share of the turn at the end of the street that is done, or null. */
-      turn: null,
-      from: 0,
-      direction,
-      pace: random.between(3.6, 5.2),
-      /** The bike leans to the foot on the street, in radians. */
-      lean: 0,
-      /** Seconds that a cyclist still brakes for the bike of the visitor. */
-      scared: 0,
-      speed: 1,
-      aside: 0,
-      clip: 'ride',
-      radius: 0.6
-    }
-  })
+  return Array.from({ length: count }, (_, i) => ({
+    ...createSpeaker(RIDERS, random, i),
+    ...createWay('cyclists', random, random.between(3.6, 5.2)),
+    /** Share of the own speed that is possible now. */
+    limit: 1,
+    /** The bike leans to the foot on the street, in radians. */
+    lean: 0,
+    /** Seconds that a cyclist still brakes for the bike of the visitor. */
+    scared: 0,
+    clip: 'ride',
+    space: 1.1,
+    radius: 0.6
+  }))
 }
 
 /** The headscarf is easy to recognize, so this model comes back less often than the others. */
@@ -183,32 +162,45 @@ const figureOf = (figure, sex) => {
   return (figure ^ 1) === RARE ? 1 : figure ^ 1
 }
 
+/** Number of the group of two that talks in front of the house. */
+const FIRST_GROUP = 1
 /** Groups that stand and talk. One tells, the others listen, and then somebody else goes on. */
 function createGroups(talks) {
   const random = createRandom(29)
   let next = 0
-  let talkCount = 0
-  let callCount = 0
-  return talks.map(([u, v, size]) => {
-    const turn = random.between(-0.5, 0.5)
+  const placed = []
+  return talks.map(([x, z, facing], i) => {
+    // The first group stands in front of the house. Each fifth place has somebody with a phone
+    const isCall = i % 5 === 4
+    const [all, place] = isCall ? [CALLERS, GROUPS.length] : [GROUPS, 0]
+    // The visitor must not meet the same people in the next street, so the farthest ones come here
+    const farness = all.map((_, k) =>
+      Math.min(
+        ...placed
+          .filter(({ id }) => id === place + k)
+          .map(other => Math.hypot(other.x - x, other.z - z))
+      )
+    )
+    const first = i ? farness.indexOf(Math.max(...farness)) : FIRST_GROUP
+    placed.push({ id: place + first, x, z })
+    const { cast, talks: own } = all[first]
+    const size = cast.length
+    const turn = facing + random.between(-0.5, 0.5)
     const radius = size > 2 ? 0.62 : 0.47
-    const [all, first, place] =
-      size > 1 ? [GROUPS, talkCount++, 0] : [CALLERS, callCount++, GROUPS.length]
-    const { cast, talks: own } = all[first % all.length]
     const people = Array.from({ length: size }, (_, k) => {
       const angle = turn + (k / size) * Math.PI * 2 + Math.PI / 2
-      const [du, dv] = size > 1 ? [Math.sin(angle) * radius, Math.cos(angle) * radius] : [0, 0]
+      const [dx, dz] = size > 1 ? [Math.sin(angle) * radius, Math.cos(angle) * radius] : [0, 0]
       const person = createPerson(random, next++)
       return {
         ...person,
         name: cast[k],
         memory: createMemory(REPLIES[cast[k]].line),
         figure: figureOf(person.figure, PEOPLE[cast[k]].sex),
-        u: u + du,
-        v: v + dv,
+        x: x + dx,
+        z: z + dz,
         // To the middle of the group, or to the street
-        heading: size > 1 ? angle + Math.PI : v % 29 > 14 ? Math.PI : 0,
-        home: [u + du, v + dv],
+        heading: size > 1 ? angle + Math.PI : facing,
+        home: [x + dx, z + dz],
         /** null, or 'run' from the bike to `goal`, 'wait' there, and 'back' to the group. */
         escape: null,
         goal: null,
@@ -218,17 +210,17 @@ function createGroups(talks) {
       }
     })
     return {
-      u,
-      v,
       people,
       /** Their talks. `talk` is the one of now, and `line` the line in it. The files have the number `id`. */
       talks: own,
-      id: place + (first % all.length),
+      id: place + first,
       talk: 0,
       line: 0,
       /** From this time on, somebody can say something to the visitor. */
       greetAt: 0,
       greetings: 0,
+      /** Lines that the group said to the visitor in this visit. `OPENING` when the opening is ready. */
+      opening: 0,
       /** How often the visitor came here, and whether they are still here. */
       visit: 0,
       /** The language of this visit, 'nl' or 'en'. Nobody changes it in the middle of a call. Null while the visitor is far. */
@@ -254,11 +246,11 @@ const EAR = 9
 /** From this distance on, the voices of a group load. */
 const LOAD = 28
 /** From this distance on, the lines for the visitor load. */
-const LOAD_OWN = 14
+const LOAD_OWN = 20
 /** Farther than this, the visitor is gone. */
 const LEFT = 22
 /** Farther than this, the visitor cannot answer. Seconds in which the visitor can pick an answer. */
-const CHAT = 6
+const CHAT = 8
 const CHAT_SECONDS = 10
 /** The visitor, as somebody who speaks. */
 const visitor = { x: 0, z: 0, mouth: [0, 0] }
@@ -267,8 +259,12 @@ const LINE_SECONDS = 3.5
 const LINE_GAP = 0.35
 /** After a talk, the group is quiet for this time. */
 const QUIET_SECONDS = 25
-/** Closer than this, somebody of a quiet group speaks to the visitor. Seconds before the first words and after them. */
-const GREET = 4.5
+/** Closer than this, somebody speaks to the visitor. */
+const GREET = 9
+/** A group first says up to this many lines to a visitor who comes, and only then goes on with its own talk. */
+const OPENING = 3
+/** Seconds between the lines of the opening, before the first words after a talk, and after all other words. */
+const OPENING_PAUSE = 0.4
 const GREET_AFTER = 1
 const GREET_PAUSE = 3.2
 /** Closer than this, people only move like speakers when the visitor hears them. */
@@ -277,30 +273,15 @@ const SPEAKERS = { ...PEOPLE, ...WALKERS, ...RIDERS }
 /** Places of the first and the last line in `WALKERS` for a bike on the pavement, and for a bike in danger. */
 const ON_PAVEMENT = [0, 1]
 const SCARED = [2, 3]
-const RUN_SPEED = 3.7
 const RETURN_SPEED = 1.2
-
-/** Cyclists of one lane keep a distance. Returns the share of the own speed that is possible. */
-function gapSpeed(people, person) {
-  let gap = Infinity
-  for (const other of people) {
-    if (other === person || other.home !== person.home) continue
-    const ahead = (other.u - person.u) * person.direction
-    if (ahead >= 0) gap = Math.min(gap, ahead)
-  }
-  return (gap - 2.4) / 2
-}
-
-/** True when nobody else turns at this end of the street and no tram comes. */
-function canTurn(people, { home, u }) {
-  const lanes = [home, otherLane(home)]
-  if (people.some(other => other.turn !== null && lanes.includes(other.home) && other.u * u > 0))
-    return false
-  const middle = (lanes[0] + lanes[1]) / 2
-  if (middle < 50) return true
-  const [x, z] = bend(u, middle)
-  return obstacles.trams.every(tram => Math.hypot(tram.x - x, tram.z - z) > 25)
-}
+/** Places between the door of the house and the bike where nobody walks before the ride. */
+const DOOR_WAY = [
+  [1.4, 1],
+  [1.6, 2.2],
+  [2.4, 3.6]
+].map(([x, z]) => ({ x, z, space: 2, room: 2.2 }))
+/** People on the streets around the visitor. */
+const COUNTS = isTouchDevice ? { walkers: 30, cyclists: 10 } : { walkers: 44, cyclists: 14 }
 
 /** All people in one place: a mesh for each figure and each level of detail. */
 function useFigures(count) {
@@ -398,20 +379,20 @@ function runAway(figures, person, size, now, step) {
   const clip = clips[person.clip]
   if (person.escape === 'wait') {
     person.part = (person.part + step / clip.seconds) % 1
-    const gap = Math.hypot(rider.u - person.home[0], rider.v - person.home[1])
+    const gap = Math.hypot(rider.x - person.home[0], rider.z - person.home[1])
     const isGone = gap > 2.5 || Math.abs(rider.speed) < 1
     if (now < person.waitUntil || !isGone) return
     Object.assign(person, { escape: 'back', goal: person.home })
     changeClip(figures, person, 'walk')
     return
   }
-  const [du, dv] = [person.goal[0] - person.u, person.goal[1] - person.v]
-  const left = Math.hypot(du, dv)
+  const [dx, dz] = [person.goal[0] - person.x, person.goal[1] - person.z]
+  const left = Math.hypot(dx, dz)
   const move = Math.min(left, (person.escape === 'run' ? RUN_SPEED : RETURN_SPEED) * step)
   person.part = (person.part + move / (clip.stride * person.size)) % 1
   if (left > 0.03) {
-    person.u += (du / left) * move
-    person.v += (dv / left) * move
+    person.x += (dx / left) * move
+    person.z += (dz / left) * move
     return
   }
   if (person.escape === 'run')
@@ -437,16 +418,17 @@ function lookAround(person, heading, step) {
   person.look += (goal - person.look) * Math.min(1, 5 * step)
 }
 
-/** `taken` are the parts of the walls with stairs and objects, `talks` the places of the groups. From `placeObjects`. */
-export function People({ taken, talks }) {
-  const walkers = useMemo(() => createWalkers(60), [])
-  const cyclists = useMemo(() => createCyclists(16), [])
+/** `talks` are the places of the groups: [x, z, turn]. */
+export function People({ talks }) {
+  const walkers = useMemo(() => createWalkers(COUNTS.walkers), [])
+  const cyclists = useMemo(() => createCyclists(COUNTS.cyclists), [])
+  const random = useMemo(() => createRandom(7), [])
   const groups = useMemo(() => createGroups(talks), [talks])
   const passengers = useMemo(createPassengers, [])
   const figures = useFigures(
-    Math.ceil((walkers.length + cyclists.length + passengers.length + groups.length * 3) / 4)
+    // Nobody sees all passengers and groups of the map at once
+    Math.ceil((walkers.length + cyclists.length + 160) / 4)
   )
-  const ways = useMemo(() => PAVEMENTS.map(([front]) => walkWay(taken, front)), [taken])
   const bikeModel = useMemo(() => {
     const geometry = buildStreetBike()
     const phase = new InstancedBufferAttribute(new Float32Array(cyclists.length), 1)
@@ -474,14 +456,12 @@ export function People({ taken, talks }) {
 
   useLayoutEffect(() => {
     const talkers = groups.flatMap(({ people }) => people)
-    for (const person of talkers) [person.x, person.z] = bend(person.u, person.v)
     Object.assign(obstacles, { walkers, cyclists, talkers })
   }, [groups])
 
   useFrame(({ camera, clock }, delta) => {
     const step = shared.isStill ? 0 : Math.min(delta, 0.1)
     const now = clock.elapsedTime
-    const [eyeU, eyeV] = unbend(camera.position.x, camera.position.z)
     const isRiding = journey.phase === 'ride'
     const isRinging = journey.bell !== speech.current.bell
     speech.current.bell = journey.bell
@@ -592,18 +572,13 @@ export function People({ taken, talks }) {
     for (const { meshes } of figures) for (const mesh of meshes) mesh.count = 0
     let bikeCount = 0
     // The haze hides people who are far away. They walk on, but nobody draws them.
-    const show = (person, u, v, heading, isOnFoot = true) => {
-      const [x, z] = bend(u, v)
-      Object.assign(person, { x, z })
-      const turn = angleAt(u) + heading
+    const show = (person, turn) => {
+      const { x, z } = person
+      const distance = Math.hypot(x - camera.position.x, z - camera.position.z)
+      if (distance > SIGHT) return false
       lookAround(person, turn, step)
       person.rest = Math.max(0, person.rest - step / BLEND_SECONDS)
-      const distance = Math.hypot(x - camera.position.x, z - camera.position.z)
-      if (Math.abs(u - eyeU) > SIGHT || Math.abs(v - eyeV) > SIGHT) return false
-      // A step up to the pavement or down from it takes a moment
-      const ground = isOnFoot ? groundAt(u, v) : heightAt(u, v)
-      person.ground = MathUtils.damp(person.ground ?? ground, ground, 16, step)
-      dummy.position.set(x, person.ground, z)
+      dummy.position.set(x, heightAt(x, z), z)
       dummy.rotation.set(0, turn, -(person.lean ?? 0))
       dummy.scale.setScalar(person.size)
       dummy.updateMatrix()
@@ -615,28 +590,30 @@ export function People({ taken, talks }) {
       if (isRiding && step > 0 && isInDanger(rider, person)) {
         if (!(person.flight > 0)) {
           person.usual = person.clip
+          person.escape = escapeFrom(rider, person.x, person.z)
           changeClip(figures, person, 'run')
         }
         person.flight = 0.9
-        // In front of the bike if it rides along the street, or away from it
-        const way = Math.sin(rider.heading - angleAt(rider.u))
-        person.direction = Math.sign(Math.abs(way) > 0.4 ? way : person.u - rider.u) || 1
         shout(person, ...SCARED)
       }
-    moveWalkers(walkers, ways, rider, VIEW_END, RUN_SPEED, step)
+    const eye = {
+      ...{ x: rider.x, z: rider.z, turn: rider.heading, speed: rider.speed },
+      isVisible: (x, z) => isInView({ x, z, ground: 0 }, camera)
+    }
+    // Until the visitor rides, walkers keep the way from the door to the bike free
+    const doorWay = isRiding ? [] : DOOR_WAY
+    const traffic = [...obstacles.trams, ...obstacles.cars]
+    const talkers = groups.filter(({ isClose }) => isClose).flatMap(({ people }) => people)
+    moveCrowd('walkers', walkers, eye, [cyclists, talkers, doorWay], traffic, random, step)
     for (const person of walkers) {
       const { clips } = figures[person.figure]
-      const { u, direction, drift } = person
-      if (person.flight > 0) {
-        person.flight -= step
-        if (person.flight <= 0) changeClip(figures, person, person.usual)
+      if (person.usual && person.flight <= 0) {
+        changeClip(figures, person, person.usual)
+        person.usual = null
       }
-      const move = person.move * step
+      const move = person.length ?? 0
       person.part = (person.part + move / (clips[person.clip].stride * person.size)) % 1
-      const [front, side] = PAVEMENTS[person.pavement]
-      person.v = front + side * person.line
-      const heading = Math.atan2(direction, side * MathUtils.clamp(drift, -1, 1))
-      show(person, u, person.v, face(person, heading, step))
+      show(person, face(person, person.turn, step))
       const gap = Math.hypot(person.x - rider.x, person.z - rider.z)
       if (isRiding && isRinging && gap < 14) person.interest = 2.5
       if (isRiding && gap < LOAD_OWN) loadOwn(person, person.language)
@@ -648,21 +625,23 @@ export function People({ taken, talks }) {
     }
 
     for (const person of cyclists) {
-      const { u, lane, heading } = placeOf(person)
-      const pace = person.pace * person.speed
-      if (isRiding && isInDanger(rider, person, pace, heading + angleAt(u))) {
+      if (isRiding && isInDanger(rider, person, person.move, person.turn)) {
         // Brakes, goes to the side, and shouts
         person.scared = 0.8
         shout(person, 0, RIDERS[person.name].lines.length - 1)
       }
       person.scared = Math.max(0, person.scared - step)
-      cycle(cyclists, person, step)
+      person.limit = person.scared > 0 ? 0.4 : 1
+    }
+    moveCrowd('cyclists', cyclists, eye, [walkers, talkers], traffic, random, step)
+    for (const person of cyclists) {
+      person.part = (person.part + ((person.length ?? 0) * 1.25) / (Math.PI * 2)) % 1
       // A cyclist who stops puts a foot on the street. The pedals stay where they are.
-      const isWaiting = person.pace * person.speed < (person.clip === 'wait' ? 0.6 : 0.3)
+      const isWaiting = person.move < (person.clip === 'wait' ? 0.6 : 0.3)
       const clip = isWaiting ? 'wait' : 'ride'
       if (person.clip !== clip) changeClip(figures, person, clip, person.part)
       person.lean += ((isWaiting ? FOOT_LEAN : 0) - person.lean) * Math.min(1, 6 * step)
-      if (!show(person, u, lane, heading, false)) continue
+      if (!show(person, face(person, person.turn, step))) continue
       bikes.current.setMatrixAt(bikeCount, dummy.matrix)
       // The pedals turn with the legs
       bikeModel.attributes.aPhase.array[bikeCount++] = person.part * Math.PI * 2
@@ -670,7 +649,7 @@ export function People({ taken, talks }) {
 
     for (const person of passengers) {
       // The trams moved before the people, so nobody slides through the seats
-      const { x, z, turn } = cabins[person.car]
+      const { x, y, z, turn } = cabins[person.car]
       const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
       person.x = x + person.place[0] * cos + person.place[1] * sin
       person.z = z - person.place[0] * sin + person.place[1] * cos
@@ -680,7 +659,7 @@ export function People({ taken, talks }) {
       if (person.isCurious && distance < 12) person.interest = 0.6
       lookAround(person, heading, step)
       person.part = (person.part + step / figures[person.figure].clips[person.clip].seconds) % 1
-      dummy.position.set(person.x, FLOOR, person.z)
+      dummy.position.set(person.x, y, person.z)
       dummy.rotation.set(0, heading, 0)
       dummy.scale.setScalar(person.size)
       dummy.updateMatrix()
@@ -691,6 +670,14 @@ export function People({ taken, talks }) {
     for (const group of groups) {
       const { people } = group
       const distance = Math.hypot(people[0].x - rider.x, people[0].z - rider.z)
+      group.isClose = distance < REACH
+      // Nobody sees or hears this group
+      if (!group.isClose) {
+        if (distance > LEFT && group.hasVisitor)
+          Object.assign(group, { hasVisitor: false, opening: 0, visit: group.visit + 1 })
+        group.language = null
+        continue
+      }
       if (isRiding && step > 0 && people.some(person => isInDanger(rider, person))) {
         if (speech.current.group === group) {
           hushVoices()
@@ -700,7 +687,7 @@ export function People({ taken, talks }) {
         const taken = []
         for (const person of people) {
           if (person.escape === 'run') continue
-          person.goal = escapeFrom(rider, person.u, person.v, taken)
+          person.goal = escapeFrom(rider, person.x, person.z, taken)
           taken.push(person.goal)
           person.escape = 'run'
           changeClip(figures, person, 'run')
@@ -742,8 +729,7 @@ export function People({ taken, talks }) {
           loadReplies(`${person.name}-${line}`, options)
         }
       if (group.hasVisitor && distance > LEFT) {
-        group.hasVisitor = false
-        group.visit++
+        Object.assign(group, { hasVisitor: false, opening: 0, visit: group.visit + 1 })
       }
       for (const person of people) {
         const { seconds } = figures[person.figure].clips[person.clip]
@@ -754,13 +740,15 @@ export function People({ taken, talks }) {
           person.escape === 'wait' ||
           person === speech.current.greeter ||
           person === speech.current.offer?.person
-            ? Math.atan2(rider.x - person.x, rider.z - person.z) - angleAt(person.u)
+            ? Math.atan2(rider.x - person.x, rider.z - person.z)
             : person.escape
-            ? Math.atan2(person.goal[0] - person.u, person.goal[1] - person.v)
+            ? Math.atan2(person.goal[0] - person.x, person.goal[1] - person.z)
             : person.heading
-        show(person, person.u, person.v, face(person, heading, step))
+        show(person, face(person, heading, step))
       }
-      const isTalking = distance < EAR && now > group.quietUntil
+      // The visitor comes first, also when the group did not finish its own talk
+      const isOpening = group.opening < OPENING && !group.line
+      const isTalking = distance < EAR && now > group.quietUntil && !isOpening
       const isGreeting = !isTalking && !isAway && distance < GREET && now > group.greetAt
       // Nobody speaks from behind the visitor
       const isSeen = (isTalking || isGreeting) && people.some(person => isInView(person, camera))
@@ -775,6 +763,8 @@ export function People({ taken, talks }) {
         let speaker
         do speaker = group.greetings++ % people.length
         while (!isInView(people[speaker], camera))
+        // The person who said hello also asks the question
+        if (group.opening < OPENING - 1) group.greetings--
         const person = people[speaker]
         const { visit } = group
         const { length } = PEOPLE[person.name].lines
@@ -786,7 +776,10 @@ export function People({ taken, talks }) {
         if (line === replies.line)
           askVisitor(group, person, `${person.name}-${line}`, replies.options)
         speech.current.greeter = person
-        group.greetAt = speech.current.until + GREET_PAUSE
+        const isReady = line === replies.line || group.opening >= OPENING
+        group.opening = isReady ? OPENING : group.opening + 1
+        group.greetAt =
+          speech.current.until + (group.opening < OPENING ? OPENING_PAUSE : GREET_PAUSE)
       } else {
         const lines = group.talks[group.talk]
         const [speaker, line] = lines[group.line]
@@ -835,63 +828,6 @@ export function People({ taken, talks }) {
       />
     </>
   )
-}
-
-/** Cyclists go around the visitor or wait behind the bike. `limit` is the share of the own speed that is possible. */
-function stepAside(person, limit, step) {
-  const ahead = (rider.u - person.u) * person.direction
-  const beside = rider.v - person.v
-  // After the bell people make place earlier
-  const isClose = Math.abs(ahead) < (person.interest > 0 ? 8 : 4) && Math.abs(beside) < 1.3
-  const isBehind = ahead > 0 && ahead < 6 && Math.abs(beside) < 1.1
-  const share = isBehind ? rider.speed / person.pace : person.scared > 0 ? limit * 0.4 : limit
-  person.speed += (Math.min(1, Math.max(0, share)) - person.speed) * Math.min(1, 3 * step)
-  const outside = Math.sign(-beside || 1) * (person.scared > 0 ? 1.1 : 0.8)
-  // The signpost of the directions stands still, so a cyclist rides around it
-  let around = isClose ? outside : 0
-  for (const sign of obstacles.signs) {
-    const [u, v] = unbend(sign.x, sign.z)
-    const [signAhead, signBeside] = [(u - person.u) * person.direction, v - person.home]
-    if (signAhead > -1.5 && signAhead < 9 && Math.abs(signBeside) < sign.radius + 1.1)
-      around = -Math.sign(signBeside || 1) * (sign.radius + 1.2 - Math.abs(signBeside))
-  }
-  person.aside += (around - person.aside) * Math.min(1, 4 * step)
-}
-
-function cycle(people, person, step) {
-  const isAtEnd = person.turn === null && person.u * person.direction > CYCLE_END
-  const isWaiting = isAtEnd && !canTurn(people, person)
-  if (isAtEnd && !isWaiting) {
-    const lane = otherLane(person.home)
-    Object.assign(person, {
-      turn: 0,
-      from: person.v,
-      v: person.v - person.home + lane,
-      home: lane,
-      direction: -person.direction
-    })
-  }
-  stepAside(person, isWaiting ? 0 : gapSpeed(people, person), step)
-  const move = person.pace * person.speed * step
-  if (person.turn === null) person.u += move * person.direction
-  else {
-    person.turn += move / ((Math.PI / 2) * Math.abs(person.v - person.from))
-    if (person.turn >= 1) person.turn = null
-  }
-  person.part = (person.part + (move * 1.25) / (Math.PI * 2)) % 1
-}
-
-/** Place of a cyclist, also in the turn at the end of the street. */
-function placeOf({ u, v, aside, direction, turn, from }) {
-  if (turn === null) return { u, lane: v + aside, heading: (direction * Math.PI) / 2 }
-  // Half a circle from the old lane to the new one
-  const angle = turn * Math.PI
-  const radius = (v - from) / 2
-  return {
-    u: u - direction * Math.abs(radius) * Math.sin(angle),
-    lane: from + radius * (1 - Math.cos(angle)) + aside,
-    heading: Math.atan2(-direction * Math.cos(angle), Math.sign(radius) * Math.sin(angle))
-  }
 }
 
 useLoader.preload(FileLoader, FIGURE_FILES, loader => loader.setResponseType('arraybuffer'))

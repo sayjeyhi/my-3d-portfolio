@@ -26,15 +26,22 @@ const assets = [
   ...list('models/people', /\.(bin|webp)$/),
   ...list('textures', /\.webp$/)
 ]
-const voices = ['en', 'nl'].flatMap(name => list(`audio/talks/${name}`, /\.mp3$/))
+const sounds = [
+  join(dist, 'audio/tram.mp3'),
+  ...['en', 'nl'].flatMap(name => list(`audio/talks/${name}`, /\.mp3$/))
+]
+
+// The streets and the houses of the real city, from scripts/bake-city.mjs
+const city = list('city', /\.dat$/)
 
 const kB = bytes => Math.round(bytes / 1000)
 const budgets = [
   ['First page, gzip', shell, gzip(shell), 115],
   ['Ride code, gzip', ride, gzip(ride), 350],
   ['Models, textures and animations', assets, raw(assets), 11_500],
-  // They load when the bike comes close to the people
-  ['Voices', voices, raw(voices), 16_500]
+  ['City map', city, raw(city), 2_700],
+  // The voices load when the bike comes close to the people, and the tram after the first key or click
+  ['Voices and trams', sounds, raw(sounds), 16_500]
 ]
 for (const [name, files, size, limit] of budgets) {
   const isGood = files.length > 0 && kB(size) <= limit
@@ -47,9 +54,9 @@ const files = folder =>
   readdirSync(folder, { withFileTypes: true }).flatMap(entry =>
     entry.isDirectory() ? files(join(folder, entry.name)) : join(folder, entry.name)
   )
-const unused = ['models', 'textures', 'animations']
+const unused = ['models', 'textures', 'animations', 'city']
   .flatMap(folder => files(join(dist, folder)))
-  .filter(file => !assets.includes(file) && !file.endsWith('.DS_Store'))
+  .filter(file => ![...assets, ...city].includes(file) && !file.endsWith('.DS_Store'))
 console.log(
   `${unused.length ? 'FAIL' : 'ok  '} Files that the ride does not load: ${unused.length}`
 )

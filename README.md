@@ -1,8 +1,9 @@
 # My new 3D portfolio
 >  Built with React, Three.js [Live Demo](https://sayjeyhi.com/)
 
-The page is a small game: ride a bike through Amsterdam, collect 12 tulips and visit the three shops
-with my projects, talks and contact details.
+The page is a small game: ride a bike through the real streets of Amsterdam, from
+Singel to Central Station and the Dam, collect 12 tulips and visit the four shops with my projects,
+talks, books and contact details.
 
 | Key | Action |
 | --- | --- |
@@ -11,6 +12,7 @@ with my projects, talks and contact details.
 | Space | Brake |
 | B | Bell |
 | C | Change the camera |
+| N, or a click on the small map | Open the large map. A click there goes to that place |
 | Enter | Open a shop |
 
 `/?lightweight=true` shows the same content without 3D.
@@ -43,3 +45,9 @@ The voices of the people in `public/audio/talks` are made with [ElevenLabs](http
 - `npm run test:browser` plays a build in Chromium. Run `npx playwright install chromium` once before it. `GPU=1` draws the pictures with the graphics card, and `SHOTS=folder` then saves them.
 - `npm run check-size` checks the size of the files in `dist` after a build.
 - `npm run check-transfer -- <url>` measures the first load of a public site. The limit is 12.5 MB, and scripts and styles must be compressed.
+
+The sound of the trams, `public/audio/tram.mp3`, is a loop of 11.5 seconds from [this recording](https://www.youtube.com/watch?v=uxwJbuJ9_1g).
+
+The streets, the water and the shops come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, ODbL. The famous buildings and the shapes of the blocks come from [3DBAG](https://3dbag.nl/en/copyright) by 3D geoinformation research group and 3DGI, CC BY 4.0, simplified. `node scripts/bake-city.mjs <folder>` makes `public/city/amsterdam.dat` from them. It downloads the data one time and keeps it in the folder.
+
+The picture that shows while the ride loads, `public/globe.webp`, is the first view of the ride. After a change of the city or the globe, run `npm run dev` and then `node scripts/globe-picture.mjs` to take it again.

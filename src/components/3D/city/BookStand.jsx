@@ -1,7 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { BoxGeometry, MeshStandardMaterial, sRGBEncoding, TextureLoader } from 'three'
 import { BOOKS, SPINE } from '@/components/2D/Resume/bookList'
-import { angleAt, bend } from '../ride/map'
 
 /** Height of a book on the stand, in metres. Larger than life, so it can be seen from the bike. */
 const BOOK = 0.62
@@ -22,9 +21,8 @@ function createBook([width, thickness], height) {
   return geometry
 }
 
-/** A wooden stand at the window of the books shop, with my books on it. `place` is [u, front v, turn]. */
-export function BookStand({ place: [u, front, turn], x = 0 }) {
-  const [wx, wz] = bend(u, front)
+/** A wooden stand at the window of the books shop, with my books on it. `place` is [x, z, turn] of the wall. */
+export function BookStand({ place: [wallX, wallZ, turn], x = 0 }) {
   const books = useMemo(
     () =>
       BOOKS.map(book => ({
@@ -57,7 +55,7 @@ export function BookStand({ place: [u, front, turn], x = 0 }) {
 
   const width = 3.1
   return (
-    <group position={[wx, 0.08, wz]} rotation-y={turn + angleAt(u)}>
+    <group position={[wallX, 0, wallZ]} rotation-y={turn}>
       <group position-x={x}>
         {/* Low cabinet against the wall, with a sloping board behind the books */}
         <mesh position={[0, 0.27, 0.23]} castShadow receiveShadow>

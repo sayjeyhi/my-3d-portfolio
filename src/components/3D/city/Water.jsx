@@ -1,16 +1,16 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
   DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
+  PlaneGeometry,
   RepeatWrapping,
-  Shape,
-  ShapeGeometry,
   Vector3
 } from 'three'
 import { Water as MirrorWater } from 'three/examples/jsm/objects/Water.js'
-import { bend, CANAL, WATER_Y, HORIZON } from '../ride/map'
+import { frame, getCity, WATER_Y } from '../ride/map'
+import { bike } from '../ride/journey'
 import { SUN } from '../Sky'
 import { createRandom } from './random'
 
@@ -46,19 +46,17 @@ function createWaves() {
   return texture
 }
 
-/** The canal. It shows a mirror image of the houses, or only the colour of the sky when `mirror` is off. */
+/** From this distance to the closest canal the mirror image is worth its time, in metres. */
+const MIRROR_REACH = 60
+const isCloseToWater = () =>
+  getCity().quays.some(([x, z]) => Math.hypot(x - bike.x, z - bike.z) < MIRROR_REACH)
+
+/** The canals. They show a mirror image of the houses, or only the colour of the sky when `mirror` is off. */
 export function Water({ mirror }) {
   const water = useMemo(() => {
-    const outline = new Shape()
-    const parts = 120
-    const point = (i, v) => {
-      const [x, z] = bend(-HORIZON + (2 * HORIZON * i) / parts, v)
-      return [x, -z]
-    }
-    outline.moveTo(...point(0, CANAL[0]))
-    for (let i = 1; i <= parts; i++) outline.lineTo(...point(i, CANAL[0]))
-    for (let i = parts; i >= 0; i--) outline.lineTo(...point(i, CANAL[1]))
-    const mesh = new MirrorWater(new ShapeGeometry(outline), {
+    const [width, height] = frame.half.map(value => 2 * (value + frame.margin))
+    const plane = new PlaneGeometry(width, height)
+    const mesh = new MirrorWater(plane, {
       textureWidth: 1024,
       textureHeight: 512,
       waterNormals: createWaves(),
@@ -68,8 +66,8 @@ export function Water({ mirror }) {
       distortionScale: 0.4,
       fog: true
     })
-    mesh.rotation.x = -Math.PI / 2
-    mesh.position.y = WATER_Y
+    mesh.rotation.set(-Math.PI / 2, 0, -frame.turn)
+    mesh.position.set(frame.center[0], WATER_Y, frame.center[1])
     mesh.material.uniforms.size.value = 9
     const render = mesh.onBeforeRender
     const eye = new Vector3()
@@ -82,7 +80,7 @@ export function Water({ mirror }) {
     mesh.onBeforeRender = (gl, scene, camera) => {
       // A slow computer, or a camera high above the city, gets the colour of the sky
       const isLow = eye.setFromMatrixPosition(camera.matrixWorld).y < 60
-      const isMirror = mesh.userData.mirror && (isLow || !isPrepared)
+      const isMirror = mesh.userData.mirror && (!isPrepared || (isLow && mesh.userData.isClose))
       mirrorSampler.value = isMirror ? mirrorImage : sky
       if (isMirror) {
         render(gl, scene, camera)
@@ -99,7 +97,13 @@ export function Water({ mirror }) {
   useEffect(() => {
     water.userData.mirror = mirror
   }, [mirror])
+  const wait = useRef(0)
   useFrame((_, delta) => {
+    wait.current -= delta
+    if (wait.current < 0) {
+      water.userData.isClose = isCloseToWater()
+      wait.current = 0.5
+    }
     water.material.uniforms.time.value += Math.min(delta, 0.1) * 0.35
   })
   return <primitive object={water} />

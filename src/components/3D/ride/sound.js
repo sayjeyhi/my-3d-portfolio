@@ -1,4 +1,4 @@
-/** The sounds of the ride are made here. Only the voices of the people are audio files. */
+/** The sounds of the ride are made here. Only the voices of the people and the trams are audio files. */
 let audio
 let output
 let wind, tyres, rain
@@ -18,6 +18,7 @@ export function startSound() {
     rain = createWind(true)
     rain.filter.type = 'highpass'
     rain.filter.frequency.value = 1500
+    loadTrams()
     document.addEventListener('visibilitychange', () =>
       document.hidden ? audio.suspend() : audio.resume()
     )
@@ -164,6 +165,71 @@ export function updateVoices({ matrixWorld: { elements: m } }) {
     const now = audio.currentTime
     gain.gain.setTargetAtTime(1 / (1 + (distance / 4.5) ** 2), now, 0.02)
     side.pan.setTargetAtTime((0.7 * (x * m[0] + z * m[2])) / distance, now, 0.05)
+  }
+}
+
+/** This many of the closest trams make a sound. */
+const HEARD_TRAMS = 2
+/** Seconds of the loop in the file. The file has the start of the loop once more after its end. */
+const [TRAM_START, TRAM_LOOP] = [0.2, 11.5]
+/** A tram is half as loud at this distance, and nobody hears it at the other one, in metres. */
+const [TRAM_NEAR, TRAM_FAR] = [9, 90]
+const TRAM_VOLUME = 0.5
+let tramSounds = []
+
+/** Wheels on the rails and a bell, in an endless loop for each tram that somebody can hear. */
+function loadTrams() {
+  fetch('/audio/tram.mp3')
+    .then(answer => (answer.ok ? answer.arrayBuffer() : Promise.reject(answer.status)))
+    .then(data => audio.decodeAudioData(data))
+    .then(buffer => {
+      tramSounds = Array.from({ length: HEARD_TRAMS }, (_, i) => {
+        const source = audio.createBufferSource()
+        const loopEnd = TRAM_START + TRAM_LOOP
+        Object.assign(source, { buffer, loop: true, loopStart: TRAM_START, loopEnd })
+        const gain = audio.createGain()
+        gain.gain.value = 0
+        const side = audio.createStereoPanner()
+        source.connect(gain).connect(side).connect(output)
+        // Not the same bell at the same time
+        source.start(0, TRAM_START + (i * TRAM_LOOP) / HEARD_TRAMS)
+        return { gain, side, tram: null }
+      })
+    })
+    // The trams also drive without their sound
+    .catch(() => {})
+}
+
+/** How loud a tram is, 0 to 1. `metres` is the distance to its closest car. A tram that waits only hums. */
+export function tramVolume(metres, speed) {
+  const near = 1 / (1 + (metres / TRAM_NEAR) ** 2)
+  const fade = Math.min(1, Math.max(0, (TRAM_FAR - metres) / 30))
+  return near * fade * (0.2 + 0.8 * Math.min(1, speed / 5))
+}
+
+/** Call it every frame. `trams` have { cars: [{ x, z }], speed }. Their sound comes from their side. */
+export function updateTrams(trams, { matrixWorld: { elements: m } }, isOutside) {
+  if (!tramSounds.length) return
+  const heard = trams
+    .map(tram => {
+      const places = tram.cars.map(({ x, z }) => [x - m[12], z - m[14]])
+      const [x, z] = places.reduce((a, b) => (Math.hypot(...b) < Math.hypot(...a) ? b : a))
+      return { tram, x, z, metres: Math.hypot(x, z) }
+    })
+    .sort((a, b) => a.metres - b.metres)
+    .slice(0, HEARD_TRAMS)
+  // A tram keeps its sound as long as it is one of the closest
+  const free = tramSounds.filter(sound => !heard.some(({ tram }) => tram === sound.tram))
+  const now = audio.currentTime
+  for (const { tram, x, z, metres } of heard) {
+    let sound = tramSounds.find(other => other.tram === tram)
+    if (!sound) {
+      sound = free.pop()
+      sound.tram = tram
+    }
+    const volume = TRAM_VOLUME * tramVolume(metres, tram.speed) * (isOutside ? 1 : 0.15)
+    sound.gain.gain.setTargetAtTime(volume, now, 0.12)
+    sound.side.pan.setTargetAtTime((0.7 * (x * m[0] + z * m[2])) / (metres || 1), now, 0.12)
   }
 }
 

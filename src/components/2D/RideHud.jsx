@@ -13,14 +13,15 @@ import {
 import { formatTime, isComplete, TULIPS } from '@/components/3D/ride/game'
 import { bike, goToStart, journey, ringBell, startWalk } from '@/components/3D/ride/journey'
 import { answer } from '@/components/3D/ride/chat'
-import { angleAt, nameAt, STOPS } from '@/components/3D/ride/map'
+import { nameAt, STOPS } from '@/components/3D/ride/map'
 import { nearMiss } from '@/components/3D/ride/nearMiss'
 import { muteSound, playFinish, startSound } from '@/components/3D/ride/sound'
 import { changeCamera } from '@/components/3D/useControls'
 import { isTouchDevice } from '@/loading'
+import { CityMap } from './CityMap'
 import { ContactLinks } from './Contact'
 import { Dialog } from './Dialog'
-import { MiniMap } from './MiniMap'
+import { MiniMap, NextStop } from './MiniMap'
 import { Books } from './Resume/Books.jsx'
 import { Projects } from './Resume/Projects'
 import { Talks } from './Resume/Talks'
@@ -43,6 +44,7 @@ const PANELS = {
 }
 const BADGE = 'rounded-xl bg-black/60 text-white backdrop-blur-sm'
 const FINISH = 'finish'
+const MAP = 'map'
 
 /** Everything on top of the 3D scene that belongs to the trip: hints, stops, panels and the black screen. */
 export function RideHud() {
@@ -75,6 +77,18 @@ export function RideHud() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [nearStop, isCovered])
 
+  // N opens the large map
+  useEffect(() => {
+    if (phase !== 'ride' || isCovered) return
+    const handleKeyDown = event => {
+      const isShortcut = event.metaKey || event.ctrlKey || event.altKey || event.repeat
+      if (isShortcut || event.target.closest?.('input, textarea')) return
+      if (event.code === 'KeyN') setPanel(MAP)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [phase, isCovered])
+
   // The last tulip or the last stop ends the game, when no panel is open
   useEffect(() => {
     if (panel || game.isFinished || !isComplete(game)) return
@@ -102,7 +116,11 @@ export function RideHud() {
       {phase === 'ride' && !isCovered && (
         <>
           <RideHint />
-          {isTouchDevice ? <ShortStatus game={game} /> : <Status game={game} />}
+          {isTouchDevice ? (
+            <ShortStatus game={game} openMap={() => setPanel(MAP)} />
+          ) : (
+            <Status game={game} />
+          )}
           {replies ? <Dialogue caption={caption} replies={replies} /> : <Caption text={caption} />}
           {!replies && !isTouchDevice && <Speed />}
           <NearMiss />
@@ -127,6 +145,7 @@ export function RideHud() {
         <TouchSettings isRiding={phase === 'ride'} />
       )}
       {PANELS[panel] && <Panel key={panel} name={panel} onClose={() => setPanel(null)} />}
+      {panel === MAP && <CityMap tulips={game.tulips} onClose={() => setPanel(null)} />}
       {panel === FINISH && <Finish seconds={game.seconds} onClose={() => setPanel(null)} />}
     </>
   )
@@ -144,6 +163,7 @@ const KEYS = [
   ['W A S D', 'Ride'],
   ['Space', 'Brake'],
   ['C', 'Camera'],
+  ['N', 'Map'],
   ['H', 'All controls']
 ]
 /** All keys, for the list that opens with H. */
@@ -154,6 +174,7 @@ const ALL_KEYS = [
   ['V', 'Hold to ride with no hands'],
   ['B', 'Bell'],
   ['C', 'Camera'],
+  ['N', 'Large map'],
   ['M', 'Mute or unmute'],
   ['R', 'Start again'],
   ['Drag', 'Look around'],
@@ -318,12 +339,9 @@ function NearMiss() {
 }
 
 /** Turn of the arrow to a stop, 0 is straight ahead, and the distance in metres. */
-function wayTo({ shop, v }) {
-  const [du, dv] = [shop - bike.u, v - bike.v]
-  return {
-    angle: bike.heading - angleAt(bike.u) - Math.atan2(du, dv),
-    distance: Math.hypot(du, dv)
-  }
+function wayTo({ door: [x, z] }) {
+  const [dx, dz] = [x - bike.x, z - bike.z]
+  return { angle: bike.heading - Math.atan2(dx, dz), distance: Math.hypot(dx, dz) }
 }
 
 const Arrow = ({ color }) => (
@@ -334,7 +352,7 @@ const Arrow = ({ color }) => (
 )
 
 /** One line for a phone: the tulips and the closest shop that is not visited yet. */
-function ShortStatus({ game }) {
+function ShortStatus({ game, openMap }) {
   const [name, setName] = useState(null)
   const row = useRef()
   useEffect(() => {
@@ -370,6 +388,13 @@ function ShortStatus({ game }) {
           <span className="w-10 text-right tabular-nums" />
         </span>
       )}
+      <button
+        type="button"
+        onClick={openMap}
+        className="skip-squircle pointer-events-auto h-12 border-l border-white/25 pl-3"
+      >
+        Map
+      </button>
     </section>
   )
 }
@@ -437,8 +462,11 @@ function Status({ game }) {
           <span className="tabular-nums">{formatTime(game.seconds)}</span>
         </p>
         <div className="flex items-center gap-4">
-          <MiniMap tulips={game.tulips} />
-          <PlaceName />
+          <MiniMap tulips={game.tulips} visited={game.stops} />
+          <div>
+            <PlaceName />
+            <NextStop visited={game.stops} />
+          </div>
         </div>
       </section>
     </>
@@ -446,10 +474,10 @@ function Status({ game }) {
 }
 
 function PlaceName() {
-  const [[street, around], setPlace] = useState(() => nameAt(bike.u, bike.v))
+  const [[street, around], setPlace] = useState(() => nameAt(bike.x, bike.z))
   useEffect(() => {
     const timer = setInterval(() => {
-      const next = nameAt(bike.u, bike.v)
+      const next = nameAt(bike.x, bike.z)
       setPlace(old => (old.join() === next.join() ? old : next))
     }, 300)
     return () => clearInterval(timer)
@@ -515,7 +543,7 @@ function Settings({ isRiding }) {
           aria-label="Show all controls (H)"
           onClick={handle(() => setIsHelpOpen(!isHelpOpen))}
         >
-          <Icon path="M9 9.2a3 3 0 1 1 4.4 2.6c-.9.5-1.4 1.1-1.4 2.2M12 17.6h.01" />
+          <GamepadIcon />
         </button>
       )}
       {isRiding && isHelpOpen && !isTouchDevice && <Controls />}
@@ -523,15 +551,14 @@ function Settings({ isRiding }) {
   )
 }
 
-const Icon = ({ path }) => (
-  <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+/** Icon from Teenyicons by smhmd: https://github.com/teenyicons/teenyicons/blob/master/LICENSE */
+const GamepadIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 15 15" aria-hidden="true">
     <path
-      d={path}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      fill="currentColor"
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M0 5.5A3.5 3.5 0 0 1 3.5 2h8A3.5 3.5 0 0 1 15 5.5v4.528a2.972 2.972 0 0 1-5.63 1.329L9.19 11H5.809l-.179.357A2.972 2.972 0 0 1 0 10.027zM4 8V7H3V6h1V5h1v1h1v1H5v1zm6 0H9V7h1zm1-2h1V5h-1z"
     />
   </svg>
 )

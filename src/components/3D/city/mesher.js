@@ -1,5 +1,4 @@
 import { BufferGeometry, Color, Float32BufferAttribute, ShapeUtils, Vector2 } from 'three'
-import { angleAt, bend } from '../ride/map'
 
 const colors = new Map()
 const toColor = value => {
@@ -199,16 +198,8 @@ export function createMesher() {
   return {
     /** Tools in world space. */
     world: tools((x, y, z) => [x, y, z]),
-    /** Tools in the street plan: x is u, z is v. Long faces need cuts to follow the curve. */
-    plan: tools((u, y, v) => {
-      const [x, z] = bend(u, v)
-      return [x, y, z]
-    }),
-    /** Tools for a straight model that stands at a point of the plan. */
-    standing: (u, v, turn = 0, y = 0) => {
-      const [x, z] = bend(u, v)
-      return tools((a, b, c) => [a, b, c]).at(x, y, z, turn + angleAt(u))
-    },
+    /** Tools for a model that stands at a place of the map. */
+    standing: (x, z, turn = 0, y = 0) => tools((a, b, c) => [a, b, c]).at(x, y, z, turn),
     build: () =>
       Object.fromEntries(
         Object.entries(buffers).map(([name, buffer]) => {

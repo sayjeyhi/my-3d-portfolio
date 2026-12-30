@@ -1,7 +1,10 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { angleAt, bend, CROSSINGS, END, WATER_Y } from '../ride/map'
+import { getCity, WATER_Y } from '../ride/map'
 import { shared } from '../ride/journey'
+import { cabins, TRAMS } from './cabins'
+import { Instances } from './Instances'
+import { createLine } from './lines'
 import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
 import { createRandom } from './random'
@@ -272,57 +275,112 @@ function addTourBoat(tools) {
   )
 }
 
+/** Shapes of the boats at the walls: kind, how many different ones, and what builds one. */
+const PARKED = [
+  ['sloop', 6, addSloop],
+  ['house', 3, addHouseboat],
+  ['tour', 1, addTourBoat]
+]
+const [SPEED, TURN_SECONDS] = [1.9, 14]
+/** The water in a sloop is lower than its benches: height of the feet of the people in it. */
+const SLOOP_FLOOR = 0.11
+/** Seconds that a tour has sailed when the visit starts, so one comes along the house soon. */
+const HEAD_START = 25
+
+/** Place on a way there and back after some seconds: metres along the way, and the turn of the boat. */
+function sail(time, length) {
+  const cross = length / SPEED
+  const part = time % (2 * (cross + TURN_SECONDS))
+  const isBack = part > cross + TURN_SECONDS
+  const own = isBack ? part - cross - TURN_SECONDS : part
+  const at = Math.min(own * SPEED, length)
+  const t = Math.max(0, own - cross) / TURN_SECONDS
+  return {
+    at: isBack ? length - at : at,
+    turn: (isBack ? Math.PI : 0) + Math.PI * t * t * (3 - 2 * t)
+  }
+}
+
+/** Boats at the walls of the canals, and some that sail. */
 export function Boats() {
   const materials = useCityMaterials()
-  const tour = useRef([])
-  const [parked, moving] = useMemo(() => {
+  const sailing = useRef([])
+  const [parked, shapes, ways] = useMemo(() => {
     const random = createRandom(77)
-    const mesher = createMesher()
-    for (const [v, turn] of [
-      [9.1, 0],
-      [19.4, Math.PI]
-    ]) {
-      let u = -END - 20
-      while (u < END + 20) {
-        const isHouse = random.chance(0.3)
-        const length = isHouse ? 16.5 : 7.4
-        const middle = u + length / 2
-        if (CROSSINGS.every(crossing => Math.abs(crossing - middle) > length / 2 + 5)) {
-          const inward = v < 14 ? 0.7 : -0.7
-          const tools = mesher.standing(middle, isHouse ? v + inward : v, turn, WATER_Y)
-          isHouse ? addHouseboat(tools, random) : random.chance(0.8) && addSloop(tools, random)
-        }
-        u += length + random.between(0.4, 4)
-      }
+    const { boats, boatWays } = getCity()
+    const build = add => {
+      const mesher = createMesher()
+      add(mesher.world, random)
+      return Object.entries(mesher.build())
     }
-    const boat = createMesher()
-    addTourBoat(boat.world)
-    return [mesher.build(), boat.build()]
+    const parked = PARKED.flatMap(([kind, count, add]) => {
+      const places = boats
+        .filter(([name]) => name === kind)
+        .map(([, x, z, turn]) => [x, z, turn, 1, WATER_Y])
+      return Array.from({ length: count }, (_, n) => ({
+        key: `${kind}${n}`,
+        places: places.filter((_, i) => i % count === n),
+        parts: build(add)
+      }))
+    })
+    const kinds = boatWays.map(({ kind }) => kind)
+    return [
+      parked,
+      { sloop: build(addSloop), tour: build(addTourBoat) },
+      boatWays.map(({ kind, points }, i) => ({
+        kind,
+        line: createLine(points),
+        /** Number of this boat between the sloops, for the people in it. */
+        sloop: kinds.slice(0, i).filter(other => other === 'sloop').length
+      }))
+    ]
   }, [])
 
   useFrame(() => {
     const time = shared.uTime.value
-    tour.current.forEach((group, i) => {
-      if (!group) return
-      const length = 2 * (END + 40)
-      const forward = i === 0
-      const way = ((time * 1.9 + i * 130) % length) - length / 2
-      const u = forward ? way : -way
-      const v = 14.5
-      const [x, z] = bend(u, v)
-      group.position.set(x, WATER_Y + 0.03 * Math.sin(time * 1.1), z)
-      group.rotation.y = angleAt(u) + (forward ? 0 : Math.PI)
+    ways.forEach(({ kind, line, sloop }, i) => {
+      const { at, turn } = sail(time + HEAD_START + i * 31, line.length)
+      const place = line.placeAt(at, 6)
+      const y = WATER_Y + 0.03 * Math.sin(time * 1.1 + i)
+      const heading = place.turn - Math.PI / 2 + turn
+      sailing.current[i].position.set(place.x, y, place.z)
+      sailing.current[i].rotation.y = heading
+      if (kind === 'sloop')
+        Object.assign(cabins[TRAMS * 3 + sloop] ?? {}, {
+          x: place.x,
+          y: y + SLOOP_FLOOR,
+          z: place.z,
+          turn: heading
+        })
     })
   })
 
-  const draw = parts =>
-    Object.entries(parts).map(([name, geometry]) => (
-      <mesh key={name} geometry={geometry} material={materials[name]} castShadow receiveShadow />
-    ))
   return (
     <>
-      {draw(parked)}
-      <group ref={group => (tour.current[0] = group)}>{draw(moving)}</group>
+      {parked.flatMap(({ key, places, parts }) =>
+        parts.map(([name, geometry]) => (
+          <Instances
+            key={key + name}
+            places={places}
+            geometry={geometry}
+            material={materials[name]}
+            reach={130}
+          />
+        ))
+      )}
+      {ways.map(({ kind }, i) => (
+        <group key={i} ref={group => (sailing.current[i] = group)}>
+          {shapes[kind].map(([name, geometry]) => (
+            <mesh
+              key={name}
+              geometry={geometry}
+              material={materials[name]}
+              castShadow
+              receiveShadow
+            />
+          ))}
+        </group>
+      ))}
     </>
   )
 }

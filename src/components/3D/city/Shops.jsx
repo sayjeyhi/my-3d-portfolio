@@ -1,19 +1,18 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { DoubleSide, MeshStandardMaterial, Shape } from 'three'
-import { bend, STOPS, STOP_WIDTH } from '../ride/map'
+import { STOPS } from '../ride/map'
 import { shared } from '../ride/journey'
 import { createMesher } from './mesher'
 import { BookStand } from './BookStand'
-import { ROWS } from './streets'
 
 const WHITE = '#ffffff'
 const DARK = '#1d2126'
 
 /** Flags and lamps that show from far away that this house is special. */
-function buildFront(tools, color) {
+function buildFront(tools, color, width) {
   const { box, pipe, quad } = tools
-  const half = STOP_WIDTH / 2
+  const half = width / 2
   for (const side of [-1, 1]) {
     // Banner from the first floor to the third floor
     const x = side * (half - 0.12)
@@ -69,7 +68,7 @@ function buildFront(tools, color) {
   }
   // Letters of light around the sign
   for (let i = 0; i <= 16; i++) {
-    const x = -half + 0.25 + ((STOP_WIDTH - 0.5) * i) / 16
+    const x = -half + 0.25 + ((width - 0.5) * i) / 16
     for (const y of [3.13, 4.34])
       box('glow', [x - 0.04, y - 0.04, 0.1], [x + 0.04, y + 0.04, 0.18], '#fff1c4', 'f')
   }
@@ -128,15 +127,15 @@ function PlaceBeacon({ position, phase }) {
 /** The shops with the content: banners, lamps and a light on the street. */
 export function Shops() {
   const [shops, materials] = useMemo(() => {
-    const found = Object.entries(STOPS).map(([name, { shop, color, v }]) => {
-      const [front, turn] = ROWS.find(row => row[2] === name)
+    const found = Object.entries(STOPS).map(([name, { front, door, color }]) => {
+      const [x, z, turn, width] = front
       const mesher = createMesher()
-      buildFront(mesher.standing(shop, front, turn), color)
+      buildFront(mesher.standing(x, z, turn), color, width)
       return {
         name,
-        row: [shop, front, turn],
+        place: [x, z, turn],
         front: mesher.build(),
-        stop: bend(shop, v)
+        door
       }
     })
     const paint = options =>
@@ -159,14 +158,14 @@ export function Shops() {
     ]
   }, [])
 
-  return shops.map(({ name, row, front, stop }, i) => (
+  return shops.map(({ name, place, front, door }, i) => (
     <group key={name}>
       {Object.entries(front).map(([part, geometry]) => (
         <mesh key={part} geometry={geometry} material={materials[part]} castShadow receiveShadow />
       ))}
-      <PlaceBeacon position={stop} phase={i * 1.8} />
+      <PlaceBeacon position={door} phase={i * 1.8} />
       {/* In front of the shop window, which is left of the door */}
-      {name === 'books' && <BookStand place={row} x={-0.65} />}
+      {name === 'books' && <BookStand place={place} x={-0.65} />}
     </group>
   ))
 }

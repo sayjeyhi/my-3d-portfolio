@@ -62,7 +62,11 @@ export const Menu = () => {
       />
       <div
         className={`z-10 pointer-events-auto fixed top-0 right-0 bottom-0 max-h-[100vh] bg-gray-50 rounded-none transition-all overflow-hidden flex flex-col justify-between
-      ${menuOpened ? 'w-full md:w-80 md:shadow-[0_0_60px_10px_rgba(255,255,255,0.35)]' : 'invisible w-0'}`}
+      ${
+        menuOpened
+          ? 'w-full md:w-80 md:shadow-[0_0_60px_10px_rgba(255,255,255,0.35)]'
+          : 'invisible w-0'
+      }`}
       >
         <div className="mt-10 mb-10 flex align-center justify-center">
           <DepthAvatar

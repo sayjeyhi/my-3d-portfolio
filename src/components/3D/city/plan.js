@@ -1,40 +1,51 @@
 import { MathUtils, SplineCurve, Vector2 } from 'three'
-import { NORTH } from '../geography.js'
-import { angleAt, HORIZON, RADIUS, unbend } from '../ride/map.js'
+import { frame, LANDMARKS } from '../ride/map.js'
 import { createRandom } from './random.js'
 
 /**
- * Plan of Amsterdam around the streets of the ride, in metres. The colours of the land and the places of the
- * buildings both come from here, so no building can stand in the water.
+ * Plan of Amsterdam around the real map of the ride, in metres. Only the dive shows it, and it is simple. The colours
+ * of the land and the places of the buildings both come from here, so no building can stand in the water.
  *
- * The rings of canals have one middle, the Dam. From there `e` runs to the east and `n` to the north. The river IJ
- * closes the rings in the north. `a` is the angle around the Dam: 0 in the south, positive to the east.
+ * The rings of canals have one middle, the Dam. From there `n` runs to Central Station and the river IJ, which closes
+ * the rings, and `e` runs to the right of it. `a` is the angle around the Dam: 0 away from the river, positive to `e`.
  */
-const EAST = { x: -NORTH.z, z: NORTH.x }
-const SOUTH_TURN = Math.atan2(-NORTH.x, -NORTH.z)
+const DAM = LANDMARKS.find(({ name }) => name === 'Royal Palace')
+const UP = { x: Math.sin(frame.turn), z: -Math.cos(frame.turn) }
+const RIGHT = { x: -UP.z, z: UP.x }
+const DOWN_TURN = Math.atan2(-UP.x, -UP.z)
+/** Distance from the Dam to the houses at the Singel. */
+const RADIUS = 325
 /** The rings are circles up to this angle on both sides. Then they go straight on to the river. */
 const BEND_END = 1.9
 const [LEG_E, LEG_N] = [Math.sin(BEND_END), -Math.cos(BEND_END)]
 
-const toDam = (x, z) => [x * EAST.x + (z + RADIUS) * EAST.z, x * NORTH.x + (z + RADIUS) * NORTH.z]
-const fromDam = (e, n) => [e * EAST.x + n * NORTH.x, e * EAST.z + n * NORTH.z - RADIUS]
+const toDam = (x, z) => {
+  const [dx, dz] = [x - DAM.x, z - DAM.z]
+  return [dx * RIGHT.x + dz * RIGHT.z, dx * UP.x + dz * UP.z]
+}
+const fromDam = (e, n) => [DAM.x + e * RIGHT.x + n * UP.x, DAM.z + e * RIGHT.z + n * UP.z]
+/** The real map covers this part. There is nothing of the plan in it. */
+const isInRide = (x, z) => frame.isInside(x, z, -frame.margin - 12)
 const polar = (a, r) => [Math.sin(a) * r, -Math.cos(a) * r]
 
 const RIVER_HALF = 88
-/** Middle of the IJ, as a distance to the north. */
-const RIVER = { n: 232, curve: [45, 520], wave: [15, 260] }
+/** Middle of the IJ, right behind the real map. */
+const RIVER = {
+  n: frame.toFrame(DAM.x, DAM.z)[1] + frame.half[1] + frame.margin + RIVER_HALF - 25,
+  curve: [45, 520],
+  wave: [15, 260]
+}
 const riverAt = e =>
   RIVER.n +
   RIVER.curve[0] * (1 - Math.cos(e / RIVER.curve[1])) +
   RIVER.wave[0] * Math.sin(e / RIVER.wave[1])
 
-/** Canals around the Dam: [distance to the front of quay A, half of the width]. The third is the canal of the ride. */
-const RIDE_RING = [14.5, 7]
+/** Canals around the Dam: [distance to the front of quay A, half of the width]. The fourth is the Singel. */
 const RINGS = [
   [-160, 4.5],
   [-118, 4.5],
   [-76, 4.5],
-  RIDE_RING,
+  [14.5, 7],
   [108, 4.5],
   [150, 4.5],
   [192, 4.5],
@@ -56,19 +67,11 @@ const bends = (points, parts) =>
     .map(({ x, y }) => [x, y])
 /** Straight pieces of water: { from: [e, n], to: [e, n], half of the width }. */
 const PIECES = [
-  // Damrak
-  ...line(
-    [
-      [0, 22],
-      [0, 84]
-    ],
-    6
-  ),
   // The Amstel. It is narrow in the old city
-  ...line(bends([polar(1.0, 118), polar(1.08, 200), polar(1.16, 330), polar(1.12, 480)], 6), 11),
+  ...line(bends([polar(1.0, 203), polar(1.08, 285), polar(1.16, 415), polar(1.12, 565)], 6), 11),
   ...line(
     bends(
-      [polar(1.12, 480), polar(1.17, 640), polar(1.05, 860), polar(1.13, 1120), polar(1.04, 1500)],
+      [polar(1.12, 565), polar(1.17, 700), polar(1.05, 860), polar(1.13, 1120), polar(1.04, 1500)],
       14
     ),
     17
@@ -77,43 +80,40 @@ const PIECES = [
   // Canal and docks on the north side of the river
   ...line(
     [
-      [10, 300],
-      [60, 620],
-      [-30, 900],
-      [40, 1400]
+      [10, RIVER.n + 68],
+      [60, RIVER.n + 390],
+      [-30, RIVER.n + 670],
+      [40, RIVER.n + 1170]
     ],
     10
   ),
   ...line(
     [
-      [-430, 340],
-      [-400, 480]
+      [-430, RIVER.n + 108],
+      [-400, RIVER.n + 248]
     ],
     16
   ),
   ...line(
     [
-      [390, 340],
-      [360, 470]
+      [390, RIVER.n + 108],
+      [360, RIVER.n + 238]
     ],
     14
   )
 ]
 /** Parks, as lines with round ends. The first is the long Vondelpark. */
 const PARKS = [
-  { from: polar(-0.48, 570), to: polar(-0.5, 960), half: 48 },
-  { from: polar(-1.52, 610), to: polar(-1.56, 730), half: 44 },
-  { from: polar(-1.07, 930), to: polar(-1.02, 1050), half: 75 },
-  { from: polar(0.78, 640), to: polar(0.86, 690), half: 52 },
-  { from: polar(0.13, 620), to: polar(0.17, 650), half: 26 },
-  { from: polar(0.68, 1010), to: polar(0.76, 1060), half: 80 },
-  { from: polar(1.62, 850), to: polar(1.6, 960), half: 70 },
-  { from: [170, 520], to: [220, 680], half: 62 },
-  { from: [-620, 640], to: [-560, 720], half: 80 }
+  { from: polar(-0.48, 655), to: polar(-0.5, 1045), half: 48 },
+  { from: polar(-1.52, 695), to: polar(-1.56, 815), half: 44 },
+  { from: polar(-1.07, 1015), to: polar(-1.02, 1135), half: 75 },
+  { from: polar(0.78, 725), to: polar(0.86, 775), half: 52 },
+  { from: polar(0.13, 705), to: polar(0.17, 735), half: 26 },
+  { from: polar(0.68, 1095), to: polar(0.76, 1145), half: 80 },
+  { from: polar(1.62, 935), to: polar(1.6, 1045), half: 70 },
+  { from: [170, RIVER.n + 288], to: [220, RIVER.n + 448], half: 62 },
+  { from: [-620, RIVER.n + 408], to: [-560, RIVER.n + 488], half: 80 }
 ]
-
-/** The station stands at the river and closes the middle: half of its length, and [from, to] to the north. */
-const STATION = { half: 34, n: [98, 122] }
 
 /** Distance from a point to a line with round ends, less than 0 inside. */
 function pieceGap({ from, to, half }, e, n) {
@@ -144,10 +144,6 @@ export function waterGap(x, z) {
 }
 
 const parkGap = (x, z) => Math.min(...PARKS.map(park => pieceGap(park, ...toDam(x, z))))
-const isStation = (x, z) => {
-  const [e, n] = toDam(x, z)
-  return Math.abs(e) < STATION.half + 4 && n > STATION.n[0] - 4 && n < STATION.n[1] + 4
-}
 
 const float = value => value.toFixed(3)
 const pieceCode = ({ from, to, half }) =>
@@ -160,10 +156,11 @@ export const PLAN_SHADER = `
     return distance(p, from + way * clamp(dot(p - from, way) / dot(way, way), 0.0, 1.0)) - width;
   }
   vec2 toDam(vec2 place) {
-    vec2 p = place + vec2(0.0, ${float(RADIUS)});
-    return vec2(dot(p, vec2(${float(EAST.x)}, ${float(EAST.z)})), dot(p, vec2(${float(
-      NORTH.x
-    )}, ${float(NORTH.z)})));
+    vec2 p = place - vec2(${float(DAM.x)}, ${float(DAM.z)});
+    return vec2(
+      dot(p, vec2(${float(RIGHT.x)}, ${float(RIGHT.z)})),
+      dot(p, vec2(${float(UP.x)}, ${float(UP.z)}))
+    );
   }
   float waterGap(vec2 dam) {
     float river = dam.y - (${float(RIVER.n)} + ${float(
@@ -213,16 +210,6 @@ export const TERRACE = [
   [-10, 10]
 ]
 const HOUSE_STEP = 6.5
-/** Fronts of the streets of the ride that go on where the near city ends: [v, turn]. */
-const RIDE_ROWS = [
-  [0, 0],
-  [-22, Math.PI],
-  [-30, 0],
-  [29, Math.PI],
-  [51, 0],
-  [63, Math.PI]
-]
-
 /** Rows of canal houses along the rings: [x, z, turn, height], each with its front to a canal. */
 export function placeBelt() {
   const random = createRandom(61)
@@ -230,49 +217,36 @@ export function placeBelt() {
   const add = (e, n, turn) => {
     const [x, z] = fromDam(e, n)
     const isFree = footprint(x, z, turn, ...HOUSE).every(
-      ([px, pz]) => waterGap(px, pz) > 3 && !isStation(px, pz)
+      ([px, pz]) => waterGap(px, pz) > 3 && !isInRide(px, pz)
     )
     if (isFree) houses.push([x, z, turn, random.between(0.85, 1.12)])
   }
-  const rows = RINGS.filter(ring => ring !== RIDE_RING && RADIUS + ring[0] < BELT_END).flatMap(
-    ([v, half]) => [
-      [v - half - 4, 0],
-      [v + half + 4, Math.PI]
-    ]
-  )
-  for (const [v, turn] of [...rows, ...RIDE_ROWS]) {
-    const isRide = RIDE_ROWS.some(row => row[0] === v)
+  const rows = RINGS.filter(ring => RADIUS + ring[0] < BELT_END).flatMap(([v, half]) => [
+    [v - half - 4, 0],
+    [v + half + 4, Math.PI]
+  ])
+  for (const [v, turn] of rows) {
     const r = RADIUS + v
     // The narrow side of a house is on the inside of the curve
     const step = HOUSE_STEP / Math.min(r, turn ? r : r - 9)
     for (let a = -BEND_END + step / 2; a < BEND_END; a += step) {
-      if (isRide && Math.abs(a + SOUTH_TURN) < angleAt(HORIZON) + step / 2) continue
       // Close to the Dam only each second street goes on
       const spoke = r < 150 ? 2 * SPOKE : SPOKE
       if (Math.abs(a - spoke * Math.round(a / spoke)) * r < 7) continue
-      add(...polar(a, r), a + SOUTH_TURN + turn)
+      add(...polar(a, r), a + DOWN_TURN + turn)
     }
     for (const side of [-1, 1]) {
-      for (let t = HOUSE_STEP; t < 400; t += HOUSE_STEP) {
+      for (let t = HOUSE_STEP; t < 1300; t += HOUSE_STEP) {
         const [e, n] = [side * (LEG_E * r - LEG_N * t), LEG_N * r + LEG_E * t]
         if (n > riverAt(e) - RIVER_HALF || side * e < 0) break
-        add(e, n, side * BEND_END + SOUTH_TURN + turn)
+        add(e, n, side * BEND_END + DOWN_TURN + turn)
       }
     }
   }
-  // Both sides of the Damrak
-  for (const side of [-1, 1])
-    for (let n = 28; n < 82; n += HOUSE_STEP) add(side * 11, n, SOUTH_TURN - (side * Math.PI) / 2)
   return houses
 }
 
-/** A place for `Instances`, which uses the plan of the ride. */
-export function toRide([x, z, turn, size], raised = 0) {
-  const [u, v] = unbend(x, z)
-  return [u, v, turn - angleAt(u), size, raised]
-}
-
-/** About the radius of the city, in metres from the middle of the ride. */
+/** About the radius of the city, in metres from the Dam. */
 const CITY = 1500
 
 /**
@@ -293,7 +267,7 @@ const NEIGHBOURHOODS = (() => {
       e,
       n,
       // Close to the belt the streets look to the middle, as in the real city. Further out anything goes.
-      turn: a + SOUTH_TURN + random.between(-0.25, 0.25) + outside * random.between(-1.2, 1.2),
+      turn: a + DOWN_TURN + random.between(-0.25, 0.25) + outside * random.between(-1.2, 1.2),
       row: random.between(28, 38),
       column: random.between(86, 104),
       isBuilt: random.next() > outside * 0.85,
@@ -390,6 +364,7 @@ export function placeDistricts() {
         return (
           insideOf(index, e, n) > 5 &&
           isAfterBelt(e, n) &&
+          !isInRide(px, pz) &&
           waterGap(px, pz) > 6 &&
           parkGap(px, pz) > 7 &&
           roadGap(e, n) > 3
@@ -415,10 +390,8 @@ export function placeDistricts() {
 
   const plant = (e, n, gap) => {
     const [x, z] = fromDam(e, n)
-    // The near streets have trees of their own
-    const [u, v] = unbend(x, z)
-    if (Math.abs(u) < HORIZON + 5 && v > -70 && v < 102) return
-    if (waterGap(x, z) > gap && !isStation(x, z)) trees.push([x, z])
+    // The real map has trees of its own
+    if (!isInRide(x, z) && waterGap(x, z) > gap) trees.push([x, z])
   }
   for (const { from, to, half } of PARKS) {
     const length = Math.hypot(to[0] - from[0], to[1] - from[1])
@@ -440,48 +413,6 @@ export function placeDistricts() {
     }
   }
   return { blocks, trees }
-}
-
-/** The station and the palace on the Dam. `standing` gives tools that look to the north. */
-export function addLandmarks(at) {
-  const tools = at(...fromDam(0, 0), SOUTH_TURN + Math.PI)
-  const { box, pipe } = tools
-  const [brick, stone, roof] = ['#8a4632', '#cdbf9f', '#6f7f86']
-  const [from, to] = STATION.n
-  const { half } = STATION
-  // Long front with two towers, and the round roofs over the tracks
-  box('stone', [-half, -2, from], [half, 11, from + 8], brick, 'b')
-  box('stone', [-9, -2, from - 2], [9, 16, from + 8], brick, 'b')
-  for (const x of [-10, 10])
-    box('stone', [x - 2.5, -2, from - 3], [x + 2.5, 24, from + 3], brick, 'b')
-  for (const z of [from + 12, to - 4])
-    pipe(
-      'stone',
-      [
-        [-half - 0.1, 3, z],
-        [-half, 3, z],
-        [half, 3, z],
-        [half + 0.1, 3, z]
-      ],
-      [0, 5.5, 5.5, 0],
-      roof,
-      16
-    )
-  // Palace
-  box('stone', [-22, -2, -14], [22, 17, 12], stone, 'b')
-  box('stone', [-20, 17, -12], [20, 20, 10], roof, 'b')
-  box('stone', [-4, 20, -5], [4, 25, 3], stone, 'b')
-  pipe(
-    'stone',
-    [
-      [0, 25, -1],
-      [0, 29, -1],
-      [0, 32, -1]
-    ],
-    [4, 3, 0],
-    roof,
-    12
-  )
 }
 
 /** Size of the map of the town, in metres on each side of the middle, and in pixels. */
@@ -556,4 +487,26 @@ export function bakeTown(blocks, houses) {
     data[p * 4 + 3] = 255
   }
   return data
+}
+
+/** Rows of simple houses around the map, so a street or a canal at its edge does not end in the sky. */
+export function placeEdge() {
+  const random = createRandom(61)
+  const { half, margin, fromFrame } = frame
+  const middle = fromFrame(0, 0)
+  const houses = []
+  for (const axis of [0, 1])
+    for (const side of [-1, 1]) {
+      const out = side * (half[axis] + margin - 1)
+      const inward = fromFrame(...(axis ? [0, -side] : [-side, 0]))
+      const turn = Math.atan2(inward[0] - middle[0], inward[1] - middle[1])
+      const long = half[1 - axis] + margin
+      for (let along = -long; along < long; along += 6.4) {
+        const [x, z] = fromFrame(...(axis ? [along, out] : [out, along]))
+        // Only the river behind the station stays open. At the end of a canal there is a house too
+        const isAtRiver = axis === 1 && side < 0
+        if (!isAtRiver || waterGap(x, z) > 2) houses.push([x, z, turn, random.between(1, 1.15)])
+      }
+    }
+  return houses
 }

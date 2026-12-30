@@ -1,13 +1,20 @@
 import { useMemo } from 'react'
+import { useFrame } from '@react-three/fiber'
 import {
   BufferGeometry,
   CanvasTexture,
   Float32BufferAttribute,
+  Matrix4,
   MeshStandardMaterial,
+  Object3D,
   sRGBEncoding
 } from 'three'
+import { obstacles } from '../ride/chase'
+import { bike, journey, shared } from '../ride/journey'
+import { heightAt } from '../ride/map'
 import { Instances } from './Instances'
 import { createMesher } from './mesher'
+import { createCars, moveCars, partsOf } from './traffic'
 
 /** Vans of shops and builders. */
 const VAN_PAINTS = ['#c4c3bd', '#7d8287', '#33506e', '#c9c8c3']
@@ -535,8 +542,48 @@ function createPlatePicture(text) {
 
 const PLATES = { hatch: 'JR-314-D', small: '27-KBR-5', van: 'V-846-FX' }
 
-/** Parked cars. `places` are [u, v, turn, size]. */
+const dummy = new Object3D()
+/** Metres from the bike up to which the moving cars are drawn. */
+const SIGHT = 130
+
+/** The cars that drive. Returns lists for `Instances`, one for each model. */
+function useMovingCars() {
+  const [cars, lists] = useMemo(() => {
+    const cars = createCars()
+    cars.forEach((car, i) =>
+      Object.assign(car, { matrix: new Matrix4(), tint: PAINTS[(i * 5) % PAINTS.length] })
+    )
+    // Few vans, and many small cars
+    const kindOf = i => (i % 7 === 5 ? 2 : i % 2)
+    const lists = Object.keys(KINDS).map((_, n) => cars.filter((_, i) => kindOf(i) === n))
+    for (const [i, car] of lists[2].entries()) car.tint = VAN_PAINTS[i % VAN_PAINTS.length]
+    return [cars, lists]
+  }, [])
+  useFrame((_, delta) => {
+    const step = shared.isStill ? 0 : Math.min(delta, 0.1)
+    const { walkers, cyclists, trams } = obstacles
+    moveCars(cars, [bike, ...walkers, ...cyclists], trams, journey.phase === 'ride', step)
+    const near = []
+    for (const car of cars) {
+      const { x, z, turn, matrix } = car
+      car.isNear = Math.hypot(x - bike.x, z - bike.z) < SIGHT
+      if (!car.isNear) continue
+      near.push(...partsOf(car))
+      const [dx, dz] = [Math.sin(turn) * 1.2, Math.cos(turn) * 1.2]
+      const [front, back] = [heightAt(x + dx, z + dz), heightAt(x - dx, z - dz)]
+      dummy.position.set(x, (front + back) / 2, z)
+      dummy.rotation.set(-Math.atan((front - back) / 2.4), turn, 0, 'YXZ')
+      dummy.updateMatrix()
+      matrix.copy(dummy.matrix)
+    }
+    obstacles.cars = near
+  })
+  return lists
+}
+
+/** Parked cars and cars that drive. `places` are [x, z, turn, size]. */
 export function Cars({ places }) {
+  const moving = useMovingCars()
   const models = useMemo(() => Object.keys(KINDS).map(kind => [kind, buildCar(kind)]), [])
   const materials = useMemo(() => {
     const part = options => new MeshStandardMaterial({ vertexColors: true, ...options })
@@ -584,6 +631,7 @@ export function Cars({ places }) {
       <Instances
         key={kind + name}
         places={groups[i]}
+        moving={moving[i]}
         geometry={geometry}
         material={name === 'plates' ? plates[kind] : materials[name]}
         tints={

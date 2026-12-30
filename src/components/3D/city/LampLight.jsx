@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { AdditiveBlending, CircleGeometry, ShaderMaterial } from 'three'
-import { bend, heightAt } from '../ride/map'
+import { heightAt } from '../ride/map'
 import { shared } from '../ride/journey'
 import { Instances } from './Instances'
 
@@ -33,10 +33,7 @@ export function LampLight({ places }) {
   const lanterns = useMemo(
     () =>
       new Float32Array(
-        places.flatMap(([u, v, , , raised = 0]) => {
-          const [x, z] = bend(u, v)
-          return [x, heightAt(u, v) + raised + LANTERN, z]
-        })
+        places.flatMap(([x, z, , , raised = 0]) => [x, heightAt(x, z) + raised + LANTERN, z])
       ),
     [places]
   )

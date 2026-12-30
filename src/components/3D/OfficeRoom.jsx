@@ -91,7 +91,6 @@ export function OfficeRoom({ isLampOn }) {
           position={[0.12, 0, 0.12]}
         />
       </group>
-
     </group>
   )
 }

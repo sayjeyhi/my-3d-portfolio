@@ -4,30 +4,30 @@ import { Instances } from './Instances'
 import { LampLight, lightGlass } from './LampLight'
 import { preloadModel, useModel } from '../useModel'
 
-/** Poly Haven models: [list of places, folder, size, height above the ground]. */
+/** Poly Haven models: [list of places, folder, size]. */
 const MODELS = [
-  ['lamps', 'street_lamp_01', 1.05, 0],
-  ['benches', 'painted_wooden_bench', 1.15, 0.01],
-  ['planters', 'planter_box_01', 1, 0.08],
-  ['plants', 'potted_plant_02', 1, 0.08],
-  ['tables', 'outdoor_table_chair_set_01', 1, 0.08],
-  ['carts', 'CoffeeCart_01', 1.1, 0.08],
-  ['barrels', 'wine_barrel_01', 1, 0.08]
+  ['lamps', 'street_lamp_01', 1.05],
+  ['benches', 'painted_wooden_bench', 1.15],
+  ['planters', 'planter_box_01', 1],
+  ['plants', 'potted_plant_02', 1],
+  ['tables', 'outdoor_table_chair_set_01', 1],
+  ['carts', 'CoffeeCart_01', 1.1],
+  ['barrels', 'wine_barrel_01', 1]
 ]
 const url = name => `/models/street/${name}.glb`
 
 export function Props({ places }) {
   return (
     <>
-      {MODELS.map(([list, name, size, lift]) => (
-        <Model key={name} url={url(name)} places={places[list]} size={size} lift={lift} />
+      {MODELS.map(([list, name, size]) => (
+        <Model key={name} url={url(name)} places={places[list]} size={size} />
       ))}
       <LampLight places={places.lamps} />
     </>
   )
 }
 
-function Model({ url, places, size, lift }) {
+function Model({ url, places, size }) {
   const { scene } = useModel(url)
   const parts = useMemo(() => {
     const found = []
@@ -44,6 +44,6 @@ function Model({ url, places, size, lift }) {
     })
     return found
   }, [scene])
-  return parts.map((part, i) => <Instances key={i} places={places} lift={lift} {...part} />)
+  return parts.map((part, i) => <Instances key={i} places={places} {...part} />)
 }
 MODELS.forEach(([, name]) => preloadModel(url(name)))

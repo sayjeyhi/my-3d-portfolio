@@ -1,21 +1,11 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, DoubleSide, MeshStandardMaterial, Object3D } from 'three'
-import { angleAt, bend, heightAt, WATER_Y } from '../ride/map'
+import { getCity, heightAt, isWalkable, WATER_Y } from '../ride/map'
 import { bike, shared } from '../ride/journey'
 import { createMesher } from './mesher'
 import { createRandom } from './random'
 
-/** Middle of each group in the plan: [u, v]. */
-const FLOCKS = [
-  [-13, 2.6],
-  [27, 4.2],
-  [-52, 3],
-  [9, 25.4],
-  [-34, 26],
-  [20, -25.5],
-  [58, 3.4]
-]
 const PER_FLOCK = 7
 /** They fly away when the bike is this close, and stay away for some seconds. */
 const FEAR = 5.5
@@ -136,38 +126,33 @@ function buildWing() {
 const dummy = new Object3D()
 const color = new Color()
 
-/** Ducks on the canal: [u, v, direction, metres per second]. */
-const DUCKS = [
-  [-20, 9.6, 1, 0.22],
-  [-21, 10.1, 1, 0.22],
-  [-20.6, 10.7, 1, 0.22],
-  [14, 17.5, -1, 0.3],
-  [14.9, 18, -1, 0.3],
-  [40, 10.2, 1, 0.25],
-  [41, 9.6, 1, 0.25],
-  [-48, 18.6, -1, 0.2],
-  [30, 9.2, -1, 0.16]
-]
 /** They swim this far and come back. */
-const SWIM = 9
+const SWIM = 5
 
 /** Ducks that swim up and down along the walls of the canal. */
 export function Ducks() {
   const ducks = useRef()
-  const [body, material] = useMemo(
-    () => [buildBody(true), new MeshStandardMaterial({ vertexColors: true, roughness: 0.65 })],
+  const [places, body, material] = useMemo(
+    () => [
+      getCity().ducks,
+      buildBody(true),
+      new MeshStandardMaterial({ vertexColors: true, roughness: 0.65 })
+    ],
     []
   )
   useFrame(() => {
     const time = shared.uTime.value
-    DUCKS.forEach(([u, v, direction, pace], i) => {
+    places.forEach(([x, z, turn], i) => {
       // A slow way there and back, with a small turn at both ends
-      const part = (time * pace) / SWIM + i * 0.05
-      const at = u + direction * SWIM * Math.sin(part)
-      const [x, z] = bend(at, v + 0.35 * Math.sin(part * 2))
-      dummy.position.set(x, WATER_Y - 0.035 + 0.008 * Math.sin(time * 2 + i), z)
-      const along = direction * Math.cos(part)
-      dummy.rotation.set(0, Math.atan2(along, 0.25 * Math.cos(part * 2)) + angleAt(at), 0)
+      const part = (time * (0.16 + (i % 4) * 0.045)) / SWIM + i * 0.7
+      const [along, side] = [SWIM * Math.sin(part), 0.35 * Math.sin(part * 2)]
+      const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+      dummy.position.set(
+        x + sin * along + cos * side,
+        WATER_Y - 0.035 + 0.008 * Math.sin(time * 2 + i),
+        z + cos * along - sin * side
+      )
+      dummy.rotation.set(0, turn + Math.atan2(0.25 * Math.cos(part * 2), Math.cos(part)), 0)
       dummy.scale.setScalar(1.5)
       dummy.updateMatrix()
       ducks.current.setMatrixAt(i, dummy.matrix)
@@ -177,7 +162,7 @@ export function Ducks() {
   return (
     <instancedMesh
       ref={ducks}
-      args={[body, material, DUCKS.length]}
+      args={[body, material, places.length]}
       frustumCulled={false}
       castShadow
     />
@@ -190,14 +175,17 @@ export function Pigeons() {
   const wings = useRef()
   const { birds, body, wing, material, wingMaterial } = useMemo(() => {
     const random = createRandom(29)
-    const birds = FLOCKS.flatMap(([u, v]) =>
+    const birds = getCity().flocks.flatMap(([flockX, flockZ]) =>
       Array.from({ length: PER_FLOCK }, () => {
-        const place = [u + random.between(-1.5, 1.5), v + random.between(-0.8, 0.8)]
-        const [x, z] = bend(...place)
+        let [x, z] = [flockX, flockZ]
+        for (let i = 0; i < 8; i++) {
+          const [nextX, nextZ] = [flockX, flockZ].map(value => value + random.between(-1.6, 1.6))
+          if (isWalkable(nextX, nextZ)) [x, z] = [nextX, nextZ]
+        }
         return {
           x,
           z,
-          y: heightAt(...place) + 0.01,
+          y: heightAt(x, z) + 0.01,
           turn: random.between(0, 6.3),
           phase: random.between(0, 30),
           /** Seconds since the bird flew up, or null on the street. */

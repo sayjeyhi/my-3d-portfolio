@@ -3,16 +3,26 @@
 // Without it nothing is drawn, because a processor needs seconds for each picture. The tests read the
 // places of the camera and the objects and the state of the game, not the picture.
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { chromium, devices } from 'playwright'
 import { build, preview } from 'vite'
-import { heightAt, unbend } from '../src/components/3D/ride/map.js'
+import {
+  fenceNear,
+  frame,
+  getCity,
+  heightAt,
+  isFree,
+  LANDMARKS,
+  placeNear,
+  readCity
+} from '../src/components/3D/ride/map.js'
+
+await readCity(readFileSync('public/city/amsterdam.dat'))
 
 const SLOW = { timeout: 180_000 }
-const RIGHT = Math.PI / 2
 const outDir = mkdtempSync(join(tmpdir(), 'ride-'))
 let server, browser, url
 
@@ -68,17 +78,22 @@ const saved = page => page.evaluate(() => JSON.parse(window.localStorage.getItem
 
 /**
  * Puts the bike at a place and turns the camera to both ends. With `follow` the bike stays next to a thing
- * that moves: `ahead` metres in front of it. Checks each frame and returns the kinds of obstacles near the bike.
+ * that moves: `ahead` metres in front of it and `aside` metres to its left. Checks each frame and returns the kinds of obstacles near the bike.
  */
 async function sweep(page, name, place, follow) {
   await page.evaluate(
     ({ place, follow }) => {
-      const { bike, camera, obstacles, resetBike, unbend } = window.ride
+      const { bike, camera, map, obstacles, resetBike } = window.ride
       const frames = (window.frames = [])
       const id = (window.sweepId = (window.sweepId ?? 0) + 1)
       const stay = () => {
-        const { x, z } = obstacles[follow.list][follow.index]
-        resetBike({ ...place, u: unbend(x, z)[0] + follow.ahead })
+        const { list, index, ahead = 0, aside = 0 } = follow
+        const { x, z, turn } = obstacles[list][index]
+        const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+        const next = [aside, -aside]
+          .map(side => ({ x: x + sin * ahead + cos * side, z: z + cos * ahead - sin * side, turn }))
+          .find(({ x, z }) => map.isFree(x, z))
+        if (next) resetBike(next)
       }
       const measure = () => {
         if (window.sweepId !== id) return
@@ -128,7 +143,7 @@ async function sweep(page, name, place, follow) {
   })
   for (const { camera, inside } of frames) {
     assert.deepEqual(inside, [], `${name}: the camera is in an object`)
-    const ground = heightAt(...unbend(camera[0], camera[2]))
+    const ground = heightAt(camera[0], camera[2])
     assert.ok(camera[1] > ground + 1.5, `${name}: the camera is as low as a parked bike`)
   }
   const around = frames.map(frame => Math.atan2(Math.sin(frame.around), Math.cos(frame.around)))
@@ -140,40 +155,45 @@ test('the camera behind the rider never enters an object', SLOW, async t => {
   const { page, context, errors } = await open()
   await startRide(page, true)
 
-  await t.test('the signpost', async () => {
-    await page.waitForFunction(() => window.ride.obstacles.signs.length)
-    assert.ok((await sweep(page, 'sign')).has('signs'))
-  })
   await t.test('parked bikes and trees', async () => {
-    assert.ok((await sweep(page, 'bikes', { u: 12, v: 4.8, turn: RIGHT })).has('fixed'))
+    assert.ok((await sweep(page, 'bikes', { x: 136, z: 124, turn: Math.PI / 2 })).has('fixed'))
   })
-  await t.test('a pedestrian', async () => {
-    const index = await page.evaluate(() =>
-      window.ride.obstacles.walkers.findIndex(({ v, x }) => v < 2.3 && x < 1e5)
-    )
-    const place = { v: 2.3, turn: RIGHT }
-    const near = await sweep(page, 'walker', place, { list: 'walkers', index, ahead: 2.4 })
-    assert.ok(near.has('walkers'))
-  })
-  await t.test('a cyclist', async () => {
-    // Cyclists change their lane at the ends of the street, so there is not always one in this lane
-    const found = await page.waitForFunction(
-      () => {
-        const isHere = ({ v, x }) => v > 3 && v < 4 && x < 1e5
-        return window.ride.obstacles.cyclists.findIndex(isHere) + 1
-      },
-      null,
-      { timeout: 90_000 }
-    )
-    const index = (await found.jsonValue()) - 1
-    const place = { v: 3.9, turn: RIGHT }
-    const near = await sweep(page, 'cyclist', place, { list: 'cyclists', index, ahead: 2.4 })
-    assert.ok(near.has('cyclists'))
-  })
+  /** Number of somebody close to the bike with a free street in front. */
+  const findPerson = async list => {
+    await page.evaluate(() => window.ride.resetBike())
+    const found = await page.waitForFunction(list => {
+      const { bike, map, obstacles } = window.ride
+      const isGood = ({ x, z, turn }) =>
+        Math.hypot(x - bike.x, z - bike.z) < 60 &&
+        [2, 4, 6, 8, 10].every(way =>
+          map.isFree(x + Math.sin(turn) * way, z + Math.cos(turn) * way)
+        )
+      return obstacles[list].findIndex(isGood) + 1
+    }, list)
+    return (await found.jsonValue()) - 1
+  }
+  for (const list of ['walkers', 'cyclists'])
+    await t.test(`one of the ${list}`, async () => {
+      const near = await sweep(page, list, undefined, {
+        list,
+        index: await findPerson(list),
+        ahead: 2.4
+      })
+      assert.ok(near.has(list))
+    })
   await t.test('a tram', async () => {
-    // The circle in the middle of the second car
-    const follow = { list: 'trams', index: 7, ahead: 0 }
-    const near = await sweep(page, 'tram', { v: 54, turn: RIGHT }, follow)
+    // A part of a tram with a free street next to it, now and in the next seconds
+    const found = await page.waitForFunction(() => {
+      const { map, obstacles } = window.ride
+      const isGood = ({ x, z, turn }) =>
+        [0, 10, 20, 30].every(way => {
+          const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+          return map.isFree(x + sin * way + cos * 2.6, z + cos * way - sin * 2.6)
+        })
+      return obstacles.trams.findIndex(isGood) + 1
+    })
+    const index = (await found.jsonValue()) - 1
+    const near = await sweep(page, 'tram', undefined, { list: 'trams', index, aside: 2.6 })
     assert.ok(near.has('trams'))
   })
   assert.deepEqual(errors, [])
@@ -183,15 +203,30 @@ test('the camera behind the rider never enters an object', SLOW, async t => {
 test('no view at the ends of the streets shows an empty place', SLOW, async () => {
   const { page, context, errors } = await open()
   await startRide(page)
-  const ends = [-70, 22, 74].flatMap(u => [
-    [u, -26, Math.PI],
-    [u, 53.4, 0]
-  ])
-  const along = [3.4, 26, 53.4, -26].flatMap(v => [
-    [107, v, RIGHT],
-    [-107, v, -RIGHT]
-  ])
-  for (const [u, v, turn] of [...ends, ...along]) {
+  // Streets that go to the end of the map, on all its sides, and the view over the canal
+  const { nodes, parts } = getCity()
+  const ends = parts
+    .filter(({ isRide, length }) => isRide && length > 4)
+    .flatMap(({ from, dx, dz, length }) =>
+      [1, -1].map(way => ({
+        x: nodes[from].x + (dx * length) / 2,
+        z: nodes[from].z + (dz * length) / 2,
+        turn: Math.atan2(dx * way, dz * way)
+      }))
+    )
+    .filter(
+      ({ x, z, turn }) =>
+        isFree(x, z) &&
+        fenceNear(x, z, 14)?.room > 3 &&
+        Math.cos(turn - fenceNear(x, z, 14).turn) > 0.7
+    )
+  assert.ok(ends.length > 10)
+  // On the last bridge of Singel, with the view to the end of the canal. There, a house must be above the horizon too
+  const down = frame.fromFrame(0, 1).map((value, i) => value - frame.center[i])
+  const bridge = placeNear(...frame.fromFrame(-268, 446))
+  const canal = { ...bridge, turn: Math.atan2(...down), highest: 0.06 }
+  const some = ends.filter((_, i) => i % Math.ceil(ends.length / 12) === 0)
+  for (const { x, z, turn, highest } of [...some, canal]) {
     // Each ray from the eyes to a point under the horizon must find a street, a house or the water
     const missing = await page.evaluate(
       async place => {
@@ -201,23 +236,25 @@ test('no view at the ends of the streets shows an empty place', SLOW, async () =
         const solid = []
         scene.traverseVisible(thing => {
           const isSky = thing.material?.side === 1
-          if (thing.isMesh && !thing.isSkinnedMesh && !thing.isInstancedMesh && !isSky)
-            solid.push(thing)
+          // Of the things with many copies, only the houses at the edge of the map count
+          const isCopy =
+            thing.isInstancedMesh && thing.material.customProgramCacheKey() !== 'simple-house'
+          if (thing.isMesh && !thing.isSkinnedMesh && !isCopy && !isSky) solid.push(thing)
         })
         const holes = []
         for (let x = -0.95; x < 1; x += 0.19) {
           for (let y = -0.95; y < 0.6; y += 0.1) {
             raycaster.setFromCamera({ x, y }, camera)
-            if (raycaster.ray.direction.y > -0.02) continue
+            if (raycaster.ray.direction.y > place.highest) continue
             if (!raycaster.intersectObjects(solid, false).length)
               holes.push([x.toFixed(2), y.toFixed(2)])
           }
         }
         return holes
       },
-      { u, v, turn }
+      { x, z, turn, highest: highest ?? -0.02 }
     )
-    assert.deepEqual(missing, [], `from ${u}, ${v}`)
+    assert.deepEqual(missing, [], `from ${x}, ${z}`)
   }
   assert.deepEqual(errors, [])
   await context.close()
@@ -239,7 +276,7 @@ test('keys ride the bike, and the game remembers a tulip and a stop', SLOW, asyn
   await page.waitForFunction(() => window.ride.journey.blur.corners === 1)
   await page.keyboard.press('Escape')
   await page.waitForSelector('dialog', { state: 'detached' })
-  await page.evaluate(() => window.ride.resetBike({ u: 14, v: 3.4, turn: Math.PI / 2 }))
+  await page.evaluate(() => window.ride.resetBike())
   const before = await saved(page)
   assert.ok(before.stops.includes('projects'))
 
@@ -249,6 +286,40 @@ test('keys ride the bike, and the game remembers a tulip and a stop', SLOW, asyn
   assert.deepEqual(errors, [])
   await context.close()
 })
+
+test(
+  'a click on the small map opens the large one, and a click there moves the bike',
+  SLOW,
+  async () => {
+    const { page, context, errors } = await open()
+    await startRide(page)
+    await page.getByRole('button', { name: /map/i }).first().click()
+    const canvas = page.locator('dialog[open] canvas')
+    await canvas.waitFor()
+    assert.ok(await page.locator('dialog[open]').getByText('OpenStreetMap').isVisible())
+    const { x: startX, z: startZ } = await page.evaluate(() => window.ride.bike)
+    // The Dam, as a part of the turned map
+    const dam = LANDMARKS.find(({ name }) => name === 'Dam')
+    const place = frame.toFrame(dam.x, dam.z)
+    const { width, height } = await canvas.boundingBox()
+    assert.ok(width > height * 1.5, 'the map is wide')
+    // The height of the map is the ride and the margin around it
+    const scale = height / 2 / (frame.half[1] + frame.margin)
+    await canvas.click({
+      position: {
+        x: width / 2 + place[0] * scale,
+        y: height / 2 + place[1] * scale
+      }
+    })
+    await page.waitForFunction(
+      ([x, z]) => Math.hypot(window.ride.bike.x - x, window.ride.bike.z - z) < 60,
+      [dam.x, dam.z]
+    )
+    assert.ok(Math.hypot(startX - dam.x, startZ - dam.z) > 50)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+)
 
 test('the menu and the chat wait for the office', SLOW, async () => {
   const { page, context, errors } = await open()
@@ -283,8 +354,17 @@ test(
       host.setAttribute('data-metasouls-widget', '')
       document.body.append(host)
       // Next to somebody with a free street in front of the bike
-      const { u } = window.ride.obstacles.talkers.find(({ name }) => name === 'noor')
-      window.ride.resetBike({ u: u + 3, v: 3.8, turn: -Math.PI / 2 })
+      const { map, obstacles, resetBike } = window.ride
+      const { x, z } = obstacles.talkers.find(({ name }) => name === 'noor')
+      const far = ([talkX, talkZ]) => Math.hypot(talkX - x, talkZ - z)
+      const [talk] = [...map.getCity().talks].sort((a, b) => far(a) - far(b))
+      // The group looks to the street. The bike is 2.4 m in front of it and rides along it
+      const [sin, cos] = [Math.sin(talk[2]), Math.cos(talk[2])]
+      resetBike({
+        x: talk[0] + sin * 2.4 - cos * 5,
+        z: talk[1] + cos * 2.4 + sin * 5,
+        turn: talk[2] + Math.PI / 2
+      })
     })
     await page.waitForSelector('[aria-label="Your answer"]')
     assert.equal(await speed.count(), 0)
@@ -295,9 +375,12 @@ test(
     assert.equal(await display(), 'none')
     await page.waitForFunction(() => window.ride.journey.blur.dialogue === 1)
 
-    await page.evaluate(() => (window.ride.bike.speed = 5))
+    // Slow enough that nobody in the street is frightened: a shout ends the question
+    await page.evaluate(() => (window.ride.bike.speed = 3.4))
     await page.waitForFunction(() => window.ride.bike.speed <= 1.5)
     assert.ok(await page.evaluate(() => window.ride.bike.speed > 1), 'the bike stopped')
+    // It stops before it is past the group, or the rider cannot look at the person
+    await page.evaluate(() => (window.ride.bike.speed = 0))
     await page.keyboard.press('1')
     await page.waitForSelector('[aria-label="Your answer"]', { state: 'detached' })
     // The corner is free again while the two speak, and the rider looks at the other person
@@ -305,20 +388,23 @@ test(
     assert.equal(await display(), 'block')
     await page.waitForFunction(() => {
       const { bike, camera, journey, obstacles } = window.ride
-      const { x, z } = obstacles.talkers.find(({ name }) => name === 'noor')
       const { elements } = camera.matrixWorld
-      const [toX, toZ] = [x - camera.position.x, z - camera.position.z]
-      const along = -(elements[8] * toX + elements[10] * toZ) / Math.hypot(toX, toZ)
-      const side = Math.sin(Math.atan2(x - bike.x, z - bike.z) - bike.heading)
-      return along > 0.97 && Math.sign(journey.gaze) === Math.sign(side)
+      // Each person of the group can be the one who asked
+      return obstacles.talkers.some(({ x, z }) => {
+        if (Math.hypot(x - bike.x, z - bike.z) > 8) return false
+        const [toX, toZ] = [x - camera.position.x, z - camera.position.z]
+        const along = -(elements[8] * toX + elements[10] * toZ) / Math.hypot(toX, toZ)
+        const side = Math.sin(Math.atan2(x - bike.x, z - bike.z) - bike.heading)
+        return along > 0.97 && Math.sign(journey.gaze) === Math.sign(side)
+      })
     })
 
     // Nobody speaks from behind the rider
     await page.evaluate(() => window.ride.resetBike())
     await page.waitForFunction(() => window.ride.journey.gaze === 0)
     await page.evaluate(() => {
-      const { u } = window.ride.obstacles.talkers.find(({ name }) => name === 'femke')
-      window.ride.resetBike({ u: u + 3, v: 3.8, turn: Math.PI / 2 })
+      const { x, z } = window.ride.obstacles.talkers.find(({ name }) => name === 'femke')
+      window.ride.resetBike({ x: x + 3, z, turn: Math.PI / 2 })
     })
     await page.waitForTimeout(6000)
     assert.equal(await page.locator('text=/^[“"]/').count(), 0)

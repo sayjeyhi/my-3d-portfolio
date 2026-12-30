@@ -1,6 +1,6 @@
 # Amsterdam bike ride design
 
-Status: approved in chat on 2026-12-27.
+Status: approved in chat on 2026-12-27. The [real map](2026-12-29-real-amsterdam-design.md) replaces the invented streets of this design.
 
 ## Intent
 

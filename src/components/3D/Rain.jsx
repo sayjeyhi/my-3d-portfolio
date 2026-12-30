@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { BufferGeometry, Color, Float32BufferAttribute, ShaderMaterial, Vector3 } from 'three'
 import { createRandom } from './city/random'
-import { CROSSING_HALF, CROSSINGS, RADIUS } from './ride/map'
+import { HOME_WIDTH } from './ride/map'
 import { bike, journey, shared } from './ride/journey'
 
 const DROPS = 3200
@@ -57,13 +57,11 @@ const createRain = () =>
         vec3 start = position * BOX;
         start.y -= uTime * ${SPEED.toFixed(1)} * (0.85 + 0.3 * fract(position.x * 37.0));
         vec3 drop = mod(start - cameraPosition, BOX) - BOX * 0.5 + cameraPosition;
-        // No rain in the houses
-        float v = length(vec2(drop.x, drop.z + ${RADIUS}.0)) - ${RADIUS}.0;
-        float u = atan(drop.x, drop.z + ${RADIUS}.0) * ${RADIUS}.0;
-        bool isInHouse = (v > -22.2 && v < 0.2) || (v > 28.8 && v < 51.2) || v > 62.8;
-        float beside = 1000.0;
-        ${CROSSINGS.map(u => `beside = min(beside, abs(u - ${u.toFixed(1)}));`).join('\n        ')}
-        if ((isInHouse && beside > ${CROSSING_HALF}.0) || aCorner.z > uRain) {
+        // No rain in the house with the office
+        bool isInHouse = drop.z < 0.2 && drop.z > -14.0 && abs(drop.x) < ${(HOME_WIDTH / 2).toFixed(
+          1
+        )};
+        if (isInHouse || aCorner.z > uRain) {
           gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
           return;
         }

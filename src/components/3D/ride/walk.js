@@ -1,6 +1,6 @@
 /**
  * The walk from the desk to the bike. Each row is [progress, ...values]. The space is the street plan:
- * the front wall of the house is z = 0, the quay is on the +z side.
+ * the front wall of the office is z = 0, the street is on the +z side.
  */
 const TRACKS = {
   position: [
@@ -13,9 +13,9 @@ const TRACKS = {
     [0.63, 1.2, 0.12, -1.42],
     [0.72, 1.5, 0.12, -0.55],
     [0.78, 1.52, 0.02, 0.45],
-    [0.9, 2.2, 0, 4.1],
-    [0.96, 2.62, 0, 5.15],
-    [1, 2.763, 0, 5.584]
+    [0.9, 2.2, 0, 3],
+    [0.96, 2.62, 0, 3.8],
+    [1, 2.763, 0, 4.184]
   ],
   turn: [
     [0, 2.868],

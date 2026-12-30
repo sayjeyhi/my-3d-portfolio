@@ -1,14 +1,4 @@
-import {
-  angleAt,
-  bend,
-  heightAt,
-  isFree,
-  RIDE_END,
-  STREETS,
-  streetTurn,
-  unbend,
-  wrap
-} from './map.js'
+import { fenceNear, heightAt, isAsphalt, isFree, isOnRail, streetTurn, wrap } from './map.js'
 
 export const MAX_SPEED = 7.5
 const REVERSE_SPEED = 1.4
@@ -25,31 +15,28 @@ const EASE = 6
 const WEIGHT = 0.7
 /** Turn of the crank for each metre. */
 const PEDAL_RATIO = 1.1
-/** The v of the four tram rails. A wheel that goes over one gets a knock. */
-const RAILS = [55.08, 56.52, 57.48, 58.92]
-// The free lane of a quay is 3 m wide. In a turn the rider slows down to this part of the speed,
-// and pushes off with a foot when the bike is slower than TURN_PACE. So a U-turn fits in every street.
+// In a turn the rider slows down to this part of the speed,
+// and pushes off with a foot when the bike is slower than TURN_PACE. So a U-turn fits in a street.
 const TURN_SPEED = 0.4
 const TURN_PACE = 1.8
 /** Angle of the bike on its back wheel, in radians. */
 export const WHEELIE = 0.62
 /** Slower than this, nobody can ride on one wheel or without hands. */
 const TRICK_SPEED = 1.5
+/** Without steering, the bike takes the direction of the street that it reaches in this time. */
+const AHEAD_SECONDS = 0.5
 /** Under this speed the rider puts a foot on the street, unless the rider starts to pedal. */
 const FOOT_SPEED = 0.4
 const STEP = 1 / 60
 // A tab that was in the background must not send the bike far away
 const MAX_FRAME = 0.1
 
-export function createBike({ u, v, turn }) {
-  const [x, z] = bend(u, v)
+export function createBike({ x, z, turn }) {
   return {
     x,
     z,
-    y: heightAt(u, v),
-    u,
-    v,
-    heading: turn + angleAt(u),
+    y: heightAt(x, z),
+    heading: turn,
     speed: 0,
     steer: 0,
     lean: 0,
@@ -107,27 +94,38 @@ export function moveBike(
   return bike
 }
 
+/** In this many metres before a fence, the bike turns around when the street ends. */
+const END_SPACE = 36
 /**
- * In front of the fence at the end of a street the bike turns around, also when only the scroll wheel moves it.
+ * In front of the fence where the map ends the bike turns around, also when only the scroll wheel moves it.
  * Returns the direction of this turn, 1 is to the left, or 0 when there is no turn.
  */
-function turnAtEnd(bike, throttle, steer, brake) {
-  const side = Math.sign(bike.u)
-  const turn = bike.heading - angleAt(bike.u)
-  const room = RIDE_END - Math.abs(bike.u)
-  if (brake || throttle < 0 || room > 12) return 0
-  if (bike.endTurn) return Math.abs(wrap(-side * (Math.PI / 2) - turn)) > 0.5 ? bike.endTurn : 0
-  if (bike.speed < 0.2 || room > 2 + 0.6 * bike.speed || Math.sin(turn) * side < 0.2) return 0
+function turnAtEnd({ x, z, heading, speed, endTurn }, throttle, steer, brake) {
+  if (brake || throttle < 0) return 0
+  const fence = fenceNear(x, z, END_SPACE)
+  if (!fence) return 0
+  // 1 is straight to the fence, -1 is straight away from it
+  const out = Math.cos(heading - fence.turn)
+  const spaceAt = turn => {
+    let space = 0
+    const [dx, dz] = [Math.sin(heading + turn), Math.cos(heading + turn)]
+    while (space < 8 && isFree(x + dx * space, z + dz * space)) space += 0.25
+    return space
+  }
+  const isOut = out > 0.2
+  const space = spaceAt(0)
+  // The turn is ready when the bike looks along a free street
+  if (endTurn) return out > -0.85 && (isOut || space < 6) ? endTurn : 0
+  if (speed <= 0 || space > (isOut ? 2 + 0.6 * speed : 0.8)) return 0
   if (Math.abs(steer) > 0.3) return Math.sign(steer)
   // To the side of the street that has more space
-  const street = Object.values(STREETS).find(([from, to]) => bike.v >= from && bike.v <= to)
-  return street && bike.v < (street[0] + street[1]) / 2 ? -side : side
+  return spaceAt(Math.PI / 2) >= spaceAt(-Math.PI / 2) ? 1 : -1
 }
 
 /** Rise of the street in front of the bike for each metre. */
 function riseAt({ x, z, heading }) {
   const [front, back] = [0.5, -0.5].map(way =>
-    heightAt(...unbend(x + Math.sin(heading) * way, z + Math.cos(heading) * way))
+    heightAt(x + Math.sin(heading) * way, z + Math.cos(heading) * way)
   )
   return front - back
 }
@@ -138,11 +136,12 @@ function shake(bike, before, throttle, dt) {
   const pace = Math.abs(speed)
   bike.time += dt
   // Bricks shake more than asphalt
-  const rough = bike.v > 52.5 && bike.v < 61.5 ? 0.35 : 1
+  const rough = isAsphalt(bike.x, bike.z) ? 0.35 : 1
   const stones =
     Math.sin(ridden * 19) + 0.6 * Math.sin(ridden * 31 + 1) + 0.7 * Math.sin(ridden * 7.3)
   bike.bump = 0.0021 * rough * Math.min(1, pace / 5) * stones
-  if (RAILS.some(rail => (before.v - rail) * (bike.v - rail) < 0))
+  // A wheel that goes over a tram rail gets a knock
+  if (isOnRail(bike.x, bike.z) && !isOnRail(before.x, before.z))
     bike.shockSpeed += 0.05 + 0.035 * pace
   bike.shockSpeed += (-bike.shock * 900 - bike.shockSpeed * 34) * dt
   bike.shock += bike.shockSpeed * dt
@@ -168,7 +167,7 @@ function balance(bike, wheelie, noHands, brake, dt) {
 }
 
 function step(bike, throttle, steer, brake, limit, dt) {
-  const before = { v: bike.v, speed: bike.speed }
+  const before = { x: bike.x, z: bike.z, speed: bike.speed }
   move(bike, throttle, steer, brake, dt)
   if (bike.speed > limit)
     bike.speed = Math.max(limit, Math.min(bike.speed, before.speed - EASE * dt))
@@ -216,9 +215,15 @@ function move(bike, throttle, steer, brake, dt) {
   bike.heading += rate * dt
   if (Math.abs(steer) < 0.05 && bike.speed > 0.2) {
     // Without steering the bike follows the curve of the street, so the scroll wheel alone is enough
-    const turn = bike.heading - angleAt(bike.u)
-    const street = streetTurn(bike.u, bike.v, turn)
-    const error = street === null ? 0 : wrap(street - turn)
+    // The rider looks a little ahead, or the turn into a narrow street comes too late
+    const ahead = bike.speed * AHEAD_SECONDS
+    const [aheadX, aheadZ] = [
+      bike.x + Math.sin(bike.heading) * ahead,
+      bike.z + Math.cos(bike.heading) * ahead
+    ]
+    const street =
+      streetTurn(aheadX, aheadZ, bike.heading) ?? streetTurn(bike.x, bike.z, bike.heading)
+    const error = street === null ? 0 : wrap(street - bike.heading)
     if (Math.abs(error) < 0.75) bike.heading += error * (1 - Math.exp(-0.45 * bike.speed * dt))
   }
   bike.heading = wrap(bike.heading)
@@ -227,44 +232,38 @@ function move(bike, throttle, steer, brake, dt) {
   bike.leanSpeed += ((lean - bike.lean) * 62 - bike.leanSpeed * 11.5) * dt
   bike.lean += bike.leanSpeed * dt
 
-  // Position. At a wall, keep only the part of the move that goes along it.
+  // Position. At a wall, the bike goes along it: in the free direction that is closest to its own.
   const length = bike.speed * dt
   if (!length) return
-  const [u, v] = unbend(
-    bike.x + Math.sin(bike.heading) * length,
-    bike.z + Math.cos(bike.heading) * length
-  )
-  const [oldU, oldV] = [bike.u, bike.v]
-  if (isFree(u, v)) place(bike, u, v)
-  else {
-    if (isFree(u, oldV)) place(bike, u, oldV)
-    else if (isFree(oldU, v)) place(bike, oldU, v)
+  const [oldX, oldZ] = [bike.x, bike.z]
+  if (!moveTo(bike, bike.heading, length)) {
+    const along = WALL_TURNS.find(turn =>
+      moveTo(bike, bike.heading + turn, length * Math.cos(turn))
+    )
     // A bike that rubs along a wall loses speed, a bike that rides into a wall stops
-    const kept = Math.hypot(bike.u - oldU, bike.v - oldV) / Math.abs(length)
-    bike.speed *= 1 - Math.min(1, (1 - Math.min(kept, 1)) * 9 * dt + (kept < 0.2 ? 0.2 : 0))
-    if (kept >= 0.2 && bike.speed > 0) {
-      const turn = bike.heading - angleAt(bike.u)
-      const wall =
-        bike.u !== oldU
-          ? Math.sign(Math.sin(turn)) * (Math.PI / 2)
-          : Math.cos(turn) > 0
-          ? 0
-          : Math.PI
-      const along = wrap(wall - turn)
-      // The wall must not turn the bike against the rider, or a U-turn ends at the wall
-      if (along * steer >= 0) bike.heading = wrap(bike.heading + along * (1 - Math.exp(-5 * dt)))
-    }
+    const kept = along === undefined ? 0 : Math.cos(along)
+    bike.speed *= 1 - Math.min(1, (1 - kept) * 9 * dt + (kept < 0.2 ? 0.2 : 0))
+    // The wall must not turn the bike against the rider, or a U-turn ends at the wall
+    if (kept >= 0.2 && bike.speed > 0 && along * steer >= 0)
+      bike.heading = wrap(bike.heading + along * (1 - Math.exp(-5 * dt)))
   }
-  const ridden = Math.sign(length) * Math.hypot(bike.u - oldU, bike.v - oldV)
+  const ridden = Math.sign(length) * Math.hypot(bike.x - oldX, bike.z - oldZ)
   bike.ridden += ridden
   if (throttle && !brake) bike.crank += ridden * PEDAL_RATIO
 }
 
-function place(bike, u, v) {
-  bike.u = u
-  bike.v = v
-  ;[bike.x, bike.z] = bend(u, v)
-  bike.y = heightAt(u, v)
+/** Turns from the own way that a bike tries at a wall, the smallest first. */
+const WALL_TURNS = Array.from({ length: 9 }, (_, i) => (i + 1) * 0.16).flatMap(turn => [
+  turn,
+  -turn
+])
+
+/** Moves the bike over the street, if it is free there. */
+function moveTo(bike, heading, length) {
+  const [x, z] = [bike.x + Math.sin(heading) * length, bike.z + Math.cos(heading) * length]
+  if (!isFree(x, z)) return false
+  Object.assign(bike, { x, z, y: heightAt(x, z) })
+  return true
 }
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value))

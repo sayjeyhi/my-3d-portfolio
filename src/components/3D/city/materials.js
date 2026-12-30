@@ -11,7 +11,7 @@ import {
   Vector3
 } from 'three'
 import { cityUniforms } from '../ride/uniforms'
-import { STOPS } from '../ride/map'
+import { frame, STOPS } from '../ride/map'
 
 /** Poly Haven textures: [file, size in metres, mean colour, share of its own hue, roughness, normal scale, stones]. */
 const TEXTURED = {
@@ -78,20 +78,52 @@ const NOISE = `
     return dirtNoise(p) * 0.5 + dirtNoise(p * 2.13 + 7.1) * 0.27 + dirtNoise(p * 4.7 + 3.4) * 0.15 + dirtNoise(p * 11.3) * 0.08;
   }`
 
-/** The v of all kerbs and of the edges of the canal. Water and leaves collect there. */
-const KERBS = [1.7, 7.1, 21.9, 27.3, 52.6, 61.4, -28.7, -23.3]
+/** Picture that says what the ground is at each place, see `Ground`. */
+export const groundMap = { value: null }
+/** Mean colours of the ground that the textures change a little. */
+const GROUND = { street: '#735a4b', pavement: '#6d6963', asphalt: '#615b52' }
+const [RED_LANE, KERB] = ['#7c4a40', '#8d877c']
+/** The part of the picture in which each material shows. */
+const PARTS = {
+  street: 'street > 0.5 && ground.g > ground.r + ground.b',
+  pavement: 'street <= 0.5',
+  asphalt: 'street > 0.5 && ground.g <= ground.r + ground.b'
+}
+const toVector = color => `vec3(${new Color(color).toArray().map(value => value.toFixed(4))})`
+/**
+ * Leaves out the pixels that belong to another material, the water, and the bridges on the flat ground.
+ * `kerb` is about the distance to the edge of the street.
+ */
+const createGroundPart = (name, size) => `
+  vec2 inPlan = vUv * vec2(${size.toFixed(1)}, -${size.toFixed(1)});
+  vec2 fromMiddle = inPlan - vec2(${frame.center.map(value => value.toFixed(3))});
+  vec2 inFrame = vec2(
+    dot(fromMiddle, vec2(${Math.cos(frame.turn).toFixed(6)}, ${Math.sin(frame.turn).toFixed(6)})),
+    dot(fromMiddle, vec2(${(-Math.sin(frame.turn)).toFixed(6)}, ${Math.cos(frame.turn).toFixed(6)}))
+  );
+  vec2 mapUv = inFrame / vec2(${frame.half.map(value =>
+    (2 * (value + frame.margin)).toFixed(1)
+  )}) + 0.5;
+  // Some places around the pixel together: without this, the steps of the picture make the edges wavy
+  vec2 texelSize = 1.0 / vec2(textureSize(uGround, 0));
+  vec4 ground = vec4(0.0);
+  for (float i = -1.0; i <= 1.0; i++)
+    for (float j = -1.0; j <= 1.0; j++)
+      ground += texture2D(uGround, mapUv + vec2(i, j) * texelSize * 0.9) / 9.0;
+  float street = ground.r + ground.g + ground.b;
+  if (ground.a < (vBridge > 0.5 ? 0.3 : 0.8) || !(${PARTS[name]})) discard;
+  vec4 around = texture2DLodEXT(uGround, mapUv, 2.5);
+  float kerb = abs(max(around.r, max(around.g, around.b)) - 0.5) * 2.4 + 4.0 * step(0.99, 1.0 - around.a);`
 
 /**
- * Wear of a street in the plan `p` in metres: dirt, repaired places, stains, and damp places next to the kerbs.
+ * Wear of a street in the plan `p` in metres: dirt, repaired places, stains, and damp places next to the kerbs, `kerb` metres away.
  * Sets `wear`, a factor for the colour, and `wet`, 0 to 1.
  */
 const WEAR = `
   uniform float uWet, uRain, uTime;
   ${NOISE}
-  void addWear(vec2 p, float isAsphalt, float isPavement, out vec3 wear, out float wet) {
+  void addWear(vec2 p, float kerb, float isAsphalt, float isPavement, out vec3 wear, out float wet) {
     float broad = dirt(p * 0.16), small = dirt(p * 0.95 + 13.0), grain = dirtNoise(p * 34.0);
-    float kerb = 100.0;
-    ${KERBS.map(v => `kerb = min(kerb, abs(p.y - ${v.toFixed(1)}));`).join('\n    ')}
     wear = vec3(mix(0.7, 1.22, broad * 0.55 + small * 0.45)) * (0.93 + 0.14 * grain);
 
     // Repaired places: another colour, with a dark joint around them
@@ -229,7 +261,7 @@ function addRooms(material) {
           float isLit = isShop ? 1.0 : step(0.68, dirtHash(cell + 29.0));
           vec3 lamp = vec3(size.x * 0.5, 2.35, size.z * 0.55);
           float near = 1.0 / (1.0 + 0.9 * dot(hit - lamp, hit - lamp));
-          vec3 light = vec3(0.26, 0.29, 0.33) * exp(-0.55 * hit.z) + isLit * vec3(1.5, 0.95, 0.5) * near * (isShop ? 1.1 : 0.9);
+          vec3 light = vec3(0.42, 0.46, 0.52) * exp(-0.5 * hit.z) + isLit * vec3(1.5, 0.95, 0.5) * near * (isShop ? 1.1 : 0.9);
           color *= light;
           // The lamp itself
           float gap = length(cross(normalize(way), lamp - from));
@@ -252,6 +284,69 @@ function addRooms(material) {
       )
   }
   material.customProgramCacheKey = () => 'glass-with-rooms'
+  return material
+}
+
+/**
+ * What glass sends back: the sky, and the houses on the other side of the street. The last value is how much, and it is
+ * most when somebody looks along the glass. `place` is the place on the glass in metres, and `least` the smallest part.
+ * It needs NOISE.
+ */
+const SHINE = `
+  vec4 shineOf(vec3 look, vec3 outward, vec2 place, float least) {
+    vec3 side = dot(look, outward) > 0.0 ? -outward : outward;
+    // Old glass is not flat
+    vec3 waves = vec3(dirtNoise(place * 1.3), dirtNoise(place * 1.1 + 9.0), dirtNoise(place * 1.2 + 17.0)) - 0.5;
+    side = normalize(side + 0.05 * waves);
+    vec3 back = reflect(look, side);
+    float turn = atan(back.x, back.z);
+    float roofs = 0.3 + 0.16 * dirtHash(vec2(floor(turn * 7.0), 3.0));
+    vec3 sky = mix(vec3(0.78, 0.84, 0.9), vec3(0.36, 0.5, 0.68), smoothstep(0.2, 0.95, back.y));
+    sky *= 0.82 + 0.36 * dirt(vec2(turn * 2.2, back.y * 3.0) + 4.0);
+    vec3 houses = mix(vec3(0.3, 0.2, 0.16), vec3(0.34, 0.35, 0.37), dirtHash(vec2(floor(turn * 7.0), 8.0)));
+    houses *= 0.55 + 0.7 * dirt(vec2(turn * 9.0, back.y * 9.0));
+    vec3 mirror = mix(houses, sky, smoothstep(roofs - 0.03, roofs + 0.03, back.y));
+    // Two soft stripes of light over the glass
+    float stripe = fract((place.x * 0.8 + place.y * 0.55) * 0.42 + dot(cameraPosition.xz, vec2(0.02)));
+    float stripes = smoothstep(0.0, 0.03, stripe) * smoothstep(0.2, 0.17, stripe) +
+      0.6 * smoothstep(0.25, 0.27, stripe) * smoothstep(0.33, 0.31, stripe);
+    float shine = least + (0.85 - least) * pow(1.0 - abs(dot(look, side)), 3.0);
+    return vec4(mirror * (1.0 + 0.35 * stripes), min(0.9, shine + 0.07 * stripes));
+  }`
+/** The code that glass outside of this module needs. */
+export const GLASS_SHINE = `${NOISE}${SHINE}`
+
+/** Makes a material look like glass, see SHINE. */
+function addShine(material, least) {
+  const compile = material.onBeforeCompile
+  const key = material.customProgramCacheKey?.() ?? ''
+  material.onBeforeCompile = (shader, gl) => {
+    compile?.call(material, shader, gl)
+    const hasNoise = shader.fragmentShader.includes('float dirtHash')
+    const varyings = 'varying vec3 vShineOut, vShineLook; varying vec2 vShinePlace;'
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${varyings}`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vShinePlace = vec2(position.x + position.z, position.y);
+        vShineOut = mat3(modelMatrix) * normal;
+        vShineLook = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;`
+      )
+    // After the noise of the rooms, which is at the end of the same chunk
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${varyings}${hasNoise ? '' : NOISE}${SHINE}\nvoid main() {`)
+      .replace(
+        '#include <output_fragment>',
+        `vec4 shine = shineOf(normalize(vShineLook), normalize(vShineOut), vShinePlace, ${least.toFixed(
+          2
+        )});
+        outgoingLight = mix(outgoingLight, shine.rgb, shine.a);
+        ${material.transparent ? 'diffuseColor.a = min(0.9, diffuseColor.a + shine.a);' : ''}
+        #include <output_fragment>`
+      )
+  }
+  material.customProgramCacheKey = () => `${key}-shine-${least}`
   return material
 }
 
@@ -313,28 +408,57 @@ function tintByVertex(material, mean, hue, stones, size, name) {
     shader.uniforms.uMean = { value: new Vector3(...mean) }
     shader.uniforms.uHue = { value: hue }
     Object.assign(shader.uniforms, cityUniforms)
+    if (stones) {
+      shader.uniforms.uGround = groundMap
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute float aBridge; varying float vBridge;'
+        )
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBridge = aBridge;')
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform vec3 uMean;
         uniform float uHue;
-        ${stones ? variedTexture(stones) + WEAR : ''}`
+        ${
+          stones
+            ? `uniform sampler2D uGround; varying float vBridge;${variedTexture(stones)}${WEAR}`
+            : ''
+        }`
       )
       .replace(
         '#include <map_fragment>',
-        `vec3 texel = ${stones ? 'readVaried' : 'texture2D'}(map, vUv).rgb;
+        `${stones ? createGroundPart(name, size) : ''}
+        vec3 texel = ${stones ? 'readVaried' : 'texture2D'}(map, vUv).rgb;
         const vec3 light = vec3(0.3, 0.59, 0.11);
         diffuseColor.rgb *= mix(vec3(dot(texel, light) / dot(uMean, light)), texel / uMean, uHue);
         ${
           stones
             ? `vec3 wear;
         float wet;
-        vec2 inPlan = vUv * vec2(${size.toFixed(1)}, -${size.toFixed(1)});
-        addWear(inPlan, ${name === 'asphalt' ? '1.0' : '0.0'}, ${
+        ${
+          name === 'asphalt'
+            ? `diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * ${toVector(
+                RED_LANE
+              )} / ${toVector(GROUND.asphalt)}, step(ground.r, ground.b));`
+            : ''
+        }
+        addWear(inPlan, kerb, ${name === 'asphalt' ? '1.0' : '0.0'}, ${
           name === 'pavement' ? '1.0' : '0.0'
         }, wear, wet);
-        diffuseColor.rgb *= wear;`
+        diffuseColor.rgb *= wear;
+        ${
+          name === 'pavement'
+            ? `// The stones at the edge of the pavement
+        float isEdge = smoothstep(0.24, 0.32, street);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${toVector(
+          KERB
+        )} * (0.75 + 0.25 * wear), isEdge * 0.8);`
+            : ''
+        }`
             : ''
         }`
       )
@@ -380,7 +504,8 @@ export const SIGNS = [
   'Galerie Noord',
   'De Wijnkelder',
   'Kapper',
-  'Haring & Zo'
+  'Haring & Zo',
+  'Amsterdam Centraal'
 ]
 
 function createSigns() {
@@ -437,7 +562,7 @@ export function useCityMaterials() {
         texture.needsUpdate = true
       }
       const material = new MeshStandardMaterial({
-        vertexColors: true,
+        ...(stones ? { color: GROUND[name] } : { vertexColors: true }),
         map,
         normalMap,
         roughness,
@@ -454,17 +579,25 @@ export function useCityMaterials() {
       paint: addWeather(plain({ roughness: 0.55 }), 0.75),
       stone: addWeather(plain({ roughness: 0.85 })),
       metal: plain({ roughness: 0.4, metalness: 0.6 }),
-      glass: addRooms(plain({ roughness: 0.06, metalness: 0.1, envMapIntensity: 1.9 })),
+      glass: addShine(
+        addRooms(plain({ roughness: 0.06, metalness: 0.1, envMapIntensity: 1.9 })),
+        0.2
+      ),
       // Real glass: there are people behind it
-      pane: plain({
-        roughness: 0.05,
-        metalness: 0.3,
-        envMapIntensity: 2.2,
-        color: '#8fa3a6',
-        transparent: true,
-        opacity: 0.13,
-        depthWrite: false
-      }),
+      pane: addShine(
+        plain({
+          roughness: 0.05,
+          metalness: 0.3,
+          envMapIntensity: 2.2,
+          color: '#8fa3a6',
+          transparent: true,
+          opacity: 0.13,
+          depthWrite: false
+        }),
+        0.12
+      ),
+      // Clean paint of the trams
+      gloss: plain({ roughness: 0.28, envMapIntensity: 1 }),
       // The wheels of the trams polish the rails
       rail: plain({ roughness: 0.2, metalness: 0.92 }),
       grass: plain({ roughness: 1 }),

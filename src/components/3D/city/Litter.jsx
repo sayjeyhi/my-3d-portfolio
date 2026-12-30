@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
   CanvasTexture,
@@ -12,7 +12,8 @@ import {
   sRGBEncoding,
   Vector3
 } from 'three'
-import { bend, angleAt, CANAL, CROSSINGS, heightAt, VIEW_END, WATER_Y } from '../ride/map'
+import { isTouchDevice } from '@/loading'
+import { getCity, heightAt, isOnRail, isOpen, isWater, streetsAt, WATER_Y } from '../ride/map'
 import { bike, journey, shared } from '../ride/journey'
 import { Instances } from './Instances'
 import { createRandom } from './random'
@@ -27,24 +28,12 @@ const COLORS = [
   '#6f4a22',
   '#cf9a3a'
 ]
-/** Leaves on the ground, and leaves in the air around the camera. */
-const [LYING, FALLING, FLOATING] = [15000, 110, 2600]
-/** Leaves further away are too small to see. */
-const NEAR_END = 105
+/** Leaves in the air around the camera. */
+const FALLING = 110
+/** The leaves on the ground lie in squares around the bike: size in metres, distance, leaves in each. */
+const SQUARE = { size: 24, reach: 66, leaves: isTouchDevice ? 260 : 700, count: 34 }
 /** The space in metres around the camera with falling leaves. */
 const SPACE = [26, 9, 26]
-/** Lines where the wind puts leaves together: [v, side of the street]. */
-const GUTTERS = [
-  [1.72, 1],
-  [6.95, -1],
-  [22.05, 1],
-  [27.28, -1],
-  [52.62, 1],
-  [61.38, -1],
-  [-28.65, 1],
-  [-23.35, -1]
-]
-
 /** Four leaves in one picture: an elm, a lime, a maple and a small one. */
 function createLeafPicture() {
   const size = 256
@@ -170,8 +159,6 @@ function createLeaves(count, isFalling, map, place) {
   return mesh
 }
 
-const isOnCrossing = u => CROSSINGS.some(crossing => Math.abs(u - crossing) < 4)
-
 /** Drains and covers: dark iron with a pattern. */
 function createIronPicture(isDrain) {
   const canvas = document.createElement('canvas')
@@ -221,13 +208,24 @@ function createIronPicture(isDrain) {
 
 function createIron() {
   const random = createRandom(83)
-  const [drains, covers] = [[], []]
-  for (const [v, side] of GUTTERS.slice(0, 6))
-    for (let u = -VIEW_END + 5; u < VIEW_END; u += random.between(13, 19))
-      if (!isOnCrossing(u)) drains.push([u, v + side * 0.24, 0, 1, 0.013])
-  for (const v of [3.4, 25.3, -26, 57])
-    for (let u = -VIEW_END + 9; u < VIEW_END; u += random.between(17, 34))
-      covers.push([u, v + random.between(-0.5, 0.5), random.between(0, 6), 1, 0.013])
+  const { parts, nodes, quays } = getCity()
+  const drains = quays
+    .filter(() => random.chance(0.12))
+    .map(([x, z, nx, nz]) => [x + nx * 0.7, z + nz * 0.7, Math.atan2(nx, nz), 1, 0.013])
+  const covers = parts
+    .filter(({ isRide, length }) => isRide && length > 2 && random.chance(0.16))
+    .map(({ from, dx, dz, length }) => {
+      const side = random.between(-0.6, 0.6)
+      const { x, z } = nodes[from]
+      return [
+        x + (dx * length) / 2 - dz * side,
+        z + (dz * length) / 2 + dx * side,
+        side * 9,
+        1,
+        0.013
+      ]
+    })
+    .filter(([x, z]) => !isOnRail(x, z))
   const flat = (width, height) => new PlaneGeometry(width, height).rotateX(-Math.PI / 2)
   const iron = isDrain =>
     new MeshStandardMaterial({
@@ -243,59 +241,107 @@ function createIron() {
   ]
 }
 
+/** Places of the leaves in one square: at the walls, under the trees, at the canal and on its water. */
+function createSquare(a, b, trees) {
+  const { size, leaves } = SQUARE
+  const random = createRandom((a * 92821 + b * 68917) >>> 0)
+  const isHere = ([x, z]) => Math.floor(x / size) === a && Math.floor(z / size) === b
+  const [ownTrees, quays] = [trees.filter(isHere), getCity().quays.filter(isHere)]
+  const streets = streetsAt((a + 0.5) * size, (b + 0.5) * size, size * 0.6)
+  if (!streets.length && !quays.length) return []
+  const pick = () => {
+    const luck = random.next()
+    if (ownTrees.length && luck < 0.3) {
+      const [x, z] = random.pick(ownTrees)
+      const [angle, radius] = [random.between(0, 7), 4.2 * random.next() ** 0.7]
+      return [x + Math.cos(angle) * radius, z + Math.sin(angle) * radius]
+    }
+    if (quays.length && (luck < 0.65 || !streets.length)) {
+      const [x, z, nx, nz] = random.pick(quays)
+      const along = random.between(-1.2, 1.2)
+      const isFloating = random.chance(0.4)
+      const out = isFloating ? -0.12 - 3 * random.next() ** 1.5 : 0.42 + 0.5 * random.next() ** 2
+      return [x - nz * along + nx * out, z + nx * along + nz * out]
+    }
+    if (!streets.length) return null
+    const { part } = random.pick(streets)
+    const { x, z } = getCity().nodes[part.from]
+    const side = random.chance(0.5) ? 1 : -1
+    // Together in heaps, with less between them
+    let along = random.between(0, part.length)
+    along += Math.sin(along * 0.9) * 0.9
+    const free = Math.min(5, side > 0 ? part.left : part.right)
+    const away =
+      side * (random.chance(0.75) ? free - 0.5 * random.next() ** 2 : random.next() * free)
+    return [x + part.dx * along + part.dz * away, z + part.dz * along - part.dx * away]
+  }
+  return Array.from({ length: leaves }, pick).flatMap(place => {
+    if (!place || !isOpen(...place)) return []
+    const isFloating = isWater(...place) && heightAt(...place) === 0
+    return [
+      {
+        x: place[0],
+        y: isFloating ? WATER_Y + 0.02 : heightAt(...place) + 0.014,
+        z: place[1],
+        lean: isFloating ? [0, 0] : [random.between(-0.25, 0.25), random.between(-0.25, 0.25)],
+        turn: random.between(0, 6.3),
+        size: random.between(0.055, 0.115) * (isFloating ? 1.5 : 1)
+      }
+    ]
+  })
+}
+
 /** What lies on the streets: autumn leaves, drains and covers. */
 export function Litter({ trees }) {
-  const [lying, falling, floating] = useMemo(() => {
+  const [lying, falling] = useMemo(() => {
     const map = createLeafPicture()
-    const lying = createLeaves(LYING, false, map, (dummy, random) => {
-      let [u, v] = [0, 0]
-      do {
-        if (random.chance(0.8)) {
-          const [line, side] = random.pick(GUTTERS)
-          // Together in heaps, with less between them
-          u = random.between(-NEAR_END, NEAR_END)
-          u += Math.sin(u * 0.9) * 1.3
-          v = line + side * Math.abs(random.next() + random.next() - 1) * 0.5
-        } else {
-          const [treeU, treeV] = random.pick(trees)
-          const [angle, radius] = [random.between(0, 7), 4.2 * random.next() ** 0.7]
-          ;[u, v] = [treeU + Math.cos(angle) * radius, treeV + Math.sin(angle) * radius]
-        }
-      } while (v > CANAL[0] - 0.05 && v < CANAL[1] + 0.05)
-      const [x, z] = bend(u, v)
-      const isPavement = [
-        [0, 1.7],
-        [27.3, 29],
-        [51, 52.6],
-        [61.4, 63]
-      ].some(([from, to]) => v > from && v < to)
-      dummy.position.set(x, heightAt(u, v) + (isPavement && !isOnCrossing(u) ? 0.084 : 0.014), z)
-      dummy.rotation.set(
-        random.between(-0.25, 0.25),
-        random.between(0, 6.3) + angleAt(u),
-        random.between(-0.25, 0.25)
-      )
-      dummy.scale.setScalar(random.between(0.055, 0.115))
-    })
+    const lying = createLeaves(SQUARE.count * SQUARE.leaves, false, map, dummy =>
+      dummy.scale.setScalar(0)
+    )
     const falling = createLeaves(FALLING, true, map, (dummy, random) => {
       dummy.position.set(...SPACE.map(size => random.between(0, size)))
       dummy.rotation.set(random.between(0, 6), random.between(0, 6), random.between(0, 6))
       dummy.scale.setScalar(random.between(0.05, 0.09))
     })
-    // The wind puts leaves together on the water along the walls
-    const floating = createLeaves(FLOATING, false, map, (dummy, random) => {
-      const u = random.between(-VIEW_END, VIEW_END)
-      const out = 0.12 + 3.4 * random.next() ** 1.5 * (1 + Math.sin(u * 0.5))
-      const v = random.chance(0.5) ? CANAL[0] + out : CANAL[1] - out
-      const [x, z] = bend(u, v)
-      dummy.position.set(x, WATER_Y + 0.02, z)
-      dummy.rotation.set(0, random.between(0, 6.3), 0)
-      dummy.scale.setScalar(random.between(0.09, 0.17))
-    })
-    return [lying, falling, floating]
-  }, [trees])
+    return [lying, falling]
+  }, [])
   const iron = useMemo(createIron, [])
+  /** The square [a, b] in each part of the list of leaves, or null. */
+  const slots = useRef(new Array(SQUARE.count).fill(null))
+
+  /** Puts the leaves of one new square around the bike in the place of a square that is far away. */
+  const update = () => {
+    const { size, reach, leaves } = SQUARE
+    const far = ([a, b]) => Math.hypot((a + 0.5) * size - bike.x, (b + 0.5) * size - bike.z)
+    const steps = Math.ceil(reach / size)
+    const [middleA, middleB] = [Math.floor(bike.x / size), Math.floor(bike.z / size)]
+    let next = null
+    for (let a = middleA - steps; a <= middleA + steps; a++)
+      for (let b = middleB - steps; b <= middleB + steps; b++) {
+        if (far([a, b]) > reach || (next && far([a, b]) > far(next))) continue
+        if (!slots.current.some(slot => slot && slot[0] === a && slot[1] === b)) next = [a, b]
+      }
+    if (!next) return
+    const slot = slots.current.findIndex(old => !old || far(old) > reach + size / 2)
+    if (slot < 0) return
+    slots.current[slot] = next
+    const places = createSquare(...next, trees)
+    const dummy = new Object3D()
+    for (let i = 0; i < leaves; i++) {
+      const place = places[i]
+      if (place) {
+        dummy.position.set(place.x, place.y, place.z)
+        dummy.rotation.set(place.lean[0], place.turn, place.lean[1])
+      }
+      dummy.scale.setScalar(place?.size ?? 0)
+      dummy.updateMatrix()
+      lying.setMatrixAt(slot * leaves + i, dummy.matrix)
+    }
+    lying.instanceMatrix.needsUpdate = true
+  }
+
   useFrame(({ camera }) => {
+    update()
     uniforms.uRider.value.set(bike.x, bike.z, Math.abs(bike.speed))
     uniforms.uCamera.value.copy(camera.position)
     // No leaves fall in the office, only on the ride
@@ -305,7 +351,6 @@ export function Litter({ trees }) {
     <>
       <primitive object={lying} />
       <primitive object={falling} />
-      <primitive object={floating} />
       {iron.map((props, i) => (
         <Instances key={i} {...props} isOnSlope castShadow={false} />
       ))}

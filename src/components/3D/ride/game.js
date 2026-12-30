@@ -1,20 +1,8 @@
+import { TULIP_PLACES } from './cityPlan.js'
 import { STOPS } from './map.js'
 
-/** Places of the tulips in the street plan, as [u, v]. Together they show all streets and bridges. */
-export const TULIPS = [
-  [13, 4.2],
-  [22, 14],
-  [34, 25],
-  [74, 40],
-  [48, 57],
-  [8, 57],
-  [-36, 57],
-  [-70, 38],
-  [-46, 25],
-  [-70, 14],
-  [-24, 4.2],
-  [22, -14]
-]
+/** Places of the tulips, as [x, z]. Together they show the canals, the old streets, the Dam and the station. */
+export const TULIPS = TULIP_PLACES
 const REACH = 1.9
 
 export const newGame = () => ({ tulips: [], stops: [], seconds: 0, isFinished: false })
@@ -33,10 +21,10 @@ export function readGame(saved) {
   return game
 }
 
-/** Number of the tulip at a point of the plan that is not in the crate yet, or -1. */
-export const tulipAt = (u, v, collected) =>
+/** Number of the tulip at a place that is not in the crate yet, or -1. */
+export const tulipAt = (x, z, collected) =>
   TULIPS.findIndex(
-    ([tulipU, tulipV], i) => !collected.includes(i) && Math.hypot(tulipU - u, tulipV - v) < REACH
+    ([tulipX, tulipZ], i) => !collected.includes(i) && Math.hypot(tulipX - x, tulipZ - z) < REACH
   )
 
 export const isComplete = ({ tulips, stops }) =>

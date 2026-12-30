@@ -5,35 +5,30 @@ import {
   IcosahedronGeometry,
   LinearFilter,
   InstancedMesh,
-  Mesh,
   MeshStandardMaterial,
   Object3D,
   RingGeometry
 } from 'three'
 import { journey } from '../ride/journey'
+import { frame } from '../ride/map'
 import { Instances } from './Instances'
 import { createMesher } from './mesher'
-import {
-  addLandmarks,
-  bakeTown,
-  PLAN_SHADER,
-  placeBelt,
-  placeDistricts,
-  toRide,
-  TOWN_MAP
-} from './plan'
+import { bakeTown, PLAN_SHADER, placeBelt, placeDistricts, TOWN_MAP } from './plan'
 import { createRandom } from './random'
-import { buildSimpleHouse, NEAR, WALLS } from './Skyline'
+import { buildSimpleHouse, WALLS } from './Skyline'
 
 /** The city and its fields, seen from the air. It gives the dive one world from space to the front door. */
 export const FIELDS = 2500
 const PLANET = { radius: 8000, top: -12 }
 
-/** Height of the land. The streets are flat, the land around them follows the globe. */
-export function landAt(distance) {
-  const globe =
-    PLANET.top + 7 - (PLANET.radius - Math.sqrt(PLANET.radius ** 2 - distance * distance))
-  const t = Math.min(1, Math.max(0, (distance - 430) / 900))
+const [HALF_A, HALF_B] = frame.half.map(value => value + frame.margin)
+
+/** Height of the land. Under the real map it is flat, the land around it follows the globe. */
+export function landAt(x, z) {
+  const globe = PLANET.top + 7 - (PLANET.radius - Math.sqrt(PLANET.radius ** 2 - x * x - z * z))
+  const [a, b] = frame.toFrame(x, z)
+  const away = Math.hypot(Math.max(0, Math.abs(a) - HALF_A), Math.max(0, Math.abs(b) - HALF_B))
+  const t = Math.min(1, away / 900)
   return -1.8 + (globe + 1.8) * t * t * (3 - 2 * t)
 }
 
@@ -41,7 +36,7 @@ function createLand(townMap) {
   const geometry = new RingGeometry(0.1, FIELDS, 256, 96).rotateX(-Math.PI / 2)
   const { position } = geometry.attributes
   for (let i = 0; i < position.count; i++)
-    position.setY(i, landAt(Math.hypot(position.getX(i), position.getZ(i))))
+    position.setY(i, landAt(position.getX(i), position.getZ(i)))
   geometry.computeVertexNormals()
   const material = new MeshStandardMaterial({ roughness: 0.95, transparent: true })
   material.onBeforeCompile = shader => {
@@ -65,7 +60,20 @@ function createLand(townMap) {
       )
       .replace(
         '#include <color_fragment>',
-        `float far = length(vPlace);
+        `// The real map lies here
+        vec2 fromMiddle = vPlace - vec2(${frame.center.map(value => value.toFixed(2))});
+        vec2 inFrame = abs(vec2(
+          dot(fromMiddle, vec2(${Math.cos(frame.turn).toFixed(5)}, ${Math.sin(frame.turn).toFixed(
+            5
+          )})),
+          dot(fromMiddle, vec2(${(-Math.sin(frame.turn)).toFixed(5)}, ${Math.cos(
+            frame.turn
+          ).toFixed(5)}))
+        ));
+        if (inFrame.x < ${(HALF_A - 1).toFixed(1)} && inFrame.y < ${(HALF_B - 1).toFixed(
+          1
+        )}) discard;
+        float far = length(vPlace);
         vec2 dam = toDam(vPlace);
         const vec3 WATER = vec3(0.045, 0.115, 0.145);
         const vec3 GREEN = vec3(0.105, 0.17, 0.05);
@@ -169,8 +177,6 @@ export function FarCity() {
     townMap.needsUpdate = true
     const wall = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
     const leaves = new MeshStandardMaterial({ color: '#5d7f3a', roughness: 1, flatShading: true })
-    const landmarks = createMesher()
-    addLandmarks((x, z, turn) => landmarks.world.at(x, 0, z, turn))
     const place = (geometry, material, places, set) => {
       const mesh = new InstancedMesh(geometry, material, places.length)
       places.forEach((item, i) => {
@@ -190,27 +196,25 @@ export function FarCity() {
             wall,
             blocks.filter((_, i) => i % VARIANTS === n),
             ([x, z, angle, height, length]) => {
-              dummy.position.set(x, landAt(Math.hypot(x, z)) + 1.8, z)
+              dummy.position.set(x, landAt(x, z) + 1.8, z)
               dummy.rotation.set(0, angle, 0)
               dummy.scale.set(length, height, 1)
             }
           )
         ),
         place(new IcosahedronGeometry(4.2, 0), leaves, trees, ([x, z], i) => {
-          dummy.position.set(x, landAt(Math.hypot(x, z)) + 6, z)
+          dummy.position.set(x, landAt(x, z) + 6, z)
           dummy.rotation.set(i, i * 2, 0)
           dummy.scale.setScalar(0.8 + (i % 7) * 0.07)
-        }),
-        new Mesh(landmarks.build().stone, wall)
+        })
       ],
       {
         geometry: buildSimpleHouse(),
         // Not the same material as the blocks: three.js would mix up copies with and without a tint
         material: wall.clone(),
         tints: WALLS,
-        places: houses
-          .filter(([x, z]) => Math.hypot(x, z) >= NEAR)
-          .map(house => toRide(house, landAt(Math.hypot(house[0], house[1])) + 1.8))
+        places: houses.map(house => [...house, landAt(house[0], house[1]) + 1.8]),
+        reach: Infinity
       }
     ]
   }, [])

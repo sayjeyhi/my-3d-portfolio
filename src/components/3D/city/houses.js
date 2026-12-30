@@ -1,25 +1,22 @@
+import {
+  AWNING_OUT,
+  BRICKS,
+  DOOR_SIDE,
+  GABLES,
+  PLASTER,
+  stepsOf,
+  STOOP_HALF,
+  stoopDepth
+} from './looks'
 import { SHOP_GLASS, signUvs } from './materials'
 
 const WHITE = '#cfc9bb'
 const STONE = '#8d8a83'
 const STEP = '#7f7d78'
-const BRICKS = [
-  '#7a3b2a',
-  '#8a4632',
-  '#5e3328',
-  '#693a2e',
-  '#94563c',
-  '#4d302a',
-  '#a36a4a',
-  '#7d5a48',
-  '#3f2d2a'
-]
-const PLASTER = ['#d9d2c2', '#c9bfa9', '#b9bdb8']
 const ROOFS = ['#b5532f', '#a5482a', '#4a4b50', '#5a4a44', '#8f4a31']
 const DOORS = ['#123c30', '#5c1717', '#17294a', '#1c1c1e', '#3d5a45', '#73502a']
 const GLASS = ['#1c2429', '#222b30', '#2b2a27', '#171c20']
 const AWNINGS = ['#8c2f2b', '#2f5a48', '#c9a24a', '#30466b']
-export const GABLES = ['step', 'neck', 'bell', 'spout', 'cornice', 'cornice']
 
 /** Outline [x, y] of the top of a facade, from the left to the right. `y` starts at the eaves. */
 function gableOutline(type, half, rise) {
@@ -259,12 +256,9 @@ function addDoor(tools, random, x, y, color, wallColor) {
   return [left, right, y, y + height]
 }
 
-const STOOP_HALF = 0.8
-
 /** Stairs to a door. Returns how far they come out of the wall. */
 function addStoop({ box, pipe }, x, height) {
-  const steps = Math.max(1, Math.round(height / 0.18))
-  const depth = 0.35 + steps * 0.24
+  const [steps, depth] = [stepsOf(height), stoopDepth(height)]
   for (let i = 0; i < steps; i++) {
     const out = 0.35 + (steps - i) * 0.24
     box(
@@ -308,6 +302,7 @@ function addStoop({ box, pipe }, x, height) {
 /**
  * Canal house. It stands on the origin of `tools`, looks along +z and goes back to -depth.
  * `ground` is 'house', 'shop', or a function that draws its own ground floor with a height of 3.4 m.
+ * `stairs` is the height of the door above the street, on the right side or on the left one.
  * Returns the space that its door needs, { x, half, out }: the middle, half of the width, and how far the stairs
  * come out of the wall.
  */
@@ -338,11 +333,24 @@ function addDrain(pipe, x, top) {
 export function addHouse(
   tools,
   random,
-  { width, depth = 10, ground = 'house', sign, brand, floors, gable, color, corner = false }
+  {
+    width,
+    depth = 10,
+    ground = 'house',
+    sign,
+    brand,
+    floors,
+    gable,
+    color,
+    corner = false,
+    stairs = 0,
+    isDoorRight = true,
+    hasAwning = false
+  }
 ) {
   const { box, panel, quad, face, pipe } = tools
   const half = width / 2
-  const plaster = Boolean(brand) || (!color && random.chance(0.12))
+  const plaster = Boolean(brand) || PLASTER.includes(color) || (!color && random.chance(0.12))
   const wall = plaster ? 'stone' : 'brick'
   const tint = brand ?? color ?? random.pick(plaster ? PLASTER : BRICKS)
   const roof = random.pick(ROOFS)
@@ -466,7 +474,7 @@ export function addHouse(
         )
       }
     }
-    if (sign || random.chance(0.6)) {
+    if (hasAwning) {
       const awning = brand ?? random.pick(AWNINGS)
       const stripes = 10
       for (let i = 0; i < stripes; i++) {
@@ -475,8 +483,8 @@ export function addHouse(
         quad(
           'cloth',
           [
-            [a, 2.35, 1.25],
-            [b, 2.35, 1.25],
+            [a, 2.35, AWNING_OUT],
+            [b, 2.35, AWNING_OUT],
             [b, 2.85, 0.03],
             [a, 2.85, 0.03]
           ],
@@ -485,19 +493,19 @@ export function addHouse(
         quad(
           'cloth',
           [
-            [a, 2.17, 1.25],
-            [b, 2.17, 1.25],
-            [b, 2.35, 1.25],
-            [a, 2.35, 1.25]
+            [a, 2.17, AWNING_OUT],
+            [b, 2.17, AWNING_OUT],
+            [b, 2.35, AWNING_OUT],
+            [a, 2.35, AWNING_OUT]
           ],
           paint
         )
       }
     }
   } else {
-    const rise = random.pick([0.18, 0.36, 0.72, 0.9])
-    const side = random.pick([-1, 1])
-    const door = side * (half - 0.95)
+    const rise = stairs
+    const side = isDoorRight ? 1 : -1
+    const door = side * (half - DOOR_SIDE)
     const row = [addDoor(tools, random, door, rise, random.pick(DOORS), tint)]
     row[0][3] = Math.min(row[0][3], groundHeight + rise - 0.02)
     const room = width - 1.9
@@ -516,7 +524,7 @@ export function addHouse(
     const [left, right] = row[0]
     box('stone', [-half, 0, 0], [left - 0.16, 0.42, 0.04], STONE, 'fb')
     box('stone', [right + 0.16, 0, 0], [half, 0.42, 0.04], STONE, 'fb')
-    entrance = { x: door, half: STOOP_HALF, out: addStoop(tools, door, rise) }
+    entrance = { x: door, half: STOOP_HALF, out: rise ? addStoop(tools, door, rise) : 0 }
     holes.base = groundHeight + rise
   }
   let y = holes.base ?? groundHeight

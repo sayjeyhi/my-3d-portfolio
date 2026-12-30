@@ -1,12 +1,18 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import { Color, Object3D } from 'three'
-import { angleAt, bend, heightAt } from '../ride/map'
+import { heightAt } from '../ride/map'
+import { bike } from '../ride/journey'
 
 const dummy = new Object3D()
 const color = new Color()
+/** Metres from the bike up to which the copies are drawn, and metres of the bike between two updates. */
+const REACH = 125
+const STEP = 10
 
-/** Many copies of one mesh. `places` are [u, v, turn, size, height above the street], `matrix` moves the part inside of its model.
- * With `isOnSlope` it follows the slope of the bridges. */
+/** Many copies of one mesh, only the ones near the bike. `places` are [x, z, turn, size, height above the street],
+ * `moving` are more copies that change their place in each frame: { matrix, tint, isNear }.
+ * `matrix` moves the part inside of its model. With `isOnSlope` it follows the slope of the bridges. */
 export function Instances({
   places,
   geometry,
@@ -15,29 +21,70 @@ export function Instances({
   tints,
   lift = 0,
   isOnSlope,
+  reach = REACH,
+  moving,
   ...props
 }) {
   const mesh = useRef()
-  useLayoutEffect(() => {
-    places.forEach(([u, v, turn, size, raised = 0], i) => {
-      const [x, z] = bend(u, v)
+  const last = useRef(null)
+  const fixed = useRef(0)
+  const matrices = useMemo(() => {
+    const all = new Float32Array(places.length * 16)
+    places.forEach(([x, z, turn, size, raised = 0], i) => {
       // A bike on a bridge has both wheels on the slope
-      const [du, dv] = isOnSlope ? [Math.sin(turn) / 2, Math.cos(turn) / 2] : [0, 0]
-      const [front, back] = [heightAt(u + du, v + dv), heightAt(u - du, v - dv)]
+      const [dx, dz] = isOnSlope ? [Math.sin(turn) / 2, Math.cos(turn) / 2] : [0, 0]
+      const [front, back] = [heightAt(x + dx, z + dz), heightAt(x - dx, z - dz)]
       dummy.position.set(x, (front + back) / 2 + raised + lift, z)
-      dummy.rotation.set(-Math.atan(front - back), turn + angleAt(u), 0, 'YXZ')
+      dummy.rotation.set(-Math.atan(front - back), turn, 0, 'YXZ')
       dummy.scale.setScalar(size)
       dummy.updateMatrix()
       if (matrix) dummy.matrix.multiply(matrix)
-      mesh.current.setMatrixAt(i, dummy.matrix)
-      if (tints) mesh.current.setColorAt(i, color.set(tints[i % tints.length]))
+      dummy.matrix.toArray(all, i * 16)
     })
+    return all
+  }, [places, matrix, lift, isOnSlope])
+
+  const updateMoving = () => {
+    let count = fixed.current
+    for (const { matrix, tint, isNear } of moving) {
+      if (!isNear) continue
+      mesh.current.setMatrixAt(count, matrix)
+      if (tints) mesh.current.setColorAt(count, color.set(tint))
+      count++
+    }
+    mesh.current.count = count
     mesh.current.instanceMatrix.needsUpdate = true
-  }, [places])
+    if (tints && count) mesh.current.instanceColor.needsUpdate = true
+  }
+  const update = () => {
+    if (last.current && Math.hypot(last.current[0] - bike.x, last.current[1] - bike.z) < STEP) {
+      if (moving) updateMoving()
+      return
+    }
+    last.current = [bike.x, bike.z]
+    let count = 0
+    places.forEach(([x, z], i) => {
+      if (Math.hypot(x - bike.x, z - bike.z) > reach) return
+      mesh.current.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), count * 16)
+      if (tints) mesh.current.setColorAt(count, color.set(tints[i % tints.length]))
+      count++
+    })
+    mesh.current.count = count
+    mesh.current.instanceMatrix.needsUpdate = true
+    if (tints && count) mesh.current.instanceColor.needsUpdate = true
+    fixed.current = count
+    if (moving) updateMoving()
+  }
+  useLayoutEffect(() => {
+    last.current = null
+    update()
+  }, [matrices])
+  useFrame(update)
+
   return (
     <instancedMesh
       ref={mesh}
-      args={[geometry, material, places.length]}
+      args={[geometry, material, places.length + (moving?.length ?? 0)]}
       frustumCulled={false}
       castShadow
       receiveShadow

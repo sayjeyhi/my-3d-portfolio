@@ -5,6 +5,7 @@ import { useAtomValue } from 'jotai'
 import { phaseAtom } from '@/atoms/ride'
 import { isTouchDevice } from '@/loading'
 import { City } from './city/City'
+import { useCity } from './city/cityData'
 import { Director } from './Director'
 import { Guide } from './Guide'
 import { Home } from './Home'
@@ -19,6 +20,8 @@ import { Tulips } from './Tulips'
 const DPR = [0.8, 1, 1.5]
 
 export const ThreeD = () => {
+  // Everything in the world needs the map
+  useCity()
   const [quality, setQuality] = useState(isTouchDevice ? 1 : 2)
   const phase = useAtomValue(phaseAtom)
   const setDpr = useThree(({ setDpr }) => setDpr)

@@ -3,19 +3,22 @@ import { MeshStandardMaterial } from 'three'
 import { buildStreetBike } from '../Bicycle'
 import { fixObstacles } from '../ride/chase'
 import { Boats } from './Boats'
+import { Buildings } from './Buildings'
 import { Cars } from './Cars'
+import { useCity } from './cityData'
 import { FarCity } from './FarCity'
+import { Fronts } from './Fronts'
+import { Landmarks } from './Landmarks'
 import { Furniture } from './Furniture'
+import { Ground } from './Ground'
 import { Instances } from './Instances'
 import { Litter } from './Litter'
-import { useCityMaterials } from './materials'
-import { People } from './People'
 import { Ducks, Pigeons } from './Birds'
+import { People } from './People'
 import { Props } from './Props'
+import { Quays } from './Quays'
 import { Shops } from './Shops'
 import { Skyline } from './Skyline'
-import { placeObjects } from './places'
-import { buildBlocks } from './streets'
 import { Trams } from './Tram'
 import { Trees } from './Trees'
 import { Water } from './Water'
@@ -23,9 +26,7 @@ import { Water } from './Water'
 const BIKE_COLORS = ['#ffffff', '#c98a7a', '#9db6c9', '#b8c9a0', '#e0c98a', '#8f8f93']
 
 export const City = memo(function City({ mirror }) {
-  const materials = useCityMaterials()
-  const { blocks, doors } = useMemo(buildBlocks, [])
-  const places = useMemo(() => placeObjects(doors), [doors])
+  const { places, talks } = useCity()
   useEffect(() => fixObstacles(places), [places])
   const [bike, bikeMaterial] = useMemo(
     () => [
@@ -37,17 +38,11 @@ export const City = memo(function City({ mirror }) {
 
   return (
     <>
-      {blocks.flatMap((parts, i) =>
-        Object.entries(parts).map(([name, geometry]) => (
-          <mesh
-            key={`${i}${name}`}
-            geometry={geometry}
-            material={materials[name]}
-            castShadow
-            receiveShadow
-          />
-        ))
-      )}
+      <Ground />
+      <Buildings />
+      <Landmarks />
+      <Fronts />
+      <Quays />
       <Water mirror={mirror} />
       <Shops />
       <Skyline />
@@ -68,7 +63,7 @@ export const City = memo(function City({ mirror }) {
       />
       <Boats />
       <Trams />
-      <People taken={places.taken} talks={places.talks} />
+      <People talks={talks} />
     </>
   )
 })
