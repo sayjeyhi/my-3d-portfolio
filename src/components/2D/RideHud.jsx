@@ -235,6 +235,17 @@ const Controls = () => (
   </section>
 )
 
+/** An answer. The meaning of Persian words is on the second line. */
+function Words({ text }) {
+  const [words, meaning] = text.split('\n')
+  return (
+    <span>
+      <bdi>{words}</bdi>
+      {meaning && <span className="block text-sm font-normal opacity-75">{meaning}</span>}
+    </span>
+  )
+}
+
 /** What the people next to the bike say. The meaning of Dutch words is on the second line. */
 function Caption({ text }) {
   if (!text) return null
@@ -243,7 +254,8 @@ function Caption({ text }) {
     <p
       className={`${BADGE} pointer-events-none fixed bottom-[31%] left-1/2 z-10 w-max max-w-[80vw] -translate-x-1/2 px-4 py-2 text-center text-base font-medium md:bottom-9`}
     >
-      {words}
+      {/* Persian goes from right to left */}
+      <bdi>{words}</bdi>
       {meaning && <span className="block text-sm font-normal text-white/75">{meaning}</span>}
     </p>
   )
@@ -284,7 +296,8 @@ function Dialogue({ caption, replies }) {
             key={caption}
             className="text-lg font-semibold leading-snug [text-shadow:0_1px_4px_rgb(0_0_0/0.9)] motion-safe:animate-appear"
           >
-            {words}
+            {/* Persian goes from right to left */}
+            <bdi>{words}</bdi>
             {meaning && (
               <span className="mt-1 block text-sm font-normal text-white/85">{meaning}</span>
             )}
@@ -298,7 +311,7 @@ function Dialogue({ caption, replies }) {
               onClick={() => answer(i)}
               className={`${BADGE} skip-squircle flex min-h-[2.75rem] items-center gap-3 px-4 py-2 text-right text-base font-medium transition-colors hover:bg-white hover:text-gray-900 motion-safe:animate-appear`}
             >
-              {mine}
+              <Words text={mine} />
               {!isTouchDevice && <Key>{i + 1}</Key>}
             </button>
           ))}

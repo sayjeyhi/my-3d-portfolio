@@ -1,12 +1,14 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import { MeshStandardMaterial } from 'three'
+import { isHigh } from '../ride/journey'
 import { Instances } from './Instances'
 import { createMesher } from './mesher'
 import { placeEdge } from './plan'
 
-export const WALLS = ['#7a3b2a', '#8a4632', '#5e3328', '#94563c', '#c9bfa9', '#a36a4a', '#6b4a3a']
+const WALLS = ['#7a3b2a', '#8a4632', '#5e3328', '#94563c', '#c9bfa9', '#a36a4a', '#6b4a3a']
 
-export function buildSimpleHouse() {
+function buildSimpleHouse() {
   const mesher = createMesher()
   const { box, quad, face } = mesher.world
   box('stone', [-3.2, -2, -9], [3.2, 11, 0], '#ffffff', 'tb')
@@ -81,7 +83,7 @@ export function buildSimpleHouse() {
 }
 
 /** Bricks, windows with white frames, a door and a gutter, painted by the shader on the simple houses. */
-export function createSimpleWall() {
+function createSimpleWall() {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
@@ -165,20 +167,26 @@ export function createSimpleWall() {
   return material
 }
 
-/** The houses where the map ends. */
+/** The houses where the map ends. From the air they would be a line around it, and there the real city goes on. */
 export function Skyline() {
+  const edge = useRef()
   const [house, places, wall] = useMemo(
     () => [buildSimpleHouse(), placeEdge(), createSimpleWall()],
     []
   )
+  useFrame(({ camera }) => {
+    edge.current.visible = !isHigh(camera)
+  })
   return (
-    <Instances
-      places={places}
-      geometry={house}
-      material={wall}
-      tints={WALLS}
-      reach={Infinity}
-      castShadow={false}
-    />
+    <group ref={edge}>
+      <Instances
+        places={places}
+        geometry={house}
+        material={wall}
+        tints={WALLS}
+        reach={Infinity}
+        castShadow={false}
+      />
+    </group>
   )
 }

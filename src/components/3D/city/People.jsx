@@ -16,10 +16,10 @@ import { captionAtom, repliesAtom } from '@/atoms/ride'
 import { isTouchDevice } from '@/loading'
 import { heightAt } from '../ride/map'
 import { obstacles } from '../ride/chase'
-import { bike as rider, journey, shared, weather } from '../ride/journey'
+import { bike as rider, isOutside, journey, shared, weather } from '../ride/journey'
 import { addNearMiss } from '../ride/nearMiss'
 import { escapeFrom, isInDanger } from '../ride/danger'
-import { hushVoices, loadVoice, playVoice, updateVoices } from '../ride/sound'
+import { hushVoices, loadVoice, playVoice, updatePhones, updateVoices } from '../ride/sound'
 import { buildStreetBike, FOOT_LEAN } from '../Bicycle'
 import {
   createFigure,
@@ -33,7 +33,7 @@ import {
 import { cabins, placePassengers } from './cabins'
 import { createWay, moveCrowd, REACH, RUN_SPEED } from './crowd'
 import { createRandom } from './random'
-import { CALLERS, captionOf, GROUPS, PEOPLE, RIDERS, talkId, WALKERS, withoutMood } from './talks'
+import { CALLERS, captionOf, GROUPS, PEOPLE, replyOf, RIDERS, talkId, WALKERS } from './talks'
 import { REPLIES, TALK_REPLIES } from './replies'
 import { languageOf } from './language'
 import { chat } from '../ride/chat'
@@ -79,11 +79,11 @@ function createBikeMaterial() {
 }
 
 /** Somebody who walks or rides through the streets around the visitor. */
-function createWalkers(count) {
+function createWalkers(count, extra) {
   const random = createRandom(91)
-  return Array.from({ length: count }, (_, i) => ({
+  return Array.from({ length: count + extra }, (_, i) => ({
     ...createSpeaker(WALKERS, random, i),
-    ...createWay('walkers', random, random.between(1.02, 1.42)),
+    ...createWay('walkers', random, random.between(1.02, 1.42), i >= count),
     clip: random.pick(['walk', 'walk', 'stroll', 'calls']),
     /** The clip after the run from the bike, and seconds that are left of the run to the place `escape`. */
     usual: null,
@@ -162,16 +162,20 @@ const figureOf = (figure, sex) => {
   return (figure ^ 1) === RARE ? 1 : figure ^ 1
 }
 
-/** Number of the group of two that talks in front of the house. */
-const FIRST_GROUP = 1
+/** The groups with a fixed place: two people in front of the house, and the two who speak Persian close to it. */
+const FIXED_GROUPS = { 0: 1, 5: 13 }
 /** Groups that stand and talk. One tells, the others listen, and then somebody else goes on. */
 function createGroups(talks) {
   const random = createRandom(29)
   let next = 0
   const placed = []
-  return talks.map(([x, z, facing], i) => {
-    // The first group stands in front of the house. Each fifth place has somebody with a phone
-    const isCall = i % 5 === 4
+  const places = talks.map((place, i) => ({ place, fixed: FIXED_GROUPS[i] }))
+  GROUPS.forEach(
+    ({ place }, fixed) => place && places.push({ place: [place.x, place.z, 0], fixed })
+  )
+  return places.map(({ place: [x, z, facing], fixed }, i) => {
+    // Each fifth place has somebody with a phone
+    const isCall = fixed === undefined && i % 5 === 4
     const [all, place] = isCall ? [CALLERS, GROUPS.length] : [GROUPS, 0]
     // The visitor must not meet the same people in the next street, so the farthest ones come here
     const farness = all.map((_, k) =>
@@ -181,9 +185,9 @@ function createGroups(talks) {
           .map(other => Math.hypot(other.x - x, other.z - z))
       )
     )
-    const first = i ? farness.indexOf(Math.max(...farness)) : FIRST_GROUP
+    const first = fixed ?? farness.indexOf(Math.max(...farness))
     placed.push({ id: place + first, x, z })
-    const { cast, talks: own } = all[first]
+    const { cast, talks: own, language = null } = all[first]
     const size = cast.length
     const turn = facing + random.between(-0.5, 0.5)
     const radius = size > 2 ? 0.62 : 0.47
@@ -213,6 +217,8 @@ function createGroups(talks) {
       people,
       /** Their talks. `talk` is the one of now, and `line` the line in it. The files have the number `id`. */
       talks: own,
+      /** Some groups always talk to each other in this language. */
+      ownLanguage: language,
       id: place + first,
       talk: 0,
       line: 0,
@@ -223,7 +229,7 @@ function createGroups(talks) {
       opening: 0,
       /** How often the visitor came here, and whether they are still here. */
       visit: 0,
-      /** The language of this visit, 'nl' or 'en'. Nobody changes it in the middle of a call. Null while the visitor is far. */
+      /** The language of this visit, 'nl', 'en' or 'fa'. Nobody changes it in the middle of a call. Null while the visitor is far. */
       language: null,
       hasVisitor: false,
       speaker: 0,
@@ -280,8 +286,10 @@ const DOOR_WAY = [
   [1.6, 2.2],
   [2.4, 3.6]
 ].map(([x, z]) => ({ x, z, space: 2, room: 2.2 }))
-/** People on the streets around the visitor. */
-const COUNTS = isTouchDevice ? { walkers: 30, cyclists: 10 } : { walkers: 44, cyclists: 14 }
+/** People on the streets around the visitor. The `extra` ones only walk where it is busy, see `crowd.js`. */
+const COUNTS = isTouchDevice
+  ? { walkers: 30, extra: 14, cyclists: 10 }
+  : { walkers: 44, extra: 32, cyclists: 14 }
 
 /** All people in one place: a mesh for each figure and each level of detail. */
 function useFigures(count) {
@@ -366,6 +374,9 @@ function createPassengers() {
   }))
 }
 
+/** Somebody who holds a phone at the ear, on foot, in a tram, or in one place. */
+const isOnPhone = ({ clip }) => clip === 'phone' || clip === 'calls'
+
 /** Turns the body to a heading. Nobody turns around at once. */
 function face(person, heading, step) {
   person.facing ??= heading
@@ -420,11 +431,15 @@ function lookAround(person, heading, step) {
 
 /** `talks` are the places of the groups: [x, z, turn]. */
 export function People({ talks }) {
-  const walkers = useMemo(() => createWalkers(COUNTS.walkers), [])
+  const walkers = useMemo(() => createWalkers(COUNTS.walkers, COUNTS.extra), [])
   const cyclists = useMemo(() => createCyclists(COUNTS.cyclists), [])
   const random = useMemo(() => createRandom(7), [])
   const groups = useMemo(() => createGroups(talks), [talks])
   const passengers = useMemo(createPassengers, [])
+  const everybody = useMemo(
+    () => [...walkers, ...passengers, ...groups.flatMap(({ people }) => people)],
+    [groups]
+  )
   const figures = useFigures(
     // Nobody sees all passengers and groups of the map at once
     Math.ceil((walkers.length + cyclists.length + 160) / 4)
@@ -497,16 +512,18 @@ export function People({ talks }) {
       for (let i = 0; i < length; i++) loadVoice(`${language}/${person.name}-${i}`)
     }
     const loadReplies = (id, options) =>
-      options.forEach((_, i) => {
-        loadVoice(`en/${id}-me-${i}`)
-        loadVoice(`en/${id}-then-${i}`)
+      options.forEach(([mine, then], i) => {
+        loadVoice(replyOf(mine, `${id}-me-${i}`).id)
+        loadVoice(replyOf(then, `${id}-then-${i}`).id)
       })
     /** Shows buttons with answers to the line that somebody says now. */
     const askVisitor = (group, person, id, options) => {
       Object.assign(chat, { choice: null, isOpen: true })
       const until = speech.current.until + CHAT_SECONDS
       speech.current.offer = { group, person, id, options, until, choice: null, isAsked: false }
-      setReplies(options.map(([mine]) => withoutMood(mine)))
+      setReplies(
+        options.map(([mine]) => captionOf(mine, replyOf(mine).language).replace(/[“”]/g, ''))
+      )
     }
     const endChat = () => {
       speech.current.offer.group.greetAt = Math.max(now, speech.current.until) + GREET_PAUSE
@@ -555,13 +572,15 @@ export function People({ talks }) {
         const [mine, then] = options[offer.choice]
         if (!offer.isAsked) {
           offer.isAsked = true
-          say(`en/${id}-me-${offer.choice}`, `You: “${withoutMood(mine)}”`, visitor, group)
+          const { id: file, language } = replyOf(mine, `${id}-me-${offer.choice}`)
+          say(file, `You: ${captionOf(mine, language)}`, visitor, group)
         } else {
           giveWord(figures, group, group.people.indexOf(person))
-          say(`en/${id}-then-${offer.choice}`, `“${withoutMood(then)}”`, person, group)
+          const { id: file, language } = replyOf(then, `${id}-then-${offer.choice}`)
+          say(file, captionOf(then, language), person, group)
           speech.current.greeter = person
-          // The visitor speaks English, so the group goes on in English. A call does not change.
-          if (group.people.length > 1) group.language = 'en'
+          // The group goes on in the language of the visitor. A call does not change.
+          if (group.people.length > 1) group.language = language
           endChat()
         }
       }
@@ -669,7 +688,8 @@ export function People({ talks }) {
     let closest = null
     for (const group of groups) {
       const { people } = group
-      const distance = Math.hypot(people[0].x - rider.x, people[0].z - rider.z)
+      const { focus } = journey
+      const distance = Math.hypot(people[0].x - focus.x, people[0].z - focus.z)
       group.isClose = distance < REACH
       // Nobody sees or hears this group
       if (!group.isClose) {
@@ -719,7 +739,8 @@ export function People({ talks }) {
       else if (isRiding && distance < LOAD) {
         const { id, talk, talks } = group
         group.language ??= languageOf(speech.current.visits++)
-        talks[talk].forEach((_, line) => loadVoice(`${group.language}/${talkId(id, talk, line)}`))
+        const language = group.ownLanguage ?? group.language
+        talks[talk].forEach((_, line) => loadVoice(`${language}/${talkId(id, talk, line)}`))
         if (!talk && TALK_REPLIES[id]) loadReplies(talkId(id, talk), TALK_REPLIES[id].options)
       }
       if (isRiding && distance < LOAD_OWN)
@@ -784,7 +805,8 @@ export function People({ talks }) {
         const lines = group.talks[group.talk]
         const [speaker, line] = lines[group.line]
         giveWord(figures, group, speaker)
-        const { id, talk, language } = group
+        const { id, talk } = group
+        const language = group.ownLanguage ?? group.language
         const file = `${language}/${talkId(id, talk, group.line)}`
         say(file, captionOf(line, language), people[speaker], group)
         group.line = (group.line + 1) % lines.length
@@ -798,6 +820,9 @@ export function People({ talks }) {
         }
       }
     }
+
+    // People who stand still for reduced motion have no call
+    if (step) updatePhones(everybody.filter(isOnPhone), camera, isOutside())
 
     for (const { meshes } of figures)
       for (const mesh of meshes) {

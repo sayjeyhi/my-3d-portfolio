@@ -4,7 +4,8 @@ export const VISITOR = 'YUV6QMQkHFvJu0y8DX2t'
 /**
  * What the visitor can answer to a line of a person: the place of that line in `PEOPLE`, and for each button
  * [the words of the visitor, what the person says then]. All of it is in English: when a visitor answers in
- * English, people in Amsterdam go on in English. The files are `en/lotte-0-me-1.mp3` and `en/lotte-0-then-1.mp3`.
+ * English, people in Amsterdam go on in English. With people from Iran the first answer is in Persian, as
+ * '[mood] Persian words | English words', and then they go on in Persian. The files are `en/lotte-0-me-1.mp3` and `en/lotte-0-then-1.mp3`.
  */
 export const REPLIES = {
   sanne: {
@@ -299,6 +300,69 @@ export const REPLIES = {
       ],
       ['[curious] You got one?', '[laughs] A small one. You can stand in it. Almost.']
     ]
+  },
+  mina: {
+    line: 4,
+    options: [
+      [
+        '[polite] دست شما درد نکنه، سیرم. | Thank you, I am not hungry.',
+        '[laughs] این شد یک بار! باید سه بار بگی نه! | That was one time! You have to say no three times!'
+      ],
+      ['[hopeful] What is on the table?', '[proudly] Ghormeh sabzi. You will never leave.']
+    ]
+  },
+  babak: {
+    line: 4,
+    options: [
+      [
+        '[suspicious] چند می‌فروشی؟ | How much is it?',
+        '[warmly] قابل نداره! [whispers] خب، هشتاد یورو. | For you, nothing! [whispers] Okay, eighty euros.'
+      ],
+      [
+        '[amused] Man, I am sitting on a bike.',
+        '[confident] Exactly. So you know how good they are!'
+      ]
+    ]
+  },
+  sara: {
+    line: 0,
+    options: [
+      [
+        '[friendly] نه، من فقط با دوچرخه دور می‌زنم. | No, I am only riding around on my bike.',
+        '[excited] فارسی بلدی؟! بیا، پسته بخور! | You speak Persian?! Come, have some pistachios!'
+      ],
+      ['[relaxed] No. I do not trust trains.', '[laughs] Smart. We have been here since noon.']
+    ]
+  },
+  kian: {
+    line: 0,
+    options: [
+      [
+        '[helpful] همون‌جاست که همه دارن می‌دون. | It is where everybody runs to.',
+        '[laughs] دمت گرم داداش! ما که نمی‌دویم. | Thank you, brother! But we do not run.'
+      ],
+      ['[amused] Next to platform fourteen, I guess.', '[impressed] You should work here!']
+    ]
+  },
+  leila: {
+    line: 0,
+    options: [
+      [
+        '[amused] آره، ولی به شوهرت نگو. | Yes, but do not tell your husband.',
+        '[laughs] فارسی هم که بلدی! تو طرف منی! | And you speak Persian! You are on my side!'
+      ],
+      ['[deadpan] I hope not. I just got paid.', '[amused] Then you came at the right time!']
+    ]
+  },
+  omid: {
+    line: 0,
+    options: [
+      [
+        '[sympathetic] صبور باش برادر. | Be patient, brother.',
+        '[dramatic] ده ساله صبورم! | I have been patient for ten years!'
+      ],
+      ['[amused] Sit on my bike for a minute.', '[relieved] You are an angel. Drive. Drive now!']
+    ]
   }
 }
 
@@ -405,6 +469,36 @@ export const TALK_REPLIES = [
         '[relaxed] Five minutes is never five minutes.',
         '[tired] Thank you. Please write that down, Maud.'
       ]
+    ]
+  },
+  {
+    speaker: 1,
+    options: [
+      [
+        '[nostalgic] آخ، گفتی سنگک! دلم خواست. | Oh, you said sangak! Now I want it.',
+        '[excited] فارسی بلدی؟! بیا، با هم پیدا می‌کنیم! | You speak Persian?! Come, we will find it together!'
+      ],
+      ['[amused] Three bikes? Whose are they?', '[deadpan] In Amsterdam? Nobody knows.']
+    ]
+  },
+  {
+    speaker: 1,
+    options: [
+      [
+        '[shocked] خاله‌تون رو فرستادین آلمان؟ | You sent your aunt to Germany?',
+        '[relaxed] نگران نباش. با شش تا چمدون برمی‌گرده. | Do not worry. She will come back with six suitcases.'
+      ],
+      ['[curious] You look calm. What happened?', '[calm] We lost an aunt. It happens.']
+    ]
+  },
+  {
+    speaker: 1,
+    options: [
+      [
+        '[amused] صندلی تاشو؟ حرفه‌ای هستی! | A folding chair? You are a professional!',
+        '[proudly] ده سال تجربه، رفیق. | Ten years of experience, my friend.'
+      ],
+      ['[amused] Is that a folding chair, man?', '[tired] It is the best thing that I ever bought.']
     ]
   }
 ]

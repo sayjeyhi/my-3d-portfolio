@@ -29,7 +29,8 @@ A turned rectangle of about 610 by 840 metres, with Central Station at the top a
 - **Traffic.** 16 trams drive on the 4 real lines and wait for people. 45 cars drive on three closed rounds, which `scripts/city-cars.mjs` finds in the network of streets. A car waits for the bike, for people, for trams and for other cars. Before the ride no car comes to the door. About 260 cars are parked. About 350 boats lie at the quays, and 3 boats sail.
 - **Changes to the real map.** The water and the square before Central Station are 55 metres shorter than in the real city. The bake moves all points in this band, and each building as a whole. Rows of trees, lamps and benches make the open squares smaller. The office is on Nieuwendijk, just north of the Dam.
 - **Lanes.** A front with a wall less than 10 metres in front of it has no stairs.
-- **Edge.** A row of simple houses closes the map on all sides, also across the canals. Only the river behind the station stays open.
+- **Edge.** A row of simple houses closes the map on all sides, also across the canals. Only the river behind the station stays open. From the air this row is hidden, because it would be a line around the map.
+- **From the air.** `scripts/bake-around.mjs` makes `public/city/around.dat` (0.2 MB) from OpenStreetMap: the real canals, the IJ, parks, streets and blocks up to about 1.8 km from the office. Only the flight from space shows it, in `FarCity.jsx`. Fields lie around it, and their edge is invented. After a change here, run `scripts/globe-picture.mjs` for a new loading picture.
 - **Haze.** The haze takes at most half of the colour of a building, so far houses are not white shapes.
 - **Border.** `scripts/city-border.mjs` finds the cheapest closed line around the rectangle, up to 40 metres outside of it. The line goes through houses and water where it can, so a fence crosses a street and never runs along it.
 - **Maps.** Both maps show the city around the ride too. It gets less sharp there and fades out, and red dashes lie on the streets that are closed. The small map turns with the bike. It draws the shortest way to the closest shop that the visitor did not visit yet, with the name and the metres next to it. A click on it, or the N key, opens the large map. A click there moves the bike to the closest street.
@@ -37,5 +38,5 @@ A turned rectangle of about 610 by 840 metres, with Central Station at the top a
 ## Not real
 
 - The ground is flat, and only the bridges are higher.
-- The fronts of the houses, the names of the shops, the parked bikes and the lamps are invented. Famous buildings have their real shape, but not their real windows and stones.
-- Around the rectangle the city is invented.
+- The fronts of the houses, the parked bikes and the lamps are invented. So are the names of the shops, but not on Damrak and Dam square, see `2026-12-30-real-shops-design.md`. Famous buildings have their real shape, but not their real windows and stones.
+- Around the rectangle the streets, water and blocks are real, but the heights and roofs of the blocks are invented.

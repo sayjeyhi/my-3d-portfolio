@@ -47,6 +47,26 @@ export const KINDS = {
 }
 /** A part of a street that is shorter than this can be a way over a road, in metres. */
 const CROSSING = 5
+/**
+ * Busy places of the real city: the pavement of the Bijenkorf, the Damrak, and the square of the station. The extra
+ * people only appear there.
+ */
+const BUSY = [
+  { x: 10, z: 77, radius: 14 },
+  { x: 40, z: 79, radius: 14 },
+  { x: 70, z: 82, radius: 14 },
+  { x: 30, z: 62, radius: 16 },
+  { x: 90, z: 67, radius: 16 },
+  { x: 150, z: 70, radius: 20 },
+  { x: 210, z: 74, radius: 20 },
+  { x: 280, z: 80, radius: 20 },
+  { x: 350, z: 85, radius: 20 },
+  { x: 420, z: 93, radius: 20 },
+  { x: 490, z: 98, radius: 20 },
+  { x: 600, z: 115, radius: 24 },
+  { x: 622, z: 90, radius: 24 },
+  { x: 622, z: 145, radius: 24 }
+]
 /** Nobody is farther from the visitor than this, in metres. */
 export const REACH = 88
 /** People do not appear closer than this to each other, so no crowd walks in one place. In metres. */
@@ -252,10 +272,15 @@ function isCrowded(people, x, z) {
 /** A place on a street around the visitor for somebody. `isHidden` says that nobody sees it. */
 function place(person, people, kind, eye, random, isHidden) {
   const { parts } = getCity()
+  const spots =
+    person.isExtra &&
+    BUSY.filter(spot => Math.hypot(spot.x - eye.x, spot.z - eye.z) < REACH - spot.radius / 2)
+  if (spots && !spots.length) return false
   const options = []
   for (let tries = 0; tries < 24 && options.length < 3; tries++) {
-    const [angle, away] = [random.between(0, Math.PI * 2), REACH * 0.96 * Math.sqrt(random.next())]
-    const [x, z] = [eye.x + Math.sin(angle) * away, eye.z + Math.cos(angle) * away]
+    const middle = spots ? random.pick(spots) : { x: eye.x, z: eye.z, radius: REACH * 0.96 }
+    const [angle, away] = [random.between(0, Math.PI * 2), middle.radius * Math.sqrt(random.next())]
+    const [x, z] = [middle.x + Math.sin(angle) * away, middle.z + Math.cos(angle) * away]
     const [found] = streetsAt(x, z, 14, kind.isWanted)
     if (!found || !isLong(found.part, kind)) continue
     const next = {
@@ -302,8 +327,9 @@ function place(person, people, kind, eye, random, isHidden) {
   return true
 }
 
-/** What somebody needs to go through the streets. */
-export const createWay = (kind, random, pace) => ({
+/** What somebody needs to go through the streets. An extra person only appears at the busy places. */
+export const createWay = (kind, random, pace, isExtra = false) => ({
+  isExtra,
   street: 0,
   at: 0,
   direction: 1,

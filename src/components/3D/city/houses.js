@@ -8,7 +8,8 @@ import {
   STOOP_HALF,
   stoopDepth
 } from './looks'
-import { SHOP_GLASS, signUvs } from './materials'
+import { SHOP_GLASS, SHOP_NAMES, signUvs } from './materials'
+import { addDisplay, addNameSign, addSideSign } from './realShops'
 
 const WHITE = '#cfc9bb'
 const STONE = '#8d8a83'
@@ -303,6 +304,7 @@ function addStoop({ box, pipe }, x, height) {
  * Canal house. It stands on the origin of `tools`, looks along +z and goes back to -depth.
  * `ground` is 'house', 'shop', or a function that draws its own ground floor with a height of 3.4 m.
  * `stairs` is the height of the door above the street, on the right side or on the left one.
+ * `real` is a real business, see `realShops.js`: the shop has its colours, goods and signs.
  * Returns the space that its door needs, { x, half, out }: the middle, half of the width, and how far the stairs
  * come out of the wall.
  */
@@ -345,7 +347,8 @@ export function addHouse(
     corner = false,
     stairs = 0,
     isDoorRight = true,
-    hasAwning = false
+    hasAwning = false,
+    real
   }
 ) {
   const { box, panel, quad, face, pipe } = tools
@@ -359,6 +362,8 @@ export function addHouse(
   // The shop of a stop has room for a larger sign
   const groundHeight = brand
     ? 4.35
+    : real
+    ? 4.05
     : 3.4 + (typeof ground === 'function' ? 0 : random.between(-0.1, 0.5))
   const columns = width > 6.4 ? 4 : width > 4.6 ? 3 : 2
   const holes = []
@@ -368,7 +373,7 @@ export function addHouse(
   if (typeof ground === 'function') ground(tools, { half, height: groundHeight, tint })
   else if (ground === 'shop') {
     const door = half - 0.95
-    const paint = brand ? '#f4f1e8' : random.pick(DOORS)
+    const paint = brand ? '#f4f1e8' : real?.paint ?? random.pick(DOORS)
     const window = [-half + 0.35, door - 0.7, 0.55, 2.7]
     addWall(
       tools,
@@ -388,7 +393,8 @@ export function addHouse(
     }
     box('paint', [left, high - 0.06, -0.14], [right, high + 0.02, 0.02], WHITE, 'lrf')
     box('stone', [left - 0.1, low - 0.1, -0.14], [right + 0.1, low, 0.08], '#cfc9bb', 'f')
-    for (let x = left + 0.2; x < right - 0.2; x += random.between(0.17, 0.34)) {
+    const hasGoods = real && addDisplay(tools, random, real, window)
+    for (let x = left + 0.2; !hasGoods && x < right - 0.2; x += random.between(0.17, 0.34)) {
       const goods = random.pick(['#a8712a', '#8f3a32', '#cdb98c', '#476b50', '#4a6680', '#b98a78'])
       const [size, wide] = [random.between(0.1, 0.32), random.between(0.045, 0.062)]
       if (random.chance(0.4)) {
@@ -406,80 +412,66 @@ export function addHouse(
         8
       )
     }
-    const text =
-      sign ??
-      random.pick([
-        'Bakkerij Jansen',
-        'De Kaaskamer',
-        'Fietsenmaker',
-        'Bloemen',
-        'Café De Brug',
-        'Boekhandel',
-        'Koffie & Taart',
-        'Antiek',
-        'Stroopwafels',
-        'Galerie Noord',
-        'De Wijnkelder',
-        'Kapper',
-        'Haring & Zo'
-      ])
-    const wide = brand ? half - 0.25 : Math.min(half - 0.15, 2.4)
-    const tall = brand ? 0.5 : 0.28
-    const y = groundHeight - (brand ? 0.62 : 0.32)
-    box(
-      'paint',
-      [-wide - 0.05, y - tall - 0.04, 0],
-      [wide + 0.05, y + tall + 0.04, 0.1],
-      '#20241f',
-      'f'
-    )
-    quad(
-      'sign',
-      [
-        [-wide, y - tall, 0.105],
-        [wide, y - tall, 0.105],
-        [wide, y + tall, 0.105],
-        [-wide, y + tall, 0.105]
-      ],
-      '#ffffff',
-      signUvs(text)
-    )
-    if (sign) {
-      // Sign across the pavement, for people who come along the street
-      const arm = -half + 0.12
-      const [low, high] = [groundHeight + 0.15, groundHeight + 0.75]
-      pipe(
-        'metal',
-        [
-          [arm, high + 0.12, 0],
-          [arm, high + 0.12, 2.35]
-        ],
-        0.025,
-        '#17191b'
+    if (!real) {
+      const text = sign ?? random.pick(SHOP_NAMES)
+      const wide = brand ? half - 0.25 : Math.min(half - 0.15, 2.4)
+      const tall = brand ? 0.5 : 0.28
+      const y = groundHeight - (brand ? 0.62 : 0.32)
+      box(
+        'paint',
+        [-wide - 0.05, y - tall - 0.04, 0],
+        [wide + 0.05, y + tall + 0.04, 0.1],
+        '#20241f',
+        'f'
       )
-      box('paint', [arm - 0.05, low, 0.2], [arm + 0.05, high, 2.3], '#20241f')
-      for (const side of [-1, 1]) {
-        const x = arm + side * 0.055
-        const [near, far] = side > 0 ? [2.28, 0.22] : [0.22, 2.28]
-        quad(
-          'sign',
+      quad(
+        'sign',
+        [
+          [-wide, y - tall, 0.105],
+          [wide, y - tall, 0.105],
+          [wide, y + tall, 0.105],
+          [-wide, y + tall, 0.105]
+        ],
+        '#ffffff',
+        signUvs(text)
+      )
+      if (sign) {
+        // Sign across the pavement, for people who come along the street
+        const arm = -half + 0.12
+        const [low, high] = [groundHeight + 0.15, groundHeight + 0.75]
+        pipe(
+          'metal',
           [
-            [x, low + 0.02, near],
-            [x, low + 0.02, far],
-            [x, high - 0.02, far],
-            [x, high - 0.02, near]
+            [arm, high + 0.12, 0],
+            [arm, high + 0.12, 2.35]
           ],
-          '#ffffff',
-          signUvs(text)
+          0.025,
+          '#17191b'
         )
+        box('paint', [arm - 0.05, low, 0.2], [arm + 0.05, high, 2.3], '#20241f')
+        for (const side of [-1, 1]) {
+          const x = arm + side * 0.055
+          const [near, far] = side > 0 ? [2.28, 0.22] : [0.22, 2.28]
+          quad(
+            'sign',
+            [
+              [x, low + 0.02, near],
+              [x, low + 0.02, far],
+              [x, high - 0.02, far],
+              [x, high - 0.02, near]
+            ],
+            '#ffffff',
+            signUvs(text)
+          )
+        }
       }
     }
     if (hasAwning) {
-      const awning = brand ?? random.pick(AWNINGS)
+      const awning = brand ?? real?.awning ?? random.pick(AWNINGS)
       const stripes = 10
       for (let i = 0; i < stripes; i++) {
         const [a, b] = [i, i + 1].map(k => left + ((right - left) * k) / stripes)
-        const paint = i % 2 ? '#e9e2d0' : awning
+        const paint = i % 2 && !real?.isBrand ? '#e9e2d0' : awning
         quad(
           'cloth',
           [
@@ -528,6 +520,10 @@ export function addHouse(
     holes.base = groundHeight + rise
   }
   let y = holes.base ?? groundHeight
+  if (real) {
+    addNameSign(tools, real.sign, [0, y - 0.55, 0.12], Math.min(width - 0.3, 5.6))
+    addSideSign(tools, real.sign, -half + 0.12, y + 0.15)
+  }
 
   // Upper floors, each one lower than the one below it
   for (let i = 0; i < count; i++) {

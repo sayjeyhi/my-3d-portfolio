@@ -4,7 +4,8 @@ import { REPLIES, TALK_REPLIES, VISITOR } from './replies.js'
  * Everybody who stands on the street, with one ElevenLabs voice for all their lines. The lines are for the
  * visitor, in this order: the first meeting, the visitor comes back, rain, fright, and then other things.
  *
- * A line is '[mood] Dutch words | English words'. The person says it in one of the two languages, see
+ * A line is '[mood] Dutch words | English words', and people who speak Persian have it as a third part. They use it
+ * for a visitor who answers in Persian. The person says a line in one of the languages, see
  * `language.js`. Nobody sees the words between [ ], they are for the voice. The files in `public/audio/talks`
  * have the language, the name of the person and the place of the line, like `nl/lotte-0.mp3`. After a change,
  * delete the old files and run `node scripts/make-voices.mjs`.
@@ -21,7 +22,8 @@ export const PEOPLE = {
       '[curious] Woon jij hier in de buurt? | Do you live around here?',
       '[whispers] Weet je wat ze hier voor een kamer vragen? | Do you know what they ask for a room here?',
       '[laughs] Ik zoek al drie jaar een huis. Drie jaar! | I have looked for a house for three years. Three!',
-      '[warmly] Fijne dag nog, hè! | Have a nice day!'
+      '[warmly] Fijne dag nog, hè! | Have a nice day!',
+      '[impressed] Jafar heeft hier een heel huis. In een browser! | Jafar has a whole house here. In a browser!'
     ]
   },
   daan: {
@@ -35,7 +37,8 @@ export const PEOPLE = {
       '[curious] Heeft die fiets eigenlijk versnellingen? | Does that bike have gears?',
       '[amused] Ik heb thuis vier fietsen. Er rijdt er één. | I have four bikes at home. One of them works.',
       '[thoughtful] Altijd twee sloten gebruiken. Altijd. | Always use two locks. Always.',
-      '[cheerfully] Nou, trap ze, hè! | Well, enjoy the ride!'
+      '[cheerfully] Nou, trap ze, hè! | Well, enjoy the ride!',
+      '[amused] Zelfs mijn kapotte fiets heeft minder bugs dan mijn werk. | Even my broken bike has fewer bugs than my work.'
     ]
   },
   ilse: {
@@ -63,7 +66,8 @@ export const PEOPLE = {
       '[sarcastic] Dit is al zijn vijfde fiets dit jaar. | This is his fifth bike this year.',
       '[curious] Heb jij toevallig een zwarte fiets gezien? | Did you happen to see a black bike?',
       '[amused] Ze zijn hier allemaal zwart, ik weet het. | They are all black here, I know.',
-      '[serious] Zet hem vast aan de brug. Dat is het veiligst. | Lock it to the bridge. That is the safest.'
+      '[serious] Zet hem vast aan de brug. Dat is het veiligst. | Lock it to the bridge. That is the safest.',
+      '[thoughtful] Jafar bouwde een hele stad. Dan kan een fiets er ook nog wel bij. | Jafar built a whole city. He can add one more bike.'
     ]
   },
   bas: {
@@ -77,7 +81,8 @@ export const PEOPLE = {
       '[sad] Hij stond hier. Precies hier. | It was here. Right here.',
       '[thoughtful] Misschien ligt hij in de gracht. | Maybe it is in the canal.',
       '[hopeful] Een groene bel, een scheef stuur. Niet gezien? | A green bell, a crooked handlebar. Not seen?',
-      '[sighs] Ik ga wel lopen. | I will just walk.'
+      '[sighs] Ik ga wel lopen. | I will just walk.',
+      '[proudly] Ik heb mijn fiets als vermist opgegeven. Op LinkedIn. | I reported my bike as missing. On LinkedIn.'
     ]
   },
   noor: {
@@ -105,7 +110,8 @@ export const PEOPLE = {
       '[serious] Een broodje eet je gewoon met je handen. | You just eat a sandwich with your hands.',
       '[excited] Om de hoek hebben ze de beste appeltaart. | Around the corner they have the best apple pie.',
       '[amused] Met slagroom. Altijd met slagroom. | With whipped cream. Always with whipped cream.',
-      '[curious] Wat eten jullie thuis eigenlijk? | What do you eat at home, actually?'
+      '[curious] Wat eten jullie thuis eigenlijk? | What do you eat at home, actually?',
+      '[serious] Ik geef deze stad vijf sterren. De friet krijgt er zes. | I give this city five stars. The fries get six.'
     ]
   },
   lars: {
@@ -147,7 +153,8 @@ export const PEOPLE = {
       '[serious] Zie je die wolk daar? Die komt hierheen. | See that cloud? It comes our way.',
       '[sarcastic] Wind mee is hier zeldzaam. | A tailwind is rare here.',
       '[amused] Ik vertrouw alleen mijn knie. Die voelt regen. | I only trust my knee. It feels rain.',
-      "[sighs] Ik heb voor de zekerheid twee paraplu's. | I have two umbrellas, just to be safe."
+      "[sighs] Ik heb voor de zekerheid twee paraplu's. | I have two umbrellas, just to be safe.",
+      '[deadpan] Jafar kan alles automatiseren. Behalve de zon. | Jafar can automate everything. Except the sun.'
     ]
   },
   lotte: {
@@ -162,7 +169,9 @@ export const PEOPLE = {
       '[curious] Heb je de projecten al bekeken? Gewoon rechtdoor. | Did you see the projects yet? Just go straight.',
       '[whispers] Hij zit binnen te programmeren. Al uren. | He is coding inside. For hours already.',
       '[warmly] Er staan twaalf tulpen in de stad. Zoek ze allemaal! | There are twelve tulips in the city. Find them all!',
-      '[friendly] Kan ik je ergens mee helpen? | Can I help you with something?'
+      '[friendly] Kan ik je ergens mee helpen? | Can I help you with something?',
+      '[proudly] Hij is ook architect. Van software. Vraag hem niet om een dakkapel. | He is an architect too. Of software. Do not ask him for a roof.',
+      '[whispers] Zeg dat Lotte je stuurde. Dan krijg ik koffie. | Tell him that Lotte sent you. Then I get a coffee.'
     ]
   },
   thijs: {
@@ -177,7 +186,8 @@ export const PEOPLE = {
       '[concerned] Pas op voor de tramrails. Daar blijf je zo in hangen. | Mind the tram rails. A wheel gets stuck fast.',
       '[amused] Ik ben mijn sleutel kwijt. Alweer. | I lost my key. Again.',
       '[curious] Wat vind je van de stad? | What do you think of the city?',
-      '[thoughtful] Kijk ook even op de brug, daar staat er vast één. | Look on the bridge too, there must be a tulip.'
+      '[thoughtful] Kijk ook even op de brug, daar staat er vast één. | Look on the bridge too, there must be a tulip.',
+      '[amused] Jafar kwam uit Iran naar Nederland. Vast voor het weer. | Jafar came from Iran to the Netherlands. For the weather, I guess.'
     ]
   },
   anouk: {
@@ -191,7 +201,8 @@ export const PEOPLE = {
       '[deadpan] Het is hier altijd bijna aan het regenen. | It is always almost raining here.',
       '[laughs] Hij draagt nooit een jas. Nooit. | He never wears a coat. Never.',
       '[curious] Wat voor weer is het bij jou thuis? | How is the weather where you live?',
-      '[warmly] Kijk ook even om je heen. Zo mooi hier! | Do look around you. So beautiful here!'
+      '[warmly] Kijk ook even om je heen. Zo mooi hier! | Do look around you. So beautiful here!',
+      '[whispers] De duiven hier werken voor de gemeente. | The pigeons here work for the city.'
     ]
   },
   sem: {
@@ -233,7 +244,8 @@ export const PEOPLE = {
       '[serious] Nooit iets live zetten op vrijdag. | Never put anything live on a Friday.',
       '[whispers] De server ligt eruit. Maar niemand weet het nog. | The server is down. But nobody knows yet.',
       '[laughs] Het werkte wel op zijn laptop. | It did work on his laptop.',
-      '[tired] Ik heb zo weer een vergadering. | I have another meeting soon.'
+      '[tired] Ik heb zo weer een vergadering. | I have another meeting soon.',
+      '[amused] Jafar geeft praatjes over React. Ik knik altijd op tijd. | Jafar gives talks about React. I always nod on time.'
     ]
   },
   niels: {
@@ -247,7 +259,8 @@ export const PEOPLE = {
       '[curious] Heb jij je code al getest? | Did you test your code yet?',
       '[confident] Heb je het al uit en aan gezet? | Did you turn it off and on again?',
       '[sighs] Vijf minuten overleg, zeiden ze. | A five-minute meeting, they said.',
-      '[cheerfully] Eerst koffie. Dan pas werken. | Coffee first. Then work.'
+      '[cheerfully] Eerst koffie. Dan pas werken. | Coffee first. Then work.',
+      '[dramatic] Ik las zijn code. Ik moest huilen. Van geluk! | I read his code. I had to cry. Of joy!'
     ]
   },
   fleur: {
@@ -261,7 +274,8 @@ export const PEOPLE = {
       '[whispers] Ik snap niks van hun werk. | I do not understand their work at all.',
       '[curious] Ben je hier voor het eerst? | Is this your first time here?',
       '[enthusiastic] Je moet echt op een bootje, hoor! | You really must take a boat!',
-      '[cheerfully] Doei! Tot straks! | Bye! See you later!'
+      '[cheerfully] Doei! Tot straks! | Bye! See you later!',
+      '[stubborn] Jafar zegt dat 3D geen magie is. Ik geloof hem niet. | Jafar says that 3D is not magic. I do not believe him.'
     ]
   },
   roos: {
@@ -317,7 +331,8 @@ export const PEOPLE = {
       '[amused] Zie je die haak boven het raam? Voor de verhuizing. | See the hook above the window? For moving.',
       '[whispers] Op nummer twaalf speelt iemand trompet. Slecht. | At number twelve somebody plays trumpet. Badly.',
       '[thoughtful] Alle huizen staan hier een beetje scheef. | All houses lean a little here.',
-      '[warmly] Doe Jafar de groeten! | Say hi to Jafar!'
+      '[warmly] Doe Jafar de groeten! | Say hi to Jafar!',
+      '[deadpan] Mijn kat heeft meer volgers dan ik. | My cat has more followers than I have.'
     ]
   },
   hugo: {
@@ -359,7 +374,8 @@ export const PEOPLE = {
       '[sarcastic] Je betaalt hier voor het uitzicht. | You pay for the view here.',
       '[thoughtful] Mijn vader betaalde nog een gulden. | My father still paid one guilder.',
       '[friendly] Dit is het mooiste stukje van de gracht. | This is the prettiest part of the canal.',
-      '[relaxed] Fiets maar lekker door. Ik blijf nog even staan. | Just ride on. I will stay here a while.'
+      '[relaxed] Fiets maar lekker door. Ik blijf nog even staan. | Just ride on. I will stay here a while.',
+      '[amused] Een programmeur bestelt één koffie en blijft vier uur. | A programmer orders one coffee and stays for four hours.'
     ]
   },
   kees: {
@@ -373,7 +389,8 @@ export const PEOPLE = {
       "[nostalgic] Ik ben op zo'n boot geboren. | I was born on a boat like that.",
       '[proudly] Die boot is ouder dan mijn opa. | That boat is older than my grandfather.',
       '[whispers] Hij lekt een beetje. Zeg maar niks. | It leaks a little. Say nothing.',
-      '[friendly] Goeie vaart, schipper! | Safe travels, skipper!'
+      '[friendly] Goeie vaart, schipper! | Safe travels, skipper!',
+      '[proudly] Mijn boot draait ook in de cloud. Als het mistig is. | My boat runs in the cloud too. When it is foggy.'
     ]
   },
   jan: {
@@ -415,7 +432,8 @@ export const PEOPLE = {
       '[excited] Uit de muur! Eén euro erin, kroket eruit. | From the wall! One euro in, kroket out.',
       '[serious] Met mosterd. Nooit met ketchup. | With mustard. Never with ketchup.',
       '[sighs] Het is nog lang geen lunchtijd. | It is not lunchtime for a long time.',
-      '[cheerfully] Eet er één voor mij! | Eat one for me!'
+      '[cheerfully] Eet er één voor mij! | Eat one for me!',
+      '[hopeful] Jafar krijgt een kroket als hij hier een snackbar bouwt. | Jafar gets a kroket if he builds a snack bar here.'
     ]
   },
   maud: {
@@ -429,7 +447,8 @@ export const PEOPLE = {
       '[serious] Even afstemmen. Kort, hoor. | Let us align. Just a short one.',
       '[cheerfully] Ik zet het in de agenda! | I will put it in the calendar!',
       '[thoughtful] Kunnen we dit niet mailen? | Can we not do this by email?',
-      '[friendly] Goed gesprek. Dank je wel! | Good talk. Thank you!'
+      '[friendly] Goed gesprek. Dank je wel! | Good talk. Thank you!',
+      '[sighs] Jafar leidt een team. Ik krijg hem nooit in een vergadering. | Jafar leads a team. I never get him into a meeting.'
     ]
   },
   stijn: {
@@ -443,7 +462,8 @@ export const PEOPLE = {
       '[sighs] Dit zou vijf minuten duren. | This would take five minutes.',
       '[whispers] We staan hier al sinds dinsdag. | We have been here since Tuesday.',
       '[sarcastic] Nog één actiepunt, zegt ze dan. | One more action point, she says then.',
-      '[friendly] Geniet van je vrijheid! | Enjoy your freedom!'
+      '[friendly] Geniet van je vrijheid! | Enjoy your freedom!',
+      '[whispers] Als je Jafar ziet, vraag of zijn team nog plek heeft. | If you see Jafar, ask if his team has room for me.'
     ]
   },
   jet: {
@@ -457,7 +477,8 @@ export const PEOPLE = {
       '[giggles] Hij valt bijna in slaap. Kijk dan. | He almost falls asleep. Look.',
       '[curious] Hoe hard kan die fiets? | How fast can that bike go?',
       '[excited] Zullen we een wedstrijdje doen? | Shall we race?',
-      '[cheerfully] Later! | See you!'
+      '[cheerfully] Later! | See you!',
+      '[excited] Bel eens! Nee, veel harder! | Ring your bell! No, much louder!'
     ]
   },
   arno: {
@@ -501,12 +522,94 @@ export const PEOPLE = {
       '[curious] Zoek jij ook een huis? | Are you looking for a house too?',
       '[warmly] Bel je moeder ook eens, joh. | Call your mother some time.'
     ]
+  },
+  mina: {
+    sex: 'f',
+    voice: 'YkPO9WsdDjdqfDZ7Lo16',
+    lines: [
+      '[cheerfully] Salaam! Hoi! Alles goed met je? | Salaam! Hi! How are you? | سلام! خوبی؟',
+      '[delighted] Je bent terug! Nu ben je familie. | You are back! Now you are family. | برگشتی! دیگه جزو خانواده‌ای.',
+      '[amused] In Teheran regent het ook. Af en toe, uit beleefdheid. | It rains in Tehran too. Sometimes, to be polite. | تهران هم بارون میاد. گاهی، محض احترام.',
+      '[screams] Vay! Kijk uit! | Vay! Look out! | وای! مواظب باش!',
+      '[warmly] Heb je al gegeten? Nee? Kom eten! | Have you eaten? No? Come and eat! | غذا خوردی؟ نه؟ بیا بخور!',
+      '[proudly] Jafar komt ook uit Iran. Wij zijn dus bijna beroemd. | Jafar is from Iran too. So we are almost famous. | جعفر هم ایرانیه. پس ما هم تقریباً معروفیم!',
+      '[shocked] Ze eten hier om zes uur. Dat is nog middag! | They have dinner at six here. That is still the afternoon! | اینجا ساعت شش شام می‌خورن! شش که هنوز عصره!',
+      '[warmly] Khodahafez! Dat is dag, maar dan mooier. | Khodahafez! It means bye, but it is nicer. | خداحافظ! همون بای خودمونه، ولی قشنگ‌تر.'
+    ]
+  },
+  babak: {
+    sex: 'm',
+    voice: 'A61IUh0giTaWzZ84XQwV',
+    lines: [
+      '[warmly] Hallo, mijn vriend! Kom erbij! | Hello, my friend! Join us! | سلام رفیق! بیا پیش ما!',
+      '[delighted] Daar is mijn beste vriend weer! | There is my best friend again! | بهترین رفیقم دوباره اومد!',
+      '[relaxed] Regen! Goed voor de rijst. | Rain! Good for the rice. | بارون! برای برنج خوبه.',
+      '[shouts] Ya Khoda! Remmen! | Ya Khoda! Brake! | یا خدا! ترمز!',
+      '[mischievously] Wil je mijn fiets kopen? Speciale prijs, alleen voor jou. | Do you want to buy my bike? Special price, only for you. | دوچرخه‌م رو می‌خری؟ قیمت ویژه، فقط برای تو.',
+      '[proudly] Jafar en ik spreken dezelfde taal. JavaScript. | Jafar and I speak the same language. JavaScript. | من و جعفر یه زبون داریم. جاوااسکریپت.',
+      '[amused] Ik blijf vijf minuten. Dat is Perzisch voor twee uur. | I stay for five minutes. That is Persian for two hours. | پنج دقیقه می‌مونم. پنج دقیقه‌ی ایرانی، یعنی دو ساعت.',
+      '[friendly] Groeten aan je hele familie! | Say hi to your whole family! | به همه‌ی خانواده سلام برسون!'
+    ]
+  },
+  sara: {
+    sex: 'f',
+    voice: '5hqS4GXVKbfGPxgwzF8K',
+    lines: [
+      '[cheerfully] Salaam! Kom je ook iemand ophalen? | Salaam! Are you here to pick somebody up too? | سلام! تو هم اومدی دنبال کسی؟',
+      '[happy] Hé, jij weer! Is jouw trein ook te laat? | Hey, you again! Is your train late too? | اِ، دوباره تویی! قطار تو هم دیر کرده؟',
+      '[sighs] Regen. Nu komt de trein zeker niet. | Rain. Now the train will not come for sure. | بارون. دیگه قطار عمراً نمیاد.',
+      '[screams] Vay! Mijn koffer! | Vay! My suitcase! | وای! چمدونم!',
+      '[amused] Mijn tante komt logeren. Drie dagen, zegt ze. Ze heeft zes koffers. | My aunt comes to stay. Three days, she says. She has six suitcases. | خاله‌م داره میاد. می‌گه سه روز می‌مونه. شش تا چمدون داره!',
+      '[impressed] Jafar heeft het hele station nagebouwd. Zonder vertraging! | Jafar rebuilt the whole station. Without a delay! | جعفر کل ایستگاه رو ساخته. اونم بدون تأخیر!',
+      '[whispers] In haar koffer zit alleen eten. Alleen eten! | There is only food in her suitcase. Only food! | توی چمدونش فقط غذاست. فقط غذا!'
+    ]
+  },
+  kian: {
+    sex: 'm',
+    voice: 'o6QzhlF9KpsEhddrGT5H',
+    lines: [
+      '[friendly] Hallo! Weet jij waar spoor vijftien is? | Hello! Do you know where platform fifteen is? | سلام! می‌دونی سکوی پونزده کجاست؟',
+      '[amused] Ben je er nog? Wij ook. Al sinds gisteren. | Are you still here? We are too. Since yesterday. | هنوز اینجایی؟ ما هم همین‌طور. از دیروز!',
+      '[relaxed] Regen maakt niet uit. Wij wachten binnen wel verder. | Rain is no problem. We can also wait inside. | بارون مهم نیست. می‌ریم تو منتظر می‌مونیم.',
+      '[shouts] Hé! Pas op, broer! | Hey! Careful, brother! | هی! مواظب باش داداش!',
+      '[proudly] Ik zei: ik ben er in vijf minuten. Dat was een uur geleden. | I said: I am there in five minutes. That was an hour ago. | گفتم پنج دقیقه‌ی دیگه می‌رسم. یه ساعت پیش بود.',
+      '[proudly] Jafar werkt met Kubernetes. Ik werk met kebab. Die van mij ruikt beter. | Jafar works with Kubernetes. I work with kebab. Mine smells better. | جعفر با کوبرنتیز کار می‌کنه، من با کباب. مال من خوشبوتره.',
+      '[friendly] Goede reis, broer! | Have a good trip, brother! | سفر بخیر داداش!'
+    ]
+  },
+  leila: {
+    sex: 'f',
+    voice: 'G4jzGw3aUhKlAVnnIP7J',
+    lines: [
+      '[cheerfully] Salaam! Is de uitverkoop al begonnen? | Salaam! Did the sale start already? | سلام! حراج شروع شده؟',
+      '[amused] Je bent terug! Heb je iets gekocht? | You are back! Did you buy something? | برگشتی! چیزی خریدی؟',
+      '[cheerfully] Regen? Dan moeten we wel naar binnen. Wat jammer. | Rain? Then we must go inside. What a pity. | بارون؟ پس مجبوریم بریم تو. چه حیف!',
+      '[gasps] Vay! Niet over mijn tassen! | Vay! Not over my bags! | وای! از روی کیف‌هام رد نشو!',
+      '[confident] Ik kijk alleen maar. Dat zei ik drie tassen geleden ook. | I am only looking. I also said that three bags ago. | فقط دارم نگاه می‌کنم. سه تا کیف پیش هم همینو گفتم.',
+      '[excited] Zie je die jas in de etalage? Die roept mijn naam! | Do you see that coat in the window? It calls my name! | اون پالتوی پشت ویترین رو می‌بینی؟ داره صدام می‌زنه!',
+      '[thoughtful] Jafar bouwde deze winkel. Ik hoop met korting. | Jafar built this store. With a discount, I hope. | جعفر این فروشگاه رو ساخته. کاش تخفیف هم می‌ذاشت!'
+    ]
+  },
+  omid: {
+    sex: 'm',
+    voice: '6OyroPYQ2BraHn4kabaN',
+    lines: [
+      '[tired] Hallo, vriend. Heb jij een stoel voor mij? | Hello, my friend. Do you have a chair for me? | سلام رفیق. یه صندلی برای من نداری؟',
+      '[hopeful] Je bent terug! Neem me mee. | You are back! Take me with you. | برگشتی! منو با خودت ببر.',
+      '[relieved] Regen! Kunnen we nu naar huis? | Rain! Can we go home now? | بارون! حالا می‌شه بریم خونه؟',
+      '[panicked] Ho! Ik kan niet rennen met deze tassen! | Whoa! I cannot run with these bags! | هی! با این همه کیف نمی‌تونم بدوم!',
+      '[sighs] Eén minuutje, zei ze. Ik had toen nog geen baard. | One minute, she said. I had no beard then. | گفت یه دقیقه. اون موقع هنوز ریش نداشتم!',
+      '[amused] Ik ken elke bank in deze winkel. Bij naam. | I know every bench in this store. By name. | همه‌ی نیمکت‌های این فروشگاه رو می‌شناسم. به اسم!',
+      '[friendly] Rij maar door. Red jezelf! | Just ride on. Save yourself! | تو برو. خودتو نجات بده!'
+    ]
   }
 }
 
 /**
  * The groups in the order of `placeObjects`, and their talks. A line is [place of the speaker in the cast, words].
- * The files have the place of the group, the talk and the line, like `talk-4-0-1.mp3`.
+ * The files have the place of the group, the talk and the line, like `talk-4-0-1.mp3`. A group with a `language` always
+ * has its talks in that language, as '[mood] its words | English words'. To the visitor they speak like the others.
+ * A group with a `place` { x, z } always stands there.
  */
 export const GROUPS = [
   {
@@ -530,6 +633,14 @@ export const GROUPS = [
           1,
           '[proudly] Als ik het bed opklap, kan de deur open. | If I fold up the bed, the door can open.'
         ]
+      ],
+      [
+        [2, '[curious] Woont Jafar echt in dat huis? | Does Jafar really live in that house?'],
+        [1, '[amused] Het is een 3D-model van een huis. | It is a 3D model of a house.'],
+        [
+          0,
+          '[shocked] Dus zelfs in 3D is er niets te huur? | So even in 3D there is nothing to rent?'
+        ]
       ]
     ]
   },
@@ -551,6 +662,20 @@ export const GROUPS = [
       [
         [1, '[excited] Daar! Dat is hem! | There! That is the one!'],
         [0, '[deadpan] Dat is een vuilnisbak. | That is a bin.']
+      ],
+      [
+        [
+          1,
+          '[jealous] De fiets van Jafar wordt nooit gestolen. | Nobody ever steals the bike of Jafar.'
+        ],
+        [0, '[curious] Hoe doet hij dat? | How does he do that?'],
+        [1, '[sighs] Hij heeft hem zelf geprogrammeerd. | He coded it himself.']
+      ],
+      [
+        [0, '[curious] Waar is je nieuwe fiets? | Where is your new bike?'],
+        [1, '[proudly] Heel goed verstopt. | Hidden very well.'],
+        [0, '[amused] Je weet niet meer waar, hè? | You forgot where, right?'],
+        [1, '[embarrassed] Nee. | Yes.']
       ]
     ]
   },
@@ -576,6 +701,14 @@ export const GROUPS = [
         [2, '[curious] Wat eten we vanavond? | What do we eat tonight?'],
         [0, '[cheerfully] Stamppot! | Mashed potatoes with vegetables!'],
         [1, '[tired] Alweer stamppot? | Mashed potatoes again?']
+      ],
+      [
+        [
+          2,
+          '[excited] Jafar gaf een praatje: automatiseer alles! | Jafar gave a talk: automate everything!'
+        ],
+        [1, '[hopeful] Ook het koken? | The cooking too?'],
+        [0, '[deadpan] Dan brandt de server aan. | Then the server burns.']
       ]
     ]
   },
@@ -599,6 +732,16 @@ export const GROUPS = [
       [
         [1, '[suspicious] Ik voelde een druppel. | I felt a drop.'],
         [0, '[laughs] Dat was een duif, Joost. | That was a pigeon, Joost.']
+      ],
+      [
+        [
+          0,
+          '[impressed] Jafar heeft de regen hier zelf gemaakt. | Jafar made the rain here himself.'
+        ],
+        [
+          1,
+          '[deadpan] Hij woont in Nederland. Hij had genoeg voorbeelden. | He lives in the Netherlands. He had enough examples.'
+        ]
       ]
     ]
   },
@@ -618,6 +761,25 @@ export const GROUPS = [
         [1, '[curious] Ook een koffie? | Do you want a coffee too?'],
         [0, '[cheerfully] Altijd. | Always.'],
         [1, '[amused] Jij betaalt. | You pay.']
+      ],
+      [
+        [
+          1,
+          '[impressed] Hij heeft Super Mario nagebouwd in React. | He rebuilt Super Mario in React.'
+        ],
+        [0, '[curious] Waarom? | Why?'],
+        [1, '[deadpan] Het was maart. Het regende. | It was March. It rained.']
+      ],
+      [
+        [
+          0,
+          '[whispers] Daar komt een recruiter! Doe normaal! | There comes a recruiter! Act normal!'
+        ],
+        [1, '[whispers] Wat moet ik zeggen? | What do I say?'],
+        [
+          0,
+          '[whispers] Senior engineer. Leidt een team. Lacht om zijn eigen bugs. | Senior engineer. Leads a team. Laughs at his own bugs.'
+        ]
       ]
     ]
   },
@@ -636,6 +798,11 @@ export const GROUPS = [
       [
         [2, '[hopeful] Zullen we naar binnen gaan? | Shall we go inside?'],
         [1, '[confident] Welnee, het klaart zo op. | No way, it will clear up soon.']
+      ],
+      [
+        [0, '[concerned] Sem, je bent helemaal blauw. | Sem, you are completely blue.'],
+        [1, '[confident] Dat is mijn huisstijl. | That is my brand colour.'],
+        [2, '[deadpan] Straks gaat hij in donkere modus. | Soon he goes into dark mode.']
       ]
     ]
   },
@@ -655,6 +822,26 @@ export const GROUPS = [
         [1, '[proudly] Alle tests zijn groen! | All tests are green!'],
         [0, '[suspicious] Hoeveel tests heb je? | How many tests do you have?'],
         [1, '[embarrassed] Eén. | One.']
+      ],
+      [
+        [2, '[curious] Wat is Kubernetes? | What is Kubernetes?'],
+        [
+          1,
+          '[proudly] Dan draait je website op veertig computers. | Then your website runs on forty computers.'
+        ],
+        [2, '[curious] En als hij stuk is? | And when it breaks?'],
+        [0, '[deadpan] Dan is hij veertig keer stuk. | Then it is broken forty times.']
+      ],
+      [
+        [
+          1,
+          '[impressed] Jafar maakte een tool die changelogs schrijft. | Jafar made a tool that writes changelogs.'
+        ],
+        [0, '[curious] Wat staat er dan in? | And what do they say?'],
+        [
+          1,
+          '[deadpan] Dingen gerepareerd. Andere dingen kapot. | Fixed some things. Broke other things.'
+        ]
       ]
     ]
   },
@@ -676,6 +863,11 @@ export const GROUPS = [
       [
         [2, '[thoughtful] Daar drijft een stoel. | A chair floats there.'],
         [1, '[excited] Die kunnen we goed gebruiken! | We can use that!']
+      ],
+      [
+        [1, '[excited] Ik vond een telefoon in de gracht! | I found a phone in the canal!'],
+        [0, '[curious] Doet hij het nog? | Does it still work?'],
+        [2, '[deadpan] Ja. Zijn moeder belde. | Yes. His mother called.']
       ]
     ]
   },
@@ -698,6 +890,14 @@ export const GROUPS = [
       [
         [1, '[confused] Welke doos is van de keuken? | Which box is for the kitchen?'],
         [0, '[sighs] Op alle dozen staat "diversen". | All boxes say "various".']
+      ],
+      [
+        [
+          1,
+          '[tired] Ik tilde een bureau omhoog voor een programmeur. | I carried a desk upstairs for a programmer.'
+        ],
+        [0, '[curious] Had hij ook planten? | Did he have plants too?'],
+        [1, '[amused] Eén. Van plastic. Die crasht niet. | One. Made of plastic. It never crashes.']
       ]
     ]
   },
@@ -715,6 +915,11 @@ export const GROUPS = [
       [
         [0, '[cheerfully] Zullen we de rekening delen? | Shall we split the bill?'],
         [1, '[amused] Jij had de taart. | You had the cake.']
+      ],
+      [
+        [0, '[amused] De ober vroeg om een tip. | The waiter asked for a tip.'],
+        [1, '[curious] En wat zei je? | And what did you say?'],
+        [0, '[proudly] Nooit iets live zetten op vrijdag. | Never go live on a Friday.']
       ]
     ]
   },
@@ -737,6 +942,14 @@ export const GROUPS = [
         [0, '[proudly] Ik heb een nieuwe motor gekocht. | I bought a new engine.'],
         [1, '[curious] Doet hij het? | Does it work?'],
         [0, '[hesitant] Hij is wel mooi. | It does look nice.']
+      ],
+      [
+        [
+          1,
+          '[amused] Er reed weer een toerist in het water. | Another tourist rode into the water.'
+        ],
+        [0, '[concerned] En de fiets? | And the bike?'],
+        [1, '[relieved] De fiets is gered. | They saved the bike.']
       ]
     ]
   },
@@ -759,6 +972,14 @@ export const GROUPS = [
         [0, '[serious] Ik ga vanaf nu gezond eten. | I will eat healthy from now on.'],
         [1, '[curious] En die stroopwafel dan? | And that stroopwafel?'],
         [0, '[confident] Morgen. Vanaf morgen. | Tomorrow. From tomorrow.']
+      ],
+      [
+        [
+          1,
+          '[excited] Jafar maakte een tool voor je cv, met AI! | Jafar made a tool for your resume, with AI!'
+        ],
+        [0, '[curious] Wat staat er op jouw cv? | What does your resume say?'],
+        [1, '[proudly] Kroketexpert. Tien jaar ervaring. | Kroket expert. Ten years of experience.']
       ]
     ]
   },
@@ -780,6 +1001,121 @@ export const GROUPS = [
       [
         [2, '[curious] Zijn we al klaar? | Are we done yet?'],
         [0, '[cheerfully] Bijna! Nog twaalf punten. | Almost! Twelve more points.']
+      ],
+      [
+        [
+          0,
+          '[shocked] Het overleg van Jafar duurt maar vijf minuten! | The meeting of Jafar takes only five minutes!'
+        ],
+        [1, '[hopeful] Hoe dan? | How?'],
+        [
+          0,
+          '[whispers] Iedereen staat buiten. In de regen. | Everybody stands outside. In the rain.'
+        ],
+        [2, '[excited] Geniaal! | Genius!']
+      ]
+    ]
+  },
+  {
+    language: 'fa',
+    cast: ['mina', 'babak'],
+    talks: [
+      [
+        [
+          0,
+          '[curious] این همه راه اومدی آمستردام. اول از همه چی‌کار کردی؟ | You came all the way to Amsterdam. What did you do first?'
+        ],
+        [1, '[proudly] دنبال نون سنگک گشتم! | I looked for sangak bread!'],
+        [0, '[laughs] خب، پیدا کردی؟ | So, did you find it?'],
+        [1, '[sighs] نه. ولی سه تا دوچرخه پیدا کردم. | No. But I found three bikes.']
+      ],
+      [
+        [1, '[warmly] بفرمایید، اول شما. | Please, after you.'],
+        [0, '[warmly] نه، خواهش می‌کنم، اول شما. | No, please, after you.'],
+        [1, '[insisting] امکان نداره! اول شما! | Impossible! After you!'],
+        [0, '[sighs] تراموا رفت. | The tram has left.']
+      ],
+      [
+        [0, '[curious] جعفر رو می‌شناسی؟ همون برنامه‌نویسه. | Do you know Jafar? The programmer.'],
+        [
+          1,
+          '[excited] آره بابا! کل آمستردام رو توی مرورگر ساخته! | Of course! He built all of Amsterdam in the browser!'
+        ],
+        [0, '[disappointed] پس چرا یه چایخونه نذاشته؟ | Then why is there no tea house?'],
+        [1, '[deadpan] گفته توی نسخه‌ی بعدی. | He said: in the next version.']
+      ],
+      [
+        [1, '[shocked] اینجا چایی رو با شیر می‌خورن! | Here they drink tea with milk!'],
+        [0, '[gasps] وای! قند چی؟ قند دارن؟ | Oh no! And sugar cubes? Do they have those?'],
+        [1, '[sad] نه. فقط یه دونه بیسکویت. | No. Only one biscuit.'],
+        [0, '[dramatic] زنگ بزن سفارت! | Call the embassy!']
+      ],
+      [
+        [
+          0,
+          '[amused] مامانم پرسید هوای آمستردام چطوره. | My mum asked how the weather in Amsterdam is.'
+        ],
+        [1, '[curious] چی گفتی؟ | What did you say?'],
+        [0, '[deadpan] گفتم ساعت چند؟ | I said: at what time?']
+      ]
+    ]
+  },
+  {
+    language: 'fa',
+    place: { x: 622, z: 140 },
+    cast: ['sara', 'kian'],
+    talks: [
+      [
+        [0, '[worried] قطار خاله‌م چرا نیومد؟ | Why did the train of my aunt not come?'],
+        [
+          1,
+          '[confident] اومد. رفت. ما داشتیم چایی می‌خوردیم. | It came. It left. We were drinking tea.'
+        ],
+        [0, '[shocked] پس خاله‌م کو؟ | Then where is my aunt?'],
+        [1, '[calm] الان دیگه رسیده آلمان. | She is in Germany by now.']
+      ],
+      [
+        [1, '[tired] این چمدون چرا انقدر سنگینه؟ | Why is this suitcase so heavy?'],
+        [
+          0,
+          '[proudly] پنج کیلو سبزی، دو کیلو پسته. | Five kilos of herbs, two kilos of pistachios.'
+        ],
+        [1, '[curious] لباس چی؟ | And clothes?'],
+        [0, '[surprised] لباس؟ جا نشد! | Clothes? They did not fit!']
+      ],
+      [
+        [
+          0,
+          '[impressed] جعفر گفته این شهر توی مرورگر اجرا می‌شه. | Jafar says that this city runs in a browser.'
+        ],
+        [1, '[worried] یعنی اگه پنجره رو ببنده چی؟ | So what if he closes the window?'],
+        [0, '[whispers] هیس! بهش فکر نکن. | Shh! Do not think about it.']
+      ]
+    ]
+  },
+  {
+    language: 'fa',
+    place: { x: 50, z: 79.3 },
+    cast: ['leila', 'omid'],
+    talks: [
+      [
+        [0, '[excited] فقط یه دقیقه می‌رم تو. | I will go in for only one minute.'],
+        [
+          1,
+          '[suspicious] یه دقیقه‌ی تو یا یه دقیقه‌ی ساعت؟ | One minute of yours, or one minute of the clock?'
+        ],
+        [0, '[amused] صندلی تاشو رو آوردی؟ | Did you bring the folding chair?'],
+        [1, '[sighs] آوردم. | I did.']
+      ],
+      [
+        [1, '[shocked] این کیف دو هزار یوروئه! | This bag is two thousand euros!'],
+        [0, '[confident] ولی پنجاه درصد تخفیف داره. | But it is fifty percent off.'],
+        [1, '[deadpan] پس نصفش رو بخر. | Then buy half of it.']
+      ],
+      [
+        [0, '[excited] این عطر بوی بهار می‌ده! | This perfume smells like spring!'],
+        [1, '[deadpan] قیمتش هم بوی قسط می‌ده. | And its price smells like a loan.'],
+        [0, '[laughs] خسیس! | You are so stingy!']
       ]
     ]
   }
@@ -807,6 +1143,13 @@ export const CALLERS = [
           0,
           '[frustrated] Er zijn hier geen uitgangen. Dit is een straat! | There are no exits here. This is a street!'
         ]
+      ],
+      [
+        [
+          0,
+          '[frustrated] Nee, ik wil geen mens. Geef me de robot terug! | No, I do not want a human. Give me the robot back!'
+        ],
+        [0, '[sad] De robot begreep me. | The robot understood me.']
       ]
     ]
   },
@@ -824,6 +1167,13 @@ export const CALLERS = [
       [
         [0, '[apologetic] Begin maar vast zonder mij. | Just start without me.'],
         [0, '[shocked] Hoezo zijn jullie al klaar? | What do you mean, you are done already?']
+      ],
+      [
+        [
+          0,
+          '[confident] Ja, ik zit in een vergadering met Jafar. | Yes, I am in a meeting with Jafar.'
+        ],
+        [0, '[whispers] Fietser! Doe alsof je Jafar bent! | Cyclist! Pretend that you are Jafar!']
       ]
     ]
   },
@@ -844,6 +1194,13 @@ export const CALLERS = [
       [
         [0, '[amused] Nee mam, hij is gewoon een collega. | No Mum, he is just a colleague.'],
         [0, '[embarrassed] Mam! Niet zo hard! | Mum! Not so loud!']
+      ],
+      [
+        [
+          0,
+          '[sighs] Nee mam, Jafar bouwt websites. Hij repareert geen printers. | No Mum, Jafar builds websites. He does not fix printers.'
+        ],
+        [0, '[defeated] Goed. Ik zal het hem vragen. | Fine. I will ask him.']
       ]
     ]
   }
@@ -956,17 +1313,34 @@ export const RIDERS = {
   }
 }
 
+/**
+ * What somebody hears next to a phone: the person at the other end, who does not stop. The files are `phone/0.mp3`
+ * and so on. `make-voices.mjs` makes them sound like a phone line.
+ */
+export const PHONES = [
+  {
+    voice: 'EXAVITQu4vr4xnSDxMaL',
+    text: '[cheerfully] So I said, no, not the blue one. The other blue one! [laughs] And then he just looks at me. ... Yes! Exactly! That is what I told her. ... No, no, wait, it gets better. He already painted the whole kitchen.'
+  },
+  {
+    voice: 'JBFqnCBsd6RMkjVDRZzb',
+    text: '[friendly] Right. Right. And did you try the other door? ... Okay, so where are you now? ... No, that is the wrong side of the water. [sighs] Listen, walk back to the bridge, and I will come and get you. ... The other bridge.'
+  }
+]
+
+/** The words of a line in its own language, in English, and in Persian when it has them, each with its mood. */
 const readLine = line => {
   const [, mood, words] = line.match(/^((?:\[[^\]]*\] )*)(.*)$/)
-  const [nl, en = nl] = words.split(' | ')
-  return { nl: mood + nl, en: mood + en }
+  const [own, en = own, fa] = words.split(' | ')
+  return { own: mood + own, en: mood + en, fa: fa && mood + fa }
 }
 export const withoutMood = words => words.replace(/\[[^\]]*\] ?/g, '')
 
-/** The words that the visitor sees. Dutch words have their meaning on the second line. */
+/** The words that the visitor sees. Dutch and Persian words have their meaning on the second line. */
 export function captionOf(line, language) {
-  const { nl, en } = readLine(line)
-  return language === 'nl' ? `“${withoutMood(nl)}”\n${withoutMood(en)}` : `“${withoutMood(en)}”`
+  const { own, en, fa = own } = readLine(line)
+  const words = language === 'fa' ? fa : own
+  return language === 'en' ? `“${withoutMood(en)}”` : `“${withoutMood(words)}”\n${withoutMood(en)}`
 }
 
 /**
@@ -975,6 +1349,13 @@ export function captionOf(line, language) {
  */
 export const talkId = (...places) => ['talk', ...places].join('-')
 
+/** An answer in `replies.js`: its file, its language and its words. The ones in Persian have their meaning after them. */
+export function replyOf(line, name) {
+  const { own } = readLine(line)
+  const language = line.includes(' | ') ? 'fa' : 'en'
+  return { id: `${language}/${name}`, language, text: own }
+}
+
 /** Every file with its voice and its words. */
 export function allFiles() {
   const people = { ...PEOPLE, ...WALKERS, ...RIDERS }
@@ -982,12 +1363,13 @@ export function allFiles() {
   const own = Object.entries(people).flatMap(([name, { voice, lines }]) =>
     lines.map((line, i) => ({ id: `${name}-${i}`, voice, line }))
   )
-  const talks = groups.flatMap(({ cast, talks }, group) =>
+  const talks = groups.flatMap(({ cast, talks, language }, group) =>
     talks.flatMap((lines, talk) =>
       lines.map(([speaker, line], i) => ({
         id: talkId(group, talk, i),
         voice: PEOPLE[cast[speaker]].voice,
-        line
+        line,
+        only: language
       }))
     )
   )
@@ -1004,18 +1386,21 @@ export function allFiles() {
     }))
   ]
   return [
-    ...[...own, ...talks].flatMap(({ id, voice, line }) =>
-      Object.entries(readLine(line)).map(([language, text]) => ({
+    ...[...own, ...talks].flatMap(({ id, voice, line, only }) => {
+      const { own, en, fa } = readLine(line)
+      const all = only ? { [only]: own } : { nl: own, en, ...(fa && { fa }) }
+      return Object.entries(all).map(([language, text]) => ({
         id: `${language}/${id}`,
         voice,
         language,
         text
       }))
-    ),
+    }),
+    ...PHONES.map((phone, i) => ({ id: `phone/${i}`, language: 'en', isPhone: true, ...phone })),
     ...replies.flatMap(({ id, voice, options }) =>
       options.flatMap(([mine, then], i) => [
-        { id: `en/${id}-me-${i}`, voice: VISITOR, language: 'en', text: mine },
-        { id: `en/${id}-then-${i}`, voice, language: 'en', text: then }
+        { ...replyOf(mine, `${id}-me-${i}`), voice: VISITOR },
+        { ...replyOf(then, `${id}-then-${i}`), voice }
       ])
     )
   ]

@@ -7,7 +7,7 @@ export const NEAREST = 0.8
 /** Lowest height above the ground: over a covered car. */
 const LOWEST = 1.75
 /** Radius in metres of the things that are as high as the camera. It stays above bikes, benches and cars. */
-const RADIUS = { trees: 0.35, lamps: 0.2 }
+const RADIUS = { trees: 0.35, lamps: 0.2, masts: 0.15 }
 /** A coffee cart is long, so it has a row of circles. */
 const CART = { radius: 0.65, offsets: [-0.95, -0.35, 0.25] }
 /** Circles { x, z, radius } that the camera must not enter. `isLow` things are not higher than 2 m. The people, the trams and the cars move their own. */

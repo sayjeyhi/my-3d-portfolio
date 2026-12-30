@@ -22,6 +22,7 @@ import { Skyline } from './Skyline'
 import { Trams } from './Tram'
 import { Trees } from './Trees'
 import { Water } from './Water'
+import { Wires } from './Wires'
 
 const BIKE_COLORS = ['#ffffff', '#c98a7a', '#9db6c9', '#b8c9a0', '#e0c98a', '#8f8f93']
 
@@ -63,6 +64,7 @@ export const City = memo(function City({ mirror }) {
       />
       <Boats />
       <Trams />
+      <Wires />
       <People talks={talks} />
     </>
   )

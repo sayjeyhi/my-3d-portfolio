@@ -36,7 +36,7 @@ bun dev
 
 The people on the street are avatars of the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT licence, Copyright (c) Microsoft Corporation. `node scripts/bake-people.mjs <folder>` makes the files in `public/models/people` from the original FBX and TGA files. Run `npm i --no-save meshoptimizer` once before it.
 
-The voices of the people in `public/audio/talks` are made with [ElevenLabs](https://elevenlabs.io). The words and the voice of each person are in `src/components/3D/city/talks.js`, and the answers of the visitor in `replies.js` next to it. After a change, delete the old files in `en` and `nl` and run `ELEVENLABS_API_KEY=... node scripts/make-voices.mjs`, which makes the files that do not exist.
+The voices of the people in `public/audio/talks` are made with [ElevenLabs](https://elevenlabs.io). The words and the voice of each person are in `src/components/3D/city/talks.js`, and the answers of the visitor in `replies.js` next to it. After a change, delete the old files in `en`, `nl`, `fa` (Persian) and `phone` and run `ELEVENLABS_API_KEY=... node scripts/make-voices.mjs`, which makes the files that do not exist.
 
 
 ## Tests
@@ -48,6 +48,8 @@ The voices of the people in `public/audio/talks` are made with [ElevenLabs](http
 
 The sound of the trams, `public/audio/tram.mp3`, is a loop of 11.5 seconds from [this recording](https://www.youtube.com/watch?v=uxwJbuJ9_1g).
 
-The streets, the water and the shops come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, ODbL. The famous buildings and the shapes of the blocks come from [3DBAG](https://3dbag.nl/en/copyright) by 3D geoinformation research group and 3DGI, CC BY 4.0, simplified. `node scripts/bake-city.mjs <folder>` makes `public/city/amsterdam.dat` from them. It downloads the data one time and keeps it in the folder.
+The streets, the water and the shops come from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, ODbL. The famous buildings and the shapes of the blocks come from [3DBAG](https://3dbag.nl/en/copyright) by 3D geoinformation research group and 3DGI, CC BY 4.0, simplified. `node scripts/bake-city.mjs <folder>` makes `public/city/amsterdam.dat` from them. It downloads the data one time and keeps it in the folder. `node scripts/bake-around.mjs <folder>` makes `public/city/around.dat` in the same way: the real city around the ride, which the flight from space shows.
 
-The picture that shows while the ride loads, `public/globe.webp`, is the first view of the ride. After a change of the city or the globe, run `npm run dev` and then `node scripts/globe-picture.mjs` to take it again.
+The businesses on Damrak and Dam square have their real names and addresses from OpenStreetMap. Their logos come from [Wikimedia Commons](https://commons.wikimedia.org), and the letters of the other signs from Google Fonts. The names and the logos are trademarks of their owners, and this site has no connection with them. `node scripts/bake-shops.mjs <folder>` makes `public/city/shops.webp` and `public/city/shops.json`. Run it after each run of `bake-city.mjs`, and with an empty folder to get new businesses. `scripts/shop-styles.mjs` has the colours of the signs.
+
+The picture that shows while the ride loads, `src/assets/globe.webp`, is the first view of the ride. After a change of the city or the globe, run `npm run dev` and then `node scripts/globe-picture.mjs` to take it again.

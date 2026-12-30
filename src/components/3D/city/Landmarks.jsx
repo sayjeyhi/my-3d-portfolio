@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { BufferAttribute, BufferGeometry } from 'three'
 import { getCity } from '../ride/map'
 import { signUvs, useCityMaterials } from './materials'
+import { buildWallSigns } from './realShops'
 
 /** Texture coordinates in metres: along a wall and up, or flat on a roof. */
 function findUvs(positions, normals) {
@@ -51,6 +52,7 @@ export function Landmarks() {
     const uvs = signUvs('Amsterdam Centraal')
     return new Float32Array([3, 2, 0, 1].flatMap(i => uvs[i]))
   }, [])
+  const signs = useMemo(() => Object.entries(buildWallSigns()), [])
   const [x, z, turn] = getCity().stationSign
   return (
     <>
@@ -66,6 +68,9 @@ export function Landmarks() {
             />
           ))}
         </group>
+      ))}
+      {signs.map(([material, geometry]) => (
+        <mesh key={material} geometry={geometry} material={materials[material]} />
       ))}
       <mesh position={[x, 5.6, z]} rotation-y={turn} material={materials.sign}>
         <planeGeometry args={[9, 1.1]}>

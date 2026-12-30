@@ -15,11 +15,14 @@ import {
   Vector2,
   Vector3
 } from 'three'
+import { zoomAt } from './ride/flight'
 import { journey, shared } from './ride/journey'
+import { LANDMARKS } from './ride/map'
 import { SUN } from './Sky'
 
 const { clamp, smoothstep } = MathUtils
 
+const [STATION] = LANDMARKS
 /** Heights of the layers of mist, in metres. All are above the roofs and below the start of the zoom. */
 const MIST = [4200, 1700, 680, 270, 110]
 
@@ -43,19 +46,20 @@ export function ScreenEffects({ quality, hasPicture }) {
 
   // A priority above 0 takes the drawing over from react-three-fiber. `Picture` has 1, so it draws first
   useFrame(({ scene, camera }) => {
-    const { dive, blur } = journey
+    const { blur } = journey
+    const zoom = zoomAt(journey.dive)
     // The blur of the dive is gentle, so the clouds stay readable
-    const corners = Math.max(pulse(dive, 0.12, 0.36, 0.6, 0.86) * 0.5, blur.corners)
+    const corners = Math.max(pulse(zoom, 0.17, 0.5, 0.7, 1) * 0.5, blur.corners)
     if (!hasPicture) gl.render(scene, camera)
     if (corners === 0 && blur.dialogue === 0) return
 
     gl.getDrawingBufferSize(size)
     screen.resize(size)
     copyFrame(gl, corner, screen.uniforms.uFrame.value)
-    screen.aim(camera, dive)
+    screen.aim(camera, zoom)
     screen.uniforms.uBlur.value = corners
     screen.uniforms.uDialogue.value = blur.dialogue
-    screen.uniforms.uMist.value = pulse(dive, 0.3, 0.38, 0.66, 0.74)
+    screen.uniforms.uMist.value = pulse(zoom, 0.42, 0.53, 0.88, 1)
     gl.render(screen.scene, screen.camera)
   }, 2)
 
@@ -205,7 +209,7 @@ function createScreen(samples) {
       uniforms.uFrame.value = frame
     },
     /** Finds the place that the zoom goes to on the screen. */
-    aim(camera, dive) {
+    aim(camera, zoom) {
       camera.updateMatrixWorld()
       uniforms.uAspect.value = camera.aspect
       uniforms.uEye.value.copy(camera.position)
@@ -213,9 +217,9 @@ function createScreen(samples) {
       uniforms.uRay.value
         .extractRotation(camera.matrixWorld)
         .multiply(camera.projectionMatrixInverse)
-      point.set(0, 0, 0).project(camera)
-      // Near the house the camera looks at its goal
-      const near = 1 - smoothstep(dive, 0.6, 0.7)
+      point.set(STATION.x, 0, STATION.z).project(camera)
+      // Near the station the camera looks at its goal
+      const near = 1 - smoothstep(zoom, 0.83, 0.97)
       uniforms.uFocus.value.set(
         0.5 + clamp(point.x, -0.6, 0.6) * 0.5 * near,
         0.5 + clamp(point.y, -0.6, 0.6) * 0.5 * near

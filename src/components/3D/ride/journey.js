@@ -39,6 +39,8 @@ export const journey = {
   /** 0 closed, 1 open. */
   door: 0,
   handle: new Vector3(),
+  /** Middle of the part of the city that is drawn: the bike, or the way ahead of the camera in the dive. */
+  focus: { x: START.x, z: START.z },
   /** 0 close to the ground, 1 in space. */
   altitude: 1,
   /** Counts how often the bell rang. */
@@ -51,6 +53,9 @@ export const journey = {
   veil: 0,
   travel: null
 }
+
+/** False in the house, where the sounds of the street are soft. */
+export const isOutside = () => journey.phase === 'ride' || journey.walk > 0.7
 
 export const bike = createBike(START)
 export const weather = createWeather()
@@ -122,3 +127,7 @@ function setWalk(value) {
 // Lets a test put the visit in any state. It is not in the production build.
 if (import.meta.env.MODE !== 'production')
   window.ride = { journey, bike, weather, shared, resetBike, goToStop, obstacles, map }
+
+/** Above this height the flight shows the globe and the city around the ride, and below it only the ride. */
+const HIGH = 88
+export const isHigh = camera => journey.phase === 'dive' && camera.position.y > HIGH

@@ -15,7 +15,7 @@ import { FIELDS } from './city/FarCity'
 import { addCountries, COUNTRY_LANDMARKS } from './countries'
 import { onPlanet, PLANET_RADIUS, standOnPlanet, toMap } from './geography'
 import { Clouds } from './Sky'
-import { journey } from './ride/journey'
+import { isHigh, journey } from './ride/journey'
 import { createMaterial } from './material'
 import { preloadModel, useModel } from './useModel'
 
@@ -71,23 +71,26 @@ export function Planet() {
   // The globe never turns: it is one solid body with the city on it, and only the camera moves.
   // Hide it before the city gains enough scale for its surface to read as a map behind the streets.
   useFrame(({ camera }) => {
-    globe.current.visible = journey.phase === 'dive' && camera.position.y > 88
+    globe.current.visible = isHigh(camera)
   })
   const { geometry, position, scale } = nodes.Planet
-  const landmarks = useMemo(() => {
-    lowerUnderCity(geometry, position, scale.x)
+  const [land, landmarks] = useMemo(() => {
+    // A copy, because React can run this more than once. The trees and ships follow the colours of the land, so a
+    // second run on the same model would put them at other places than in the loading picture.
+    const land = geometry.clone()
+    lowerUnderCity(land, position, scale.x)
     // The triangles share no corners, so this gives each one a flat side. Then the land gets soft hills,
     // but the sides of mountains and trees keep their edges.
-    geometry.computeVertexNormals()
-    smoothNormals(geometry, 0.5)
-    smoothColors(geometry, 0.12)
-    return buildLandmarks(geometry, position, scale.x)
+    land.computeVertexNormals()
+    smoothNormals(land, 0.5)
+    smoothColors(land, 0.12)
+    return [land, buildLandmarks(land, position, scale.x)]
   }, [geometry, position, scale])
 
   return (
     <group ref={globe} position-y={BELOW - RADIUS} scale={SCALE}>
       <group position-y={PLANET_RADIUS}>
-        <mesh geometry={geometry} position={position} scale={scale} material={ground} />
+        <mesh geometry={land} position={position} scale={scale} material={ground} />
         <mesh geometry={landmarks} material={material} />
         <Clouds places={CLOUDS} />
         <Pin name="Amsterdam" position={onPlanet([0, 0], 14)} color="#c8402f" />

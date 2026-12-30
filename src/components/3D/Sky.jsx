@@ -141,7 +141,7 @@ export function Sky({ quality }) {
       .copy(camera.position)
       .addScaledVector(forward, AREA * 0.62)
       .setY(0)
-    if (camera.position.y > 60) center.set(0, 0, 0)
+    if (camera.position.y > 60) center.set(journey.focus.x, 0, journey.focus.z)
     center.x = Math.round(center.x / texel) * texel
     center.z = Math.round(center.z / texel) * texel
     sun.current.target.position.copy(center)

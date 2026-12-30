@@ -33,12 +33,12 @@ const picture = await page.evaluate(
     const canvas = document.createElement('canvas')
     Object.assign(canvas, { width: image.width, height: image.height })
     canvas.getContext('2d').drawImage(image, 0, 0)
-    return canvas.toDataURL('image/webp', 0.72)
+    return canvas.toDataURL('image/webp', 0.8)
   },
   `data:image/png;base64,${shot.toString('base64')}`
 )
 await browser.close()
 writeFileSync(
-  fileURLToPath(new URL('../public/globe.webp', import.meta.url)),
+  fileURLToPath(new URL('../src/assets/globe.webp', import.meta.url)),
   Buffer.from(picture.split(',')[1], 'base64')
 )

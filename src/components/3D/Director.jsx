@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { CatmullRomCurve3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import { avatarCurrentAnimationAtom } from '@/atoms/3d'
 import { gameAtom, restartAtom } from '@/atoms/game'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
@@ -17,8 +17,9 @@ import { Avatar } from './Avatar'
 import { BIKE, Bicycle, FOOT_LEAN, shownLean, STAND_LEAN } from './Bicycle'
 import { OFFICE } from './Home'
 import { chat } from './ride/chat'
+import { createFlight, DIVE_SECONDS, ZOOM_SECONDS } from './ride/flight'
 import { tulipAt } from './ride/game'
-import { bike, journey, resetBike, shared, weather } from './ride/journey'
+import { bike, isOutside, journey, resetBike, shared, weather } from './ride/journey'
 import { CHASE, chaseHeight, freeDistance, hitsTram, pushOut } from './ride/chase'
 import { heightAt, START, stopAt, wrap } from './ride/map'
 import { MAX_SPEED, moveBike } from './ride/physics'
@@ -29,7 +30,6 @@ import { useControls } from './useControls'
 
 const { clamp, damp, lerp, smoothstep, smootherstep } = MathUtils
 
-const DIVE_SECONDS = 7.5
 const AUTOMATIC_SECONDS = 15
 /** Seconds of the walk after the button to head out, and the shortest time for the avatar to follow it. */
 const HURRIED_SECONDS = 4.5
@@ -58,22 +58,14 @@ const fromOffice = (x, y, z) =>
 const DESK_CAMERA = fromOffice(2.085, 1.978, 3.022)
 const DESK_TARGET = fromOffice(-6.085, 0.076, -3.699)
 
-// The last part of the dive: from above the roofs, over the small square, through the window to the desk
-const ENTRY = new CatmullRomCurve3(
-  [
-    new Vector3(3.5, 28, 19),
-    new Vector3(2.8, 19, 13),
-    new Vector3(1, 6, 7.5),
-    new Vector3(-0.6, 2.2, 3.6),
-    new Vector3(-0.9, 1.72, 1.2),
-    new Vector3(-0.86, 1.6, -0.6),
-    DESK_CAMERA
-  ],
-  false,
-  'centripetal'
-)
-const ENTRY_TARGET = new Vector3(-1.1, 1.6, -3.5)
-const ENTRY_START = 0.72
+const FLIGHT = createFlight(DESK_CAMERA)
+/** The first view looks at the house, the zoom ends with a look at the station, and the flight at the window. */
+const HOUSE_TARGET = new Vector3(-1.1, 1.6, -3.5)
+const STATION_TARGET = new Vector3(670, 45, 133)
+/** The part of the zoom in which nothing moves yet, and its end: it is still fast there, because the flight goes on. */
+const ZOOM = [0.139, 1.12]
+/** The way ahead of the camera around which the city is drawn, in metres. */
+const FOCUS_AHEAD = 50
 /** View from space: distance to the ground, angle from straight down, turn, and how far under the ground it looks. A third of the globe is below the window. */
 const SPACE = { distance: 7800, tilt: 0.36, turn: 0.35, below: 480 }
 const UP = new Vector3(0, 1, 0)
@@ -160,19 +152,21 @@ export function Director() {
     if (journey.phase === 'walk') walk(step)
     if (journey.phase === 'ride') ride(step)
     placeAvatar(step)
-    if (journey.phase !== 'dive') follow(camera, step)
+    if (journey.phase !== 'dive') {
+      follow(camera, step)
+      Object.assign(journey.focus, { x: bike.x, z: bike.z })
+    }
 
     const { walk: progress } = journey
     const next = journey.phase
     if (next !== phase) setPhase(next)
     updateBikeSound(bike, next === 'ride')
-    const isOutside = next === 'ride' || progress > 0.7
-    updateWind(next === 'ride' ? bike.speed : 0, isOutside)
+    updateWind(next === 'ride' ? bike.speed : 0, isOutside())
     // The city that stands still for reduced motion stays dry
     if (next !== 'dive' && !shared.isStill) moveWeather(weather, step)
     shared.uRain.value = weather.rain
     shared.uWet.value = weather.wet
-    updateRain(weather.rain, isOutside)
+    updateRain(weather.rain, isOutside())
     const desk = next !== 'ride' && progress < 0.05
     if (desk !== isAtDesk) {
       setIsAtDesk(desk)
@@ -199,28 +193,31 @@ export function Director() {
     }
     const { dive: progress } = journey
     const { target, point, goal } = state
-    const entry = clamp((progress - ENTRY_START) / (1 - ENTRY_START), 0, 1)
-    const start = ENTRY.getPoint(0)
+    const seconds = progress * DIVE_SECONDS
+    const metres = FLIGHT.metresAt(Math.max(0, seconds - ZOOM_SECONDS))
+    const left = FLIGHT.length - metres
 
-    if (entry === 0) {
+    if (seconds < ZOOM_SECONDS) {
       // Equal steps of time change the distance by equal factors, so the zoom feels even
-      const zoom = smootherstep(progress, 0.1, ENTRY_START * 1.12)
-      const end = start.distanceTo(ENTRY_TARGET)
-      const full = smootherstep(ENTRY_START, 0.1, ENTRY_START * 1.12)
-      const distance = SPACE.distance * (end / SPACE.distance) ** (zoom / full)
-      point.subVectors(start, ENTRY_TARGET)
+      const zoom = smootherstep(seconds / ZOOM_SECONDS, ...ZOOM) / smootherstep(1, ...ZOOM)
+      point.subVectors(FLIGHT.start, STATION_TARGET)
+      const distance = SPACE.distance * (point.length() / SPACE.distance) ** zoom
       const [endTilt, endTurn] = [Math.acos(point.y / point.length()), Math.atan2(point.x, point.z)]
-      const lower = smoothstep(zoom / full, 0.88, 1)
+      const lower = smoothstep(zoom, 0.8, 1)
       const tilt = lerp(SPACE.tilt * (1 - 0.6 * smoothstep(zoom, 0, 0.5)), endTilt, lower)
-      const turn = lerp(SPACE.turn, endTurn, smoothstep(zoom / full, 0.3, 1))
-      camera.position.setFromSphericalCoords(distance, tilt, turn).add(ENTRY_TARGET)
-      target.copy(ENTRY_TARGET)
+      const turn = lerp(SPACE.turn, endTurn, smoothstep(zoom, 0.3, 1))
+      target.copy(HOUSE_TARGET).lerp(STATION_TARGET, smoothstep(zoom, 0, 0.6))
+      camera.position.setFromSphericalCoords(distance, tilt, turn).add(target)
       target.y -= SPACE.below * (1 - smoothstep(zoom, 0, 0.3))
     } else {
-      const eased = entry * entry * (3 - 2 * entry) * 0.5 + entry * (1 - (1 - entry) * entry) * 0.5
-      camera.position.copy(ENTRY.getPoint(clamp(eased, 0, 1)))
-      target.copy(ENTRY_TARGET).lerp(goal.copy(DESK_TARGET), smoothstep(entry, 0.55, 1))
+      FLIGHT.pointAt(metres, camera.position)
+      FLIGHT.lookAt(metres, goal)
+      target.copy(STATION_TARGET).lerp(goal, smoothstep(metres, 0, 90))
+      target.lerp(HOUSE_TARGET, 1 - smoothstep(left, 9, 30))
+      target.lerp(DESK_TARGET, 1 - smoothstep(left, 0, 4.5))
     }
+    FLIGHT.pointAt(metres + FOCUS_AHEAD, goal)
+    Object.assign(journey.focus, { x: goal.x, z: goal.z })
     camera.up.copy(UP)
     camera.lookAt(target)
 
@@ -229,7 +226,7 @@ export function Director() {
       height > 1500 ? smoothstep(Math.log(height), Math.log(1500), Math.log(7000)) : 0
     camera.near = Math.max(0.05, height * 0.02)
     camera.far = height > 14 ? height * 4 + 3500 : 700
-    camera.fov = lerp(DESK_FOV, widen(DESK_FOV, camera.aspect), smoothstep(entry, 0, 1))
+    camera.fov = lerp(DESK_FOV, widen(DESK_FOV, camera.aspect), 1 - smoothstep(left, 0, 20))
     camera.updateProjectionMatrix()
     if (progress === 1) journey.phase = 'walk'
   }

@@ -1,3 +1,4 @@
+import { createLine } from '../src/components/3D/city/lines.js'
 import { createRandom } from '../src/components/3D/city/random.js'
 import {
   AWNING_OUT,
@@ -142,8 +143,11 @@ const SIZES = {
   meters: [0.2, 0.2],
   signs: [0.2, 0.2],
   bins: [0.3, 0.3],
-  boxes: [0.5, 0.25]
+  boxes: [0.5, 0.25],
+  masts: [0.15, 0.15]
 }
+/** Metres between two supports of the wires over the trams, and the longest way from a track to a wall that holds one. */
+const [SUPPORT_STEP, SUPPORT_REACH] = [24, 17]
 /** Metres from the middle of the smallest lane for a bike to its walls. */
 const LANE = 1.25
 /** Cars stand along these streets. */
@@ -168,6 +172,13 @@ const VIEWS = [
     [262, 378]
   ],
   ...STATION_SQUARE
+]
+/** The whole Dam has no trees, as the real one. `put` takes them away, so all other things stay at their places. */
+const DAM = [
+  [
+    [-100, 90],
+    [262, 378]
+  ]
 ]
 const CAFES = ['cafe', 'restaurant', 'pub', 'bar', 'fast_food', 'ice_cream']
 
@@ -560,7 +571,7 @@ export function planCity({ frame, fromPlan, footprints, ways, water, bridges, tr
         toTrack[i] > 1.9 &&
         i >= 0
     )
-    if (!isPossible) return false
+    if (!isPossible || (name === 'trees' && isIn(DAM, x, z))) return false
     for (const i of own) cells[i] = KIND.object
     places[name].push([round(x), round(z), round(wrap(turn)), round(size), raised])
     return true
@@ -771,6 +782,36 @@ export function planCity({ frame, fromPlan, footprints, ways, water, bridges, tr
       addTalk(x, z, Math.atan2(-nx, -nz), 1.5)
   }
 
+  // --- Wires over the trams. Cables between two walls hold them, and masts where no wall is close.
+  /** Each is [x, z] over the track, and then twice [x, z, 1 for a mast] for both ends of the cable. */
+  const supports = []
+  /** The end of a cable from the track to one side, or null. */
+  const holdAt = (x, z, nx, nz) => {
+    for (let out = 1; out < SUPPORT_REACH; out += CELL / 2)
+      if (kindAt(x + nx * out, z + nz * out) === KIND.building)
+        return [x + nx * out, z + nz * out, 0]
+    for (let out = 2.2; out < SUPPORT_REACH; out += CELL) {
+      const [mx, mz] = [x + nx * out, z + nz * out]
+      if (put('masts', mx, mz, Math.atan2(-nx, -nz))) return [mx, mz, 1]
+    }
+    return null
+  }
+  for (const points of lines) {
+    const line = createLine(points)
+    for (let at = SUPPORT_STEP / 2; at < line.length; at += SUPPORT_STEP) {
+      const { x, z, turn } = line.placeAt(at, 2)
+      if (!isInside(x, z, -frame.margin + 3)) continue
+      // One cable holds the wires of all tracks next to each other
+      if (supports.some(other => Math.hypot(other[0] - x, other[1] - z) < SUPPORT_STEP * 0.6))
+        continue
+      const [nx, nz] = [Math.cos(turn), -Math.sin(turn)]
+      const ends = [holdAt(x, z, nx, nz), holdAt(x, z, -nx, -nz)].filter(Boolean)
+      // A single mast holds the wire with an arm. A single wall cannot.
+      if (ends.length < 2 && !ends[0]?.[2]) continue
+      supports.push([x, z, ...ends.flat()].map(value => round(value)))
+    }
+  }
+
   // --- Where the ride ends: a border that crosses the streets, with fences on them
   const border = findBorder({ grid, frame, cells })
   const isClosed = new Uint8Array(count)
@@ -968,6 +1009,7 @@ export function planCity({ frame, fromPlan, footprints, ways, water, bridges, tr
         posts,
         ends,
         lines,
+        supports,
         rounds,
         boats,
         boatWays,
@@ -1024,6 +1066,7 @@ export function planCity({ frame, fromPlan, footprints, ways, water, bridges, tr
       rides: rides.length,
       cyclists: rides.filter(({ kind }) => BIKE_KINDS.includes(kind)).length,
       lines: lines.map(line => line.length / 2),
+      supports: supports.length,
       rounds: rounds.map(round => {
         const points = Array.from({ length: round.length / 2 }, (_, i) =>
           round.slice(i * 2, i * 2 + 2)

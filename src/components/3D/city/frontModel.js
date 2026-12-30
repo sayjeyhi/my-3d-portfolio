@@ -4,8 +4,9 @@ import { addHouse, addWall, addWindow } from './houses'
 import { readLook } from './looks'
 import { createMesher } from './mesher'
 import { createRandom } from './random'
+import { isPlainHouse, realShopAt } from './realShops'
 
-/** Signs for the kinds of shops in OpenStreetMap. The names are not real. */
+/** Signs for the kinds of shops in OpenStreetMap. The names are not real, see `realShops.js` for those. */
 const SIGNS = {
   bakery: 'Bakkerij Jansen',
   pastry: 'Bakkerij Jansen',
@@ -51,10 +52,12 @@ function addWaterFront(tools, random, { half, height, tint }) {
 }
 
 /** Parts of one house, for each material. */
-function buildHouse([x, z, turn, width, depth, number, shop], seed) {
+function buildHouse([x, z, turn, width, depth, number, kind], seed) {
+  const real = realShopAt(x, z)
+  const shop = real || (!isPlainHouse(x, z) && kind)
   const base = createRandom(seed)
   const stop = stopOf(x, z)
-  const sign = !stop && SIGNS[shop]
+  const sign = !stop && !real && SIGNS[kind]
   const random = {
     ...base,
     pick: list => (sign && list.includes('De Kaaskamer') ? sign : base.pick(list))
@@ -62,7 +65,7 @@ function buildHouse([x, z, turn, width, depth, number, shop], seed) {
   const { isCorner, isAtWater, ...look } = readLook(number)
   const mesher = createMesher()
   addHouse(mesher.world, random, {
-    ...{ width, corner: isCorner, ...look },
+    ...{ width, corner: isCorner, real, ...look },
     // The front stands before the wall
     depth: depth + OUT,
     ground: isAtWater

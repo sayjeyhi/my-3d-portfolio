@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { heightAt } from '../ride/map'
 import { obstacles } from '../ride/chase'
-import { bike, journey, shared } from '../ride/journey'
+import { bike, isOutside, journey, shared } from '../ride/journey'
 import { updateTrams } from '../ride/sound'
 import { cabins, FLOOR, KINDS, rowsOf, SEATS, TRAMS } from './cabins'
 import { useCityMaterials } from './materials'
@@ -176,7 +176,7 @@ function buildCar(kind) {
   return mesher.build()
 }
 
-/** Farther than this from the bike the haze hides a tram. */
+/** Farther than this from `journey.focus` the haze hides a tram. */
 const SIGHT = 170
 
 /** Trams on the real lines. A tram waits when the bike or somebody is in front of it. */
@@ -211,7 +211,7 @@ export function Trams() {
         group.position.set(x, y, z)
         // The model looks to +x
         group.rotation.set(0, turn - Math.PI / 2 + (looksBack ? Math.PI : 0), slope)
-        group.visible = Math.hypot(x - bike.x, z - bike.z) < SIGHT
+        group.visible = Math.hypot(x - journey.focus.x, z - journey.focus.z) < SIGHT
         PARTS.forEach((offset, n) =>
           Object.assign(obstacles.trams[number * PARTS.length + n] ?? {}, {
             x: x + dx * offset,
@@ -223,9 +223,8 @@ export function Trams() {
         Object.assign(cabins[number], { x, y: y + FLOOR, z, turn: group.rotation.y })
       })
     )
-    const isOutside = journey.phase === 'ride' || journey.walk > 0.7
     // Trams that stand still for reduced motion are silent
-    if (step) updateTrams(trams, camera, isOutside)
+    if (step) updateTrams(trams, camera, isOutside())
   })
 
   return trams.flatMap((_, i) =>

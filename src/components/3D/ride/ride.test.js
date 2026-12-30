@@ -1,22 +1,25 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { Vector3 } from 'three'
 import { chooseLine, createMemory } from '../city/speech.js'
-import { allFiles, captionOf, CALLERS, GROUPS, PEOPLE, RIDERS, WALKERS } from '../city/talks.js'
+import {
+  allFiles,
+  captionOf,
+  CALLERS,
+  GROUPS,
+  PEOPLE,
+  RIDERS,
+  WALKERS,
+  replyOf
+} from '../city/talks.js'
 import { REPLIES, TALK_REPLIES } from '../city/replies.js'
 import { languageOf } from '../city/language.js'
 import { createWay, KINDS, moveCrowd, REACH } from '../city/crowd.js'
 import { createCars, createTrams, moveCars, moveTrams, partsOf } from '../city/traffic.js'
 import { createRandom } from '../city/random.js'
-import {
-  footprint,
-  HOUSE,
-  placeBelt,
-  placeDistricts,
-  placeEdge,
-  TERRACE,
-  waterGap
-} from '../city/plan.js'
+import { readAround } from '../city/around.js'
+import { placeEdge } from '../city/plan.js'
 import {
   CHASE,
   chaseHeight,
@@ -50,16 +53,19 @@ import {
   START,
   stopAt,
   STOPS,
+  streetsAt,
   wrap
 } from './map.js'
 import { escapeFrom, isInDanger } from './danger.js'
 import { createBike, MAX_SPEED, moveBike, WHEELIE } from './physics.js'
 import { ALLEY, KIND } from './grid.js'
 import { readLook } from '../city/looks.js'
-import { tramVolume } from './sound.js'
+import { createFlight, DIVE_SECONDS, ZOOM_SECONDS } from './flight.js'
+import { carRate, carVolume, trafficVolume, tramVolume } from './sound.js'
 import { createWeather, moveWeather } from './weather.js'
 
 await readCity(readFileSync('public/city/amsterdam.dat'))
+const { sheet, shops, houses, walls } = JSON.parse(readFileSync('public/city/shops.json', 'utf8'))
 const { nodes, parts, places, talks, tiles, boats } = getCity()
 
 const near = (a, b, distance = 1e-6) => assert.ok(Math.abs(a - b) < distance, `${a} is not ${b}`)
@@ -392,6 +398,53 @@ test('a bike cannot ride into a tram, but it can ride away from it', () => {
   obstacles.trams = []
 })
 
+test('the real shops stand on houses at the street, each on its own, in the order of Damrak', () => {
+  const { bays } = getCity()
+  const bayAt = ([x, z]) => bays.find(bay => bay[0] === x && bay[1] === z)
+  // Without these houses the city file is newer than the shops: run scripts/bake-shops.mjs
+  for (const at of [...shops.map(({ at }) => at), ...houses]) assert.ok(bayAt(at), `${at}`)
+  assert.equal(new Set(shops.map(({ at }) => at.join())).size, shops.length)
+  for (const { at, name } of shops) {
+    const [x, z, turn] = bayAt(at)
+    assert.ok(isOpen(x + Math.sin(turn) * 2.5, z + Math.cos(turn) * 2.5), name)
+    assert.ok(!Object.values(STOPS).some(({ front }) => Math.hypot(front[0] - x, front[1] - z) < 1))
+  }
+  const count = sheet.columns * sheet.rows
+  for (const sign of [...shops.map(({ sign }) => sign), ...walls.map(wall => wall[5])])
+    assert.ok(sign >= 0 && sign < count, `sign ${sign}`)
+  // From the station to the Dam
+  const far = name => frame.toFrame(...shops.find(shop => shop.name === name).at)[1]
+  const row = ['Snipes', 'Jamin', 'Cheese Inn', 'Royal Delft', 'Primark', 'KFC', 'Swissôtel'].map(
+    far
+  )
+  assert.deepEqual(
+    row,
+    [...row].sort((a, b) => a - b)
+  )
+})
+
+test('Swarovski and Dior have both sides of their corners, and the Damrak is full of shops', () => {
+  const { bays } = getCity()
+  const streetOf = ([x, z, turn]) => {
+    const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+    return streetsAt(x + sin * 3, z + cos * 3, 16, ({ name }) => name)[0]?.part.name
+  }
+  const turnsOf = name =>
+    shops
+      .filter(shop => shop.name === name)
+      .map(({ at }) => bays.find(bay => bay[0] === at[0] && bay[1] === at[1])[2])
+  for (const name of ['Swarovski', 'Dior']) {
+    const turns = turnsOf(name)
+    assert.ok(Math.max(...turns) - Math.min(...turns) > 1, `${name}: ${turns}`)
+  }
+  const isShop = ([x, z]) =>
+    shops.some(({ at }) => at[0] === x && at[1] === z) ||
+    Object.values(STOPS).some(({ front }) => Math.hypot(front[0] - x, front[1] - z) < 0.5)
+  const damrak = bays.filter(bay => streetOf(bay) === 'Damrak')
+  assert.ok(damrak.length > 80, `${damrak.length} fronts`)
+  assert.ok(damrak.filter(bay => !isShop(bay)).length <= 2)
+})
+
 test('the city is not empty: shops, trees, lamps, bikes and boats are everywhere', () => {
   const kinds = tiles.length
   assert.ok(kinds > 20, `${kinds} tiles with buildings`)
@@ -501,42 +554,28 @@ test('the fences cross the streets, and nobody can ride around them', () => {
   }
 })
 
-test('no building around the map stands in the water or in another building', () => {
-  const { blocks } = placeDistricts()
-  const buildings = [
-    ...placeBelt().map(([x, z, turn]) => ({ x, z, turn, size: HOUSE })),
-    ...blocks.map(([x, z, turn, , length]) => ({
-      x,
-      z,
-      turn,
-      size: [TERRACE[0].map(value => value * length), TERRACE[1]]
-    }))
-  ]
-  assert.ok(buildings.length > 3000)
-  const cells = new Map()
-  const cellsAround = (x, z) =>
-    [-1, 0, 1].flatMap(i =>
-      [-1, 0, 1].flatMap(
-        k => cells.get(`${Math.floor(x / 40) + i},${Math.floor(z / 40) + k}`) ?? []
-      )
-    )
-  for (const building of buildings) {
-    const { x, z, turn, size } = building
-    for (const [px, pz] of footprint(x, z, turn, ...size)) {
-      assert.ok(waterGap(px, pz) > 0, `water at ${px}, ${pz}`)
-      for (const other of cellsAround(px, pz)) {
-        const [dx, dz] = [px - other.x, pz - other.z]
-        const [cos, sin] = [Math.cos(other.turn), Math.sin(other.turn)]
-        const [a, b] = [dx * cos - dz * sin, dx * sin + dz * cos]
-        // Neighbours in a curve touch a little at the back
-        const [[x0, x1], [z0, z1]] = other.size
-        const isInside = a > x0 + 0.7 && a < x1 - 0.7 && b > z0 + 0.7 && b < z1 - 0.7
-        assert.ok(!isInside, `building at ${px}, ${pz}`)
-      }
-    }
-    const key = `${Math.floor(x / 40)},${Math.floor(z / 40)}`
-    cells.set(key, [...(cells.get(key) ?? []), building])
+test('the city around the ride is the real one, and starts where the ride ends', async () => {
+  const { water, blocks, trees, streets } = await readAround(readFileSync('public/city/around.dat'))
+  assert.ok(blocks.length > 1000 && water.length > 100 && streets.length > 1000)
+  const isIn = (ring, x, z) => {
+    let inside = false
+    ring.forEach(([ax, az], i) => {
+      const [bx, bz] = ring[(i + 1) % ring.length]
+      if (az > z !== bz > z && x < ax + ((bx - ax) * (z - az)) / (bz - az)) inside = !inside
+    })
+    return inside
   }
+  const isWet = (x, z) =>
+    water.some(rings => rings.filter(ring => isIn(ring, x, z)).length % 2 === 1)
+  for (const { outside, holes } of blocks)
+    for (const [x, z] of [outside, ...holes].flat())
+      assert.ok(!frame.isInside(x, z, 2 - frame.margin), `house in the ride at ${x}, ${z}`)
+  // A tree on the quay can hang over the water, but not stand in the middle of it
+  const steps = [-2, 0, 2].flatMap(dx => [-2, 0, 2].map(dz => [dx, dz]))
+  for (const [x, z] of trees.filter((_, i) => i % 5 === 0))
+    assert.ok(!steps.every(([dx, dz]) => isWet(x + dx, z + dz)), `tree in the water at ${x}, ${z}`)
+  // The IJ behind the station
+  assert.ok(isWet(...frame.fromFrame(0, -frame.half[1] - frame.margin - 150)))
 })
 
 test('everybody has one voice of their own, and each line has a file', () => {
@@ -549,10 +588,10 @@ test('everybody has one voice of their own, and each line has a file', () => {
   // Nobody stands at two places
   assert.deepEqual([...names].sort(), Object.keys(PEOPLE).sort())
   for (const { lines } of people)
-    for (const line of lines) assert.equal(line.split(' | ').length, 2, line)
+    for (const line of lines) assert.ok([2, 3].includes(line.split(' | ').length), line)
   const files = allFiles().map(({ id }) => `${id}.mp3`)
   assert.equal(new Set(files).size, files.length)
-  const folders = ['en', 'nl'].flatMap(language =>
+  const folders = ['en', 'nl', 'fa', 'phone'].flatMap(language =>
     readdirSync(`public/audio/talks/${language}`).map(file => `${language}/${file}`)
   )
   assert.deepEqual(folders.sort(), files.sort())
@@ -562,6 +601,8 @@ test('the screen shows the words and their meaning, without the mood', () => {
   const line = '[sighs] Hoi! [laughs] Dag. | Hi! [laughs] Bye.'
   assert.equal(captionOf(line, 'nl'), '“Hoi! Dag.”\nHi! Bye.')
   assert.equal(captionOf(line, 'en'), '“Hi! Bye.”')
+  assert.equal(captionOf('[sighs] سلام! | Hi!', 'fa'), '“سلام!”\nHi!')
+  assert.equal(captionOf('Hoi! | Hi! | سلام!', 'fa'), '“سلام!”\nHi!')
 })
 
 test('people speak Dutch in 3 of 10 cases', () => {
@@ -578,6 +619,17 @@ test('the visitor can answer everybody, and each group after its first talk', ()
     assert.equal(options.length, 2)
   }
   TALK_REPLIES.forEach(({ speaker }, i) => assert.ok(GROUPS[i].cast[speaker]))
+  // With people from Iran, the visitor can speak Persian, and then they can go on in Persian
+  GROUPS.forEach(({ language, cast }, i) => {
+    if (language !== 'fa') return
+    for (const { options } of [TALK_REPLIES[i], ...cast.map(name => REPLIES[name])])
+      assert.deepEqual(
+        options.map(([mine]) => replyOf(mine).language),
+        ['fa', 'en']
+      )
+    for (const name of cast)
+      for (const line of PEOPLE[name].lines) assert.equal(line.split(' | ').length, 3, line)
+  })
 })
 
 test('a person says the line that fits, and does not repeat the others soon', () => {
@@ -593,23 +645,27 @@ test('a person says the line that fits, and does not repeat the others soon', ()
 })
 
 test('only a fast bike that comes straight to somebody is a danger', () => {
-  const bike = { x: 0, z: 0, heading: 0, speed: 5 }
+  const bike = { x: 0, z: 0, heading: 0, speed: 7 }
   assert.ok(isInDanger(bike, { x: 0.3, z: 4 }))
+  assert.ok(!isInDanger({ ...bike, speed: 5 }, { x: 0, z: 4 }), 'below 23 km/h nobody is scared')
+  assert.ok(isInDanger({ ...bike, speed: 2 }, { x: 0, z: 0.4 }), 'a slow bike that hits somebody')
   assert.ok(!isInDanger(bike, { x: 2, z: 4 }), 'the bike passes')
   assert.ok(!isInDanger(bike, { x: 0, z: -2 }), 'the bike is gone')
   assert.ok(!isInDanger(bike, { x: 0, z: 20 }), 'the bike is far')
   assert.ok(!isInDanger({ ...bike, speed: 1 }, { x: 0, z: 2 }), 'the bike is slow')
   // Another cyclist: just as fast in the same direction, and then the other way
-  assert.ok(!isInDanger(bike, { x: 0, z: 4 }, 5, 0))
-  assert.ok(isInDanger(bike, { x: 0, z: 10 }, 5, Math.PI))
+  assert.ok(!isInDanger(bike, { x: 0, z: 4 }, 7, 0))
+  assert.ok(isInDanger(bike, { x: 0, z: 10 }, 7, Math.PI))
 })
 
 test('two people talk in front of the house, and nobody stands in another group or in the canal', () => {
   const [first] = talks
   assert.ok(Math.hypot(first[0], first[1] - START.z) < 4)
   assert.equal(GROUPS[1].cast.length, 2, 'the first place takes this group')
-  talks.forEach(([x, z], i) => {
-    for (const [otherX, otherZ] of talks.slice(i + 1))
+  const own = GROUPS.flatMap(({ place }) => (place ? [[place.x, place.z]] : []))
+  const all = [...talks, ...own]
+  all.forEach(([x, z], i) => {
+    for (const [otherX, otherZ] of all.slice(i + 1))
       assert.ok(Math.hypot(x - otherX, z - otherZ) > 2.5)
     assert.ok(isWalkable(x, z) && !isWater(x, z), `${x}, ${z}`)
   })
@@ -667,6 +723,30 @@ test('people walk and ride around the visitor in every street, on the ground', (
       for (const { x, z } of [...walkers, ...cyclists].filter(isHere))
         assert.ok(isOpen(x, z) && !isWater(x, z), `somebody at ${x}, ${z}`)
     })
+  }
+})
+
+test('it is busier in front of the Bijenkorf, on the Damrak and at the station', () => {
+  const count = (place, extra) => {
+    const random = createRandom(91)
+    const walkers = Array.from({ length: 44 + extra }, (_, i) =>
+      createWay('walkers', random, 1.2, i >= 44)
+    )
+    let sum = 0
+    for (let k = 0; k < 600; k++) {
+      moveCrowd('walkers', walkers, createEye(place), [], [], random, 1 / 30)
+      if (k % 100 === 99) sum += walkers.filter(person => gapOf(person, place) < 35).length / 6
+    }
+    return sum
+  }
+  for (const [x, z] of [
+    [45, 76],
+    [280, 85],
+    [610, 115]
+  ]) {
+    const place = { ...placeNear(x, z), turn: Math.PI / 2 }
+    const [before, after] = [count(place, 0), count(place, 32)]
+    assert.ok(after > before * 1.35, `${before} and ${after} people at ${x}, ${z}`)
   }
 })
 
@@ -917,4 +997,63 @@ test('a speed limit slows the bike down softly, and neither the pedals nor the s
   assert.ok(Math.abs(bike.speed - 1.5) < 1e-6, `${bike.speed} at the limit`)
   for (let i = 0; i < 20; i++) moveBike(bike, { throttle: 1 }, 0.1)
   assert.ok(bike.speed > 3, `${bike.speed} without a limit`)
+})
+
+test('the first flight goes from the station over the Damrak and the Dam to the house, and hits nothing', () => {
+  const desk = new Vector3(-0.6, 1.5, -2.5)
+  const flight = createFlight(desk)
+  const streets = new Set()
+  let last = -1
+  for (let second = 0; second <= DIVE_SECONDS - ZOOM_SECONDS; second += 0.02) {
+    const metres = flight.metresAt(second)
+    assert.ok(metres >= last, `the camera goes back after ${second} seconds`)
+    last = metres
+    const { x, y, z } = flight.pointAt(metres, new Vector3())
+    // Through the window, the camera is in the house
+    if (z < 0.6) continue
+    if (y < 45) {
+      assert.ok(isOpen(x, z), `a house at ${x}, ${z}`)
+      streets.add(nameAt(x, z)[0])
+    }
+    for (const [treeX, treeZ, , size] of places.trees)
+      assert.ok(y > 12 * size || Math.hypot(treeX - x, treeZ - z) > 4, `a tree at ${x}, ${z}`)
+    // Over the wires of the trams
+    if (isOnTrack(x, z)) assert.ok(y > 7, `a wire at ${x}, ${z}`)
+  }
+  assert.ok(flight.pointAt(last, new Vector3()).distanceTo(desk) < 1e-3)
+  const order = [...streets].filter(name => ['Damrak', 'Dam', 'Nieuwendijk'].includes(name))
+  assert.deepEqual(order, ['Damrak', 'Dam', 'Nieuwendijk'])
+})
+
+test('the Dam has no trees', () => {
+  const dam = LANDMARKS.find(({ name }) => name === 'Dam')
+  for (const [x, z] of places.trees) {
+    const [street] = streetsAt(x, z, 30, ({ name }) => name)
+    assert.ok(gapOf({ x, z }, dam) > 130 || street?.part.name !== 'Dam', `a tree at ${x}, ${z}`)
+  }
+})
+
+test('cables hold the wires over all tracks, and no mast stands in the way of a tram', () => {
+  const { lines, supports } = getCity()
+  for (const [x, z] of places.masts) assert.ok(!isOnTrack(x, z), `a mast at ${x}, ${z}`)
+  for (const points of lines)
+    for (let i = 0; i < points.length; i += 2) {
+      const [x, z] = [points[i], points[i + 1]]
+      if (!frame.isInside(x, z)) continue
+      const gap = Math.min(...supports.map(([a, b]) => Math.hypot(a - x, b - z)))
+      assert.ok(gap < 45, `no cable at ${x}, ${z}: ${gap}`)
+    }
+})
+
+test('a car sounds higher when it is faster, the traffic is louder close to it, and it is nearly silent when it stands', () => {
+  const volumes = [1, 5, 15, 39].map(metres => carVolume(metres, 5))
+  assert.deepEqual(
+    volumes,
+    [...volumes].sort((a, b) => b - a)
+  )
+  assert.equal(carVolume(41, 5), 0)
+  assert.ok(carVolume(3, 0) < carVolume(3, 5) / 5)
+  assert.ok(carRate(5) > carRate(0))
+  assert.ok(trafficVolume(10) > 1.5 * trafficVolume(100))
+  assert.ok(trafficVolume(500) > 0, 'a city is never silent')
 })

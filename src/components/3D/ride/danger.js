@@ -1,19 +1,24 @@
 import { obstacles } from './chase.js'
 import { hasBodyRoom } from './map.js'
 
-/** Slower than this, the bike frightens nobody. In metres per second. */
-const CALM = 3.5
+/** Slower than this, the bike frightens nobody who is not touched. In metres per second (23 km/h). */
+const CALM = 6.4
+/** A bike this close in front, at any speed above `CRAWL`, hits somebody. In metres. */
+const TOUCH = 0.6
+const CRAWL = 0.5
 
 /**
  * True when the bike comes straight to somebody at x, z. `speed` and `heading` are the way
  * of that person, for somebody who rides too.
  */
 export function isInDanger(bike, { x, z }, speed = 0, heading = 0) {
-  if (bike.speed < CALM) return false
+  if (bike.speed < CRAWL) return false
   const [sin, cos] = [Math.sin(bike.heading), Math.cos(bike.heading)]
   const along = (x - bike.x) * sin + (z - bike.z) * cos
   const side = (x - bike.x) * cos - (z - bike.z) * sin
   const closing = bike.speed - speed * Math.cos(heading - bike.heading)
+  if (Math.abs(side) < TOUCH && along > -0.2 && along < TOUCH && closing > 0.3) return true
+  if (bike.speed < CALM) return false
   return Math.abs(side) < 0.7 && along > 0 && closing > 1.5 && along < 1 + closing
 }
 

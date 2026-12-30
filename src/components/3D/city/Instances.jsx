@@ -2,15 +2,15 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Color, Object3D } from 'three'
 import { heightAt } from '../ride/map'
-import { bike } from '../ride/journey'
+import { journey } from '../ride/journey'
 
 const dummy = new Object3D()
 const color = new Color()
-/** Metres from the bike up to which the copies are drawn, and metres of the bike between two updates. */
+/** Metres from `journey.focus` up to which the copies are drawn, and metres that it moves between two updates. */
 const REACH = 125
 const STEP = 10
 
-/** Many copies of one mesh, only the ones near the bike. `places` are [x, z, turn, size, height above the street],
+/** Many copies of one mesh, only the ones near `journey.focus`. `places` are [x, z, turn, size, height above the street],
  * `moving` are more copies that change their place in each frame: { matrix, tint, isNear }.
  * `matrix` moves the part inside of its model. With `isOnSlope` it follows the slope of the bridges. */
 export function Instances({
@@ -57,14 +57,15 @@ export function Instances({
     if (tints && count) mesh.current.instanceColor.needsUpdate = true
   }
   const update = () => {
-    if (last.current && Math.hypot(last.current[0] - bike.x, last.current[1] - bike.z) < STEP) {
+    const { focus } = journey
+    if (last.current && Math.hypot(last.current[0] - focus.x, last.current[1] - focus.z) < STEP) {
       if (moving) updateMoving()
       return
     }
-    last.current = [bike.x, bike.z]
+    last.current = [focus.x, focus.z]
     let count = 0
     places.forEach(([x, z], i) => {
-      if (Math.hypot(x - bike.x, z - bike.z) > reach) return
+      if (Math.hypot(x - focus.x, z - focus.z) > reach) return
       mesh.current.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), count * 16)
       if (tints) mesh.current.setColorAt(count, color.set(tints[i % tints.length]))
       count++

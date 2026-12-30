@@ -151,6 +151,17 @@ export function CityMap({ tulips, onClose }) {
           3DBAG
         </a>{' '}
         by 3D geoinformation research group and 3DGI, CC BY 4.0, simplified.
+        <br />
+        Shops on Damrak and Dam: OpenStreetMap, logos from{' '}
+        <a
+          className="underline"
+          href="https://commons.wikimedia.org"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Wikimedia Commons
+        </a>
+        . Names and logos are trademarks of their owners. This site has no connection with them.
       </p>
     </Dialog>
   )

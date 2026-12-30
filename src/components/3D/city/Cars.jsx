@@ -10,7 +10,8 @@ import {
   sRGBEncoding
 } from 'three'
 import { obstacles } from '../ride/chase'
-import { bike, journey, shared } from '../ride/journey'
+import { bike, isOutside, journey, shared } from '../ride/journey'
+import { updateCars } from '../ride/sound'
 import { heightAt } from '../ride/map'
 import { Instances } from './Instances'
 import { createMesher } from './mesher'
@@ -543,7 +544,7 @@ function createPlatePicture(text) {
 const PLATES = { hatch: 'JR-314-D', small: '27-KBR-5', van: 'V-846-FX' }
 
 const dummy = new Object3D()
-/** Metres from the bike up to which the moving cars are drawn. */
+/** Metres from `journey.focus` up to which the moving cars are drawn. */
 const SIGHT = 130
 
 /** The cars that drive. Returns lists for `Instances`, one for each model. */
@@ -559,14 +560,14 @@ function useMovingCars() {
     for (const [i, car] of lists[2].entries()) car.tint = VAN_PAINTS[i % VAN_PAINTS.length]
     return [cars, lists]
   }, [])
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const step = shared.isStill ? 0 : Math.min(delta, 0.1)
     const { walkers, cyclists, trams } = obstacles
     moveCars(cars, [bike, ...walkers, ...cyclists], trams, journey.phase === 'ride', step)
     const near = []
     for (const car of cars) {
       const { x, z, turn, matrix } = car
-      car.isNear = Math.hypot(x - bike.x, z - bike.z) < SIGHT
+      car.isNear = Math.hypot(x - journey.focus.x, z - journey.focus.z) < SIGHT
       if (!car.isNear) continue
       near.push(...partsOf(car))
       const [dx, dz] = [Math.sin(turn) * 1.2, Math.cos(turn) * 1.2]
@@ -577,6 +578,8 @@ function useMovingCars() {
       matrix.copy(dummy.matrix)
     }
     obstacles.cars = near
+    // Cars that stand still for reduced motion are silent
+    if (step) updateCars(cars, camera, isOutside())
   })
   return lists
 }

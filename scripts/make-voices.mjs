@@ -1,9 +1,9 @@
 // Makes the voice files that do not exist yet: ELEVENLABS_API_KEY=... node scripts/make-voices.mjs
 // It needs ffmpeg, and an ElevenLabs plan that can use the voices of the library.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { allFiles } from '../src/components/3D/city/talks.js'
 
@@ -23,6 +23,7 @@ const unused = readdirSync(FOLDER, { recursive: true }).filter(
 if (unused.length)
   console.log(`No line uses these files, so you can delete them: ${unused.join(' ')}`)
 
+for (const { id } of files) mkdirSync(join(FOLDER, dirname(id)), { recursive: true })
 const folder = mkdtempSync(join(tmpdir(), 'voices-'))
 const jobs = files.filter(({ id }) => !existsSync(join(FOLDER, `${id}.mp3`)))
 const voices = [...new Set(jobs.map(({ voice }) => voice))]
@@ -41,11 +42,11 @@ try {
   rmSync(folder, { recursive: true, force: true })
 }
 
-async function make({ id, voice, language, text }) {
+async function make({ id, voice, language, text, isPhone }) {
   const answer = await speak(voice, { text, language_code: language })
   const source = join(folder, `${id.replace('/', '-')}.mp3`)
   writeFileSync(source, Buffer.from(await answer.arrayBuffer()))
-  level(source, join(FOLDER, `${id}.mp3`))
+  level(source, join(FOLDER, `${id}.mp3`), isPhone)
   made++
 }
 
@@ -72,17 +73,23 @@ async function speak(voice, body) {
   }
 }
 
-/** Cuts the silence at both ends, but not the soft first sound, and gives all files the same loudness. */
-function level(source, target) {
+/**
+ * Cuts the silence at both ends, but not the soft first sound, and gives all files the same loudness. A phone line has
+ * no low and no high tones. Its file repeats, so it ends with a pause.
+ */
+function level(source, target, isPhone) {
   const cut =
     'silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.08,areverse,' +
-    'silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.12,areverse'
+    'silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.12,areverse' +
+    (isPhone ? ',highpass=f=300,lowpass=f=3400' : '')
   const run = (...options) =>
     execFileSync('sh', ['-c', 'exec ffmpeg -hide_banner -y "$@" 2>&1', 'sh', ...options], {
       encoding: 'utf8'
     })
   const report = run('-i', source, '-af', `${cut},volumedetect`, '-f', 'null', '-')
   const gain = LEVEL - Number(report.match(/mean_volume: ([-\d.]+)/)[1])
-  const filter = `${cut},volume=${gain}dB,alimiter=limit=0.89:level=false`
+  const filter = `${cut},volume=${gain}dB,alimiter=limit=0.89:level=false${
+    isPhone ? ',apad=pad_dur=2' : ''
+  }`
   run('-i', source, '-af', filter, '-ac', '1', '-b:a', '48k', '-map_metadata', '-1', target)
 }

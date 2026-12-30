@@ -1,4 +1,4 @@
-/** The sounds of the ride are made here. Only the voices of the people and the trams are audio files. */
+/** The sounds of the ride are made here. Only the voices and the traffic are audio files. */
 let audio
 let output
 let wind, tyres, rain
@@ -18,7 +18,8 @@ export function startSound() {
     rain = createWind(true)
     rain.filter.type = 'highpass'
     rain.filter.frequency.value = 1500
-    loadTrams()
+    loadTraffic()
+    loadPhones()
     document.addEventListener('visibilitychange', () =>
       document.hidden ? audio.suspend() : audio.resume()
     )
@@ -31,8 +32,14 @@ export function muteSound(value) {
   output?.gain.setTargetAtTime(value ? 0 : 1, audio.currentTime, 0.05)
 }
 
-/** Endless noise through a filter: a soft city from far, and wind on a fast bike. `isBright` is the hiss of rain. */
-function createWind(isBright = false) {
+/** Reads an audio file. */
+const loadSound = path =>
+  fetch(path)
+    .then(answer => (answer.ok ? answer.arrayBuffer() : Promise.reject(answer.status)))
+    .then(data => audio.decodeAudioData(data))
+
+/** Endless noise. `isBright` is the hiss of rain. */
+function createNoise(isBright) {
   const length = audio.sampleRate * 3
   const buffer = audio.createBuffer(1, length, audio.sampleRate)
   const samples = buffer.getChannelData(0)
@@ -50,12 +57,17 @@ function createWind(isBright = false) {
   }
   const source = audio.createBufferSource()
   Object.assign(source, { buffer, loop: true, loopEnd: 3 - 0.25 })
+  source.start()
+  return source
+}
+
+/** Noise through a filter: a soft city from far, and wind on a fast bike. */
+function createWind(isBright = false) {
   const filter = audio.createBiquadFilter()
   filter.type = 'lowpass'
   const gain = audio.createGain()
   gain.gain.value = 0
-  source.connect(filter).connect(gain).connect(output)
-  source.start()
+  createNoise(isBright).connect(filter).connect(gain).connect(output)
   return { filter, gain }
 }
 
@@ -113,9 +125,7 @@ export function loadVoice(id) {
   if (!audio || voices.has(id)) return
   voices.set(id, null)
   if (voices.size > MAX_VOICES) voices.delete(voices.keys().next().value)
-  fetch(`/audio/talks/${id}.mp3`)
-    .then(answer => (answer.ok ? answer.arrayBuffer() : Promise.reject(answer.status)))
-    .then(data => audio.decodeAudioData(data))
+  loadSound(`/audio/talks/${id}.mp3`)
     .then(buffer => voices.has(id) && voices.set(id, { buffer, mouth: readMouth(buffer) }))
     // The words on the screen are still there without the voice
     .catch(() => {})
@@ -168,69 +178,169 @@ export function updateVoices({ matrixWorld: { elements: m } }) {
   }
 }
 
+/** A sound with a place: the way from `source` to the speakers. `thing` is what makes the sound now. */
+function createPlace(source) {
+  const gain = audio.createGain()
+  gain.gain.value = 0
+  const side = audio.createStereoPanner()
+  source.connect(gain).connect(side).connect(output)
+  return { gain, side, thing: null }
+}
+
+/**
+ * Gives the few `sounds` to the closest `things`. `placesOf` returns the places { x, z } of a thing, and the closest
+ * one counts. `volumeOf` gets the thing and the metres to it.
+ */
+function placeSounds(sounds, things, { matrixWorld: { elements: m } }, placesOf, volumeOf) {
+  const heard = things
+    .map(thing => {
+      const places = placesOf(thing).map(({ x, z }) => [x - m[12], z - m[14]])
+      const [x, z] = places.reduce((a, b) => (Math.hypot(...b) < Math.hypot(...a) ? b : a))
+      return { thing, x, z, metres: Math.hypot(x, z) }
+    })
+    .sort((a, b) => a.metres - b.metres)
+    .slice(0, sounds.length)
+  // A thing keeps its sound as long as it is one of the closest
+  const free = sounds.filter(sound => !heard.some(({ thing }) => thing === sound.thing))
+  const now = audio.currentTime
+  for (const { thing, x, z, metres } of heard) {
+    let sound = sounds.find(other => other.thing === thing)
+    if (!sound) {
+      sound = free.pop()
+      sound.thing = thing
+    }
+    sound.gain.gain.setTargetAtTime(volumeOf(thing, metres), now, 0.12)
+    sound.side.pan.setTargetAtTime((0.7 * (x * m[0] + z * m[2])) / (metres || 1), now, 0.12)
+  }
+  for (const sound of free) {
+    sound.thing = null
+    sound.gain.gain.setTargetAtTime(0, now, 0.12)
+  }
+}
+
+/** Half as loud at the distance `near`, and silent at `far`, in metres. */
+const fall = (metres, near, far) =>
+  (1 / (1 + (metres / near) ** 2)) * Math.min(1, Math.max(0, (3 * (far - metres)) / far))
+/** In the house, the street is this loud. */
+const INSIDE = 0.15
+
 /** This many of the closest trams make a sound. */
 const HEARD_TRAMS = 2
-/** Seconds of the loop in the file. The file has the start of the loop once more after its end. */
-const [TRAM_START, TRAM_LOOP] = [0.2, 11.5]
 /** A tram is half as loud at this distance, and nobody hears it at the other one, in metres. */
 const [TRAM_NEAR, TRAM_FAR] = [9, 90]
 const TRAM_VOLUME = 0.5
 let tramSounds = []
 
-/** Wheels on the rails and a bell, in an endless loop for each tram that somebody can hear. */
-function loadTrams() {
-  fetch('/audio/tram.mp3')
-    .then(answer => (answer.ok ? answer.arrayBuffer() : Promise.reject(answer.status)))
-    .then(data => audio.decodeAudioData(data))
-    .then(buffer => {
-      tramSounds = Array.from({ length: HEARD_TRAMS }, (_, i) => {
-        const source = audio.createBufferSource()
-        const loopEnd = TRAM_START + TRAM_LOOP
-        Object.assign(source, { buffer, loop: true, loopStart: TRAM_START, loopEnd })
-        const gain = audio.createGain()
-        gain.gain.value = 0
-        const side = audio.createStereoPanner()
-        source.connect(gain).connect(side).connect(output)
-        // Not the same bell at the same time
-        source.start(0, TRAM_START + (i * TRAM_LOOP) / HEARD_TRAMS)
-        return { gain, side, tram: null }
-      })
+/** Seconds of the loop in a file, from its start. The file has the start of the loop once more after its end. */
+const LOOP_START = 0.2
+const LOOPS = { tram: 11.5, traffic: 17.8, car: 17.8 }
+/** Some endless sources of one file, each at another place of the loop, so they are not the same. */
+const loadLoop = (name, count) =>
+  loadSound(`/audio/${name}.mp3`).then(buffer =>
+    Array.from({ length: count }, (_, i) => {
+      const source = audio.createBufferSource()
+      const loopEnd = LOOP_START + LOOPS[name]
+      Object.assign(source, { buffer, loop: true, loopStart: LOOP_START, loopEnd })
+      source.start(0, LOOP_START + (i * LOOPS[name]) / count)
+      return source
     })
-    // The trams also drive without their sound
+  )
+
+/** Wheels on the rails and a bell for each tram that somebody can hear, the closest cars, and all traffic from far. */
+function loadTraffic() {
+  // Everything also drives without its sound
+  loadLoop('tram', HEARD_TRAMS)
+    .then(sources => (tramSounds = sources.map(createPlace)))
+    .catch(() => {})
+  loadLoop('car', HEARD_CARS)
+    .then(sources => {
+      carSounds = sources.map(source => ({ ...createPlace(source), rate: source.playbackRate }))
+    })
+    .catch(() => {})
+  loadLoop('traffic', 1)
+    .then(([source]) => (traffic = createPlace(source)))
     .catch(() => {})
 }
 
 /** How loud a tram is, 0 to 1. `metres` is the distance to its closest car. A tram that waits only hums. */
-export function tramVolume(metres, speed) {
-  const near = 1 / (1 + (metres / TRAM_NEAR) ** 2)
-  const fade = Math.min(1, Math.max(0, (TRAM_FAR - metres) / 30))
-  return near * fade * (0.2 + 0.8 * Math.min(1, speed / 5))
-}
+export const tramVolume = (metres, speed) =>
+  fall(metres, TRAM_NEAR, TRAM_FAR) * (0.2 + 0.8 * Math.min(1, speed / 5))
 
 /** Call it every frame. `trams` have { cars: [{ x, z }], speed }. Their sound comes from their side. */
-export function updateTrams(trams, { matrixWorld: { elements: m } }, isOutside) {
+export function updateTrams(trams, camera, isOutside) {
   if (!tramSounds.length) return
-  const heard = trams
-    .map(tram => {
-      const places = tram.cars.map(({ x, z }) => [x - m[12], z - m[14]])
-      const [x, z] = places.reduce((a, b) => (Math.hypot(...b) < Math.hypot(...a) ? b : a))
-      return { tram, x, z, metres: Math.hypot(x, z) }
-    })
-    .sort((a, b) => a.metres - b.metres)
-    .slice(0, HEARD_TRAMS)
-  // A tram keeps its sound as long as it is one of the closest
-  const free = tramSounds.filter(sound => !heard.some(({ tram }) => tram === sound.tram))
-  const now = audio.currentTime
-  for (const { tram, x, z, metres } of heard) {
-    let sound = tramSounds.find(other => other.tram === tram)
-    if (!sound) {
-      sound = free.pop()
-      sound.tram = tram
-    }
-    const volume = TRAM_VOLUME * tramVolume(metres, tram.speed) * (isOutside ? 1 : 0.15)
-    sound.gain.gain.setTargetAtTime(volume, now, 0.12)
-    sound.side.pan.setTargetAtTime((0.7 * (x * m[0] + z * m[2])) / (metres || 1), now, 0.12)
+  const loud = TRAM_VOLUME * (isOutside ? 1 : INSIDE)
+  placeSounds(
+    ...[tramSounds, trams, camera, ({ cars }) => cars],
+    ({ speed }, metres) => loud * tramVolume(metres, speed)
+  )
+}
+
+/** This many of the closest cars make a sound, and the distances as for the trams. */
+const HEARD_CARS = 3
+const [CAR_NEAR, CAR_FAR] = [5, 40]
+const CAR_VOLUME = 0.6
+/** The noise of all streets, and the distances to the closest car as for the trams. A part of it is everywhere. */
+const TRAFFIC_VOLUME = 0.3
+const [TRAFFIC_NEAR, TRAFFIC_FAR, TRAFFIC_LEAST] = [25, 130, 0.3]
+let carSounds = []
+let traffic = null
+
+/** How loud a car is, 0 to 1. An electric car that stands still is nearly silent. */
+export const carVolume = (metres, speed) =>
+  fall(metres, CAR_NEAR, CAR_FAR) * (0.05 + 0.95 * Math.min(1, speed / 4))
+/** How fast the recording of a car plays. The tyres sound higher when the car is faster. */
+export const carRate = speed => 0.75 + 0.06 * Math.min(8, speed)
+/** How loud the noise of the traffic is, 0 to 1. `metres` is the distance to the closest car. */
+export const trafficVolume = metres =>
+  TRAFFIC_LEAST + (1 - TRAFFIC_LEAST) * fall(metres, TRAFFIC_NEAR, TRAFFIC_FAR)
+
+/** Call it every frame. `cars` have { x, z, speed }. */
+export function updateCars(cars, camera, isOutside) {
+  const part = isOutside ? 1 : INSIDE
+  if (traffic) {
+    const { elements: m } = camera.matrixWorld
+    const metres = Math.min(...cars.map(({ x, z }) => Math.hypot(x - m[12], z - m[14])))
+    const volume = TRAFFIC_VOLUME * part * trafficVolume(metres)
+    traffic.gain.gain.setTargetAtTime(volume, audio.currentTime, 0.6)
   }
+  if (!carSounds.length) return
+  placeSounds(
+    ...[carSounds, cars, camera, car => [car]],
+    ({ speed }, metres) => CAR_VOLUME * part * carVolume(metres, speed)
+  )
+  for (const { thing, rate } of carSounds)
+    if (thing) rate.setTargetAtTime(carRate(thing.speed), audio.currentTime, 0.2)
+}
+
+/** This many of the closest calls make a sound, one for each of `PHONES` in `talks.js`, and the distances as for the trams. */
+const HEARD_PHONES = 2
+const [PHONE_NEAR, PHONE_FAR] = [2.5, 14]
+const PHONE_VOLUME = 0.3
+let phoneSounds = []
+
+/** The voices at the other end of the calls. They repeat, and start at another place than each other. */
+function loadPhones() {
+  for (const i of Array(HEARD_PHONES).keys())
+    loadSound(`/audio/talks/phone/${i}.mp3`)
+      .then(buffer => {
+        const source = audio.createBufferSource()
+        Object.assign(source, { buffer, loop: true })
+        source.start(0, (i * buffer.duration) / HEARD_PHONES)
+        phoneSounds.push(createPlace(source))
+      })
+      // A call without the other end is also a call
+      .catch(() => {})
+}
+
+/** Call it every frame. `people` are { x, z } with a phone at the ear. The other end listens while they speak. */
+export function updatePhones(people, camera, isOutside) {
+  if (!phoneSounds.length) return
+  const loud = PHONE_VOLUME * (isOutside ? 1 : INSIDE)
+  const isSpeaking = person => [...speaking].some(voice => voice.person === person)
+  placeSounds(...[phoneSounds, people, camera, person => [person]], (person, metres) =>
+    isSpeaking(person) ? 0 : loud * fall(metres, PHONE_NEAR, PHONE_FAR)
+  )
 }
 
 /** Metres that the bike rolls between two clicks of the freewheel. */

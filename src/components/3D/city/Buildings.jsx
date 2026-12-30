@@ -22,8 +22,12 @@ const COLOR = `
     vec3 tiles = mix(vec3(0.2, 0.08, 0.05), vec3(0.085, 0.087, 0.095), step(0.5, pick));
     if (landmark > 0.5) tiles = vec3(0.045, 0.047, 0.052);
     float rows = smoothstep(0.3, 0.5, abs(fract(vPlace.y / 0.3) - 0.5)) * (1.0 - smoothstep(0.2, 0.6, fwidth(vPlace.y) / 0.3));
-    // The gardens in the middle of a block are only visible from the air
-    vec3 flatRoof = landmark > 0.5 ? vec3(0.12, 0.12, 0.123) : vec3(0.075, 0.1, 0.045);
+    // The middle of a block is only visible from the air: low roofs with gardens between them
+    vec2 part = vPlace.xz / vec2(11.0, 7.0);
+    float use = fract(sin(dot(floor(part), vec2(12.99, 78.23))) * 43758.5);
+    vec3 middle = use < 0.3 ? vec3(0.085, 0.11, 0.05) : use < 0.65 ? vec3(0.17, 0.095, 0.07) : vec3(0.15, 0.125, 0.105);
+    middle = mix(middle, vec3(0.16, 0.112, 0.078), smoothstep(0.35, 1.0, max(fwidth(part.x), fwidth(part.y))));
+    vec3 flatRoof = landmark > 0.5 ? vec3(0.12, 0.12, 0.123) : middle;
     diffuseColor.rgb = upright > 0.97 ? flatRoof * (0.85 + 0.3 * pick) : tiles * (1.0 - 0.3 * rows);
   } else {
     vec3 brick = HOUSE_COLORS[int(mod(floor(vSeed + 0.5), float(${COLORS.length})))];

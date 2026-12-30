@@ -489,9 +489,8 @@ function tintByVertex(material, mean, hue, stones, size, name) {
   material.customProgramCacheKey = () => `tint-by-vertex-${name}`
 }
 
-/** The first signs belong to the stops, in the same order. */
-export const SIGNS = [
-  ...Object.values(STOPS).map(({ label }) => label.toUpperCase()),
+/** Invented names, for the shops in the streets without real ones. */
+export const SHOP_NAMES = [
   'Bakkerij Jansen',
   'De Kaaskamer',
   'Fietsenmaker',
@@ -504,7 +503,13 @@ export const SIGNS = [
   'Galerie Noord',
   'De Wijnkelder',
   'Kapper',
-  'Haring & Zo',
+  'Haring & Zo'
+]
+
+/** The first signs belong to the stops, in the same order. */
+export const SIGNS = [
+  ...Object.values(STOPS).map(({ label }) => label.toUpperCase()),
+  ...SHOP_NAMES,
   'Amsterdam Centraal'
 ]
 
@@ -545,10 +550,14 @@ export function signUvs(name) {
   ]
 }
 
+/** Signs of the real businesses, see `realShops.js`. */
+const SHOP_SIGNS = '/city/shops.webp'
+
 let materials
 /** Materials of the city. All parts share them. */
 export function useCityMaterials() {
   const textures = useTexture(FILES)
+  const shops = useTexture(SHOP_SIGNS)
   return useMemo(() => {
     if (materials) return materials
     materials = {}
@@ -574,7 +583,14 @@ export function useCityMaterials() {
     })
     const plain = options =>
       new MeshStandardMaterial({ vertexColors: true, envMapIntensity: SKYLIGHT, ...options })
+    const lightBox = (map, options) =>
+      new MeshStandardMaterial({
+        ...{ map, emissiveMap: map, roughness: 0.6 },
+        ...{ emissive: new Color('#ffffff'), emissiveIntensity: 0.4 },
+        ...options
+      })
     const signs = createSigns()
+    Object.assign(shops, { encoding: sRGBEncoding, anisotropy: 8, needsUpdate: true })
     Object.assign(materials, {
       paint: addWeather(plain({ roughness: 0.55 }), 0.75),
       stone: addWeather(plain({ roughness: 0.85 })),
@@ -602,15 +618,12 @@ export function useCityMaterials() {
       rail: plain({ roughness: 0.2, metalness: 0.92 }),
       grass: plain({ roughness: 1 }),
       cloth: plain({ roughness: 0.95, side: DoubleSide }),
-      sign: new MeshStandardMaterial({
-        map: signs,
-        emissiveMap: signs,
-        roughness: 0.6,
-        emissive: new Color('#ffffff'),
-        emissiveIntensity: 0.4
-      })
+      sign: lightBox(signs),
+      // Darker, because the white signs of the brands lose their colours in the sun
+      shops: lightBox(shops, { color: '#b0b0b0', emissiveIntensity: 0.16 })
     })
     return materials
-  }, [textures])
+  }, [textures, shops])
 }
 useTexture.preload(FILES)
+useTexture.preload(SHOP_SIGNS)
