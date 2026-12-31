@@ -15,20 +15,18 @@ import {
   Uint8BufferAttribute,
   Vector2
 } from 'three'
+import { FIELDS, GLOBE } from '../geography'
 import { isHigh } from '../ride/journey'
+import { isTouchDevice } from '../../../loading'
 import { frame } from '../ride/map'
 import { useAround } from './cityData'
 import { createRandom } from './random'
-
-/** The city and its fields, seen from the air. It gives the dive one world from space to the front door. */
-export const FIELDS = 2500
-const PLANET = { radius: 8000, top: -12 }
 
 const [HALF_A, HALF_B] = frame.half.map(value => value + frame.margin)
 
 /** Height of the land. Under the real map it is flat, the land around it follows the globe. */
 export function landAt(x, z) {
-  const globe = PLANET.top + 7 - (PLANET.radius - Math.sqrt(PLANET.radius ** 2 - x * x - z * z))
+  const globe = GLOBE.top + 7 - (GLOBE.radius - Math.sqrt(GLOBE.radius ** 2 - x * x - z * z))
   const [a, b] = frame.toFrame(x, z)
   const away = Math.hypot(Math.max(0, Math.abs(a) - HALF_A), Math.max(0, Math.abs(b) - HALF_B))
   const t = Math.min(1, away / 900)
@@ -36,18 +34,28 @@ export function landAt(x, z) {
 }
 
 const COLORS = {
-  water: '#244644',
-  park: '#5f7f42',
-  yard: '#5f7040',
-  town: '#7d6c5f',
-  street: '#8f8074',
-  road: '#7f7a76',
-  rail: '#6d6560',
-  hedge: '#63804a',
-  fields: ['#8ba457', '#9bb062', '#a9b46a', '#93a85c', '#b9b377']
+  water: '#3d6f72',
+  park: '#7fa457',
+  yard: '#86905e',
+  town: '#a39484',
+  street: '#b7a999',
+  road: '#a39e99',
+  rail: '#8d8580',
+  hedge: '#86a867',
+  fields: ['#aac46c', '#bacd7a', '#c6d08a', '#b0c673', '#d3d495']
 }
-/** Pixels on each side of the picture of the land. */
-const PICTURE = 2048
+/** Pixels on each side of the picture of the land. Phones keep the smaller one. */
+const PICTURE = isTouchDevice ? 3072 : 4096
+/** The colour of the land of the globe around the city, as the land shader sees it (linear). */
+const GLOBE_LAND = 'vec3(0.62, 0.8, 0.36)'
+/** Metres from the office where the city starts to fade into the globe, and where it is gone. */
+const FADE = [FIELDS * 0.3, FIELDS]
+/** GLSL: 0 in the city, 1 where it has faded into the globe. `far` is the distance from the office. */
+const FADE_GLSL = `
+  float cityFade(float far, vec2 place) {
+    float edge = far + 420.0 * (noise(place * 0.0045) - 0.5) + 120.0 * (noise(place * 0.02) - 0.5);
+    return smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, edge);
+  }`
 /** Long and short side of a field, and the direction of its long side. */
 const FIELD = [150, 46]
 const FIELD_WAY = [0.92, 0.39]
@@ -111,7 +119,7 @@ function drawLand({ water, parks, streets, rails, blocks }) {
   const picture = new CanvasTexture(canvas)
   picture.encoding = sRGBEncoding
   picture.flipY = false
-  picture.anisotropy = 8
+  picture.anisotropy = 16
   return picture
 }
 
@@ -124,7 +132,7 @@ const NOISE = `
   }`
 
 function createLand(around) {
-  const geometry = new RingGeometry(0.1, FIELDS, 256, 96).rotateX(-Math.PI / 2)
+  const geometry = new RingGeometry(0.1, FIELDS, 384, 128).rotateX(-Math.PI / 2)
   const { position } = geometry.attributes
   for (let i = 0; i < position.count; i++)
     position.setY(i, landAt(position.getX(i), position.getZ(i)))
@@ -143,7 +151,8 @@ function createLand(around) {
         `#include <common>
         varying vec2 vPlace;
         uniform sampler2D uLand;
-        ${NOISE}`
+        ${NOISE}
+        ${FADE_GLSL}`
       )
       .replace(
         '#include <color_fragment>',
@@ -158,16 +167,19 @@ function createLand(around) {
         )}) discard;
         vec3 color = texture2D(uLand, vPlace / ${2 * FIELDS}.0 + 0.5).rgb;
         color *= 0.88 + 0.24 * noise(vPlace * 0.06);
-        // The fields end in patches, so the edge is not a circle
-        vec2 field = floor(vec2(
-          dot(vPlace, vec2(${FIELD_WAY})) / ${FIELD[0]}.0,
-          dot(vPlace, vec2(-${FIELD_WAY[1]}, ${FIELD_WAY[0]})) / ${FIELD[1]}.0
-        ));
-        float far = length(vPlace);
-        float patches = far + 260.0 * (hash(field + 9.0) - 0.5) + 500.0 * (noise(vPlace * 0.004) - 0.5);
-        diffuseColor = vec4(color, (1.0 - smoothstep(2080.0, 2120.0, patches)) * (1.0 - smoothstep(${
-          FIELDS * 0.9
-        }.0, ${FIELDS}.0, far)));`
+        // Further out the city turns into the light land of the globe, and fades into it slowly
+        float gone = cityFade(length(vPlace), vPlace);
+        vec3 shown = mix(color * 1.12, ${GLOBE_LAND} * (0.9 + 0.2 * noise(vPlace * 0.01)), smoothstep(0.0, 0.85, gone) * 0.75);
+        diffuseColor = vec4(shown, 1.0 - gone);`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        // The lamps of the streets. The town is grey in the picture, and the fields are not.
+        float isTown = smoothstep(0.075, 0.035, max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b)));
+        vec2 lampCell = floor(vPlace / 9.0);
+        float lampAt = step(0.72, hash(lampCell)) * smoothstep(0.5, 0.1, length(fract(vPlace / 9.0) - 0.5));
+        totalEmissiveRadiance += uSkyLight.w * isTown * vec3(1.0, 0.5, 0.17) * (0.035 + 0.55 * lampAt);`
       )
   }
   return [geometry, material]
@@ -225,32 +237,47 @@ function buildBlocks(blocks) {
 
 /** Roofs of single houses, painted on the flat top of a block: each has its own tiles, a light and a dark side. */
 function createRoofs() {
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
+  const material = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.9,
+    transparent: true
+  })
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec2 roof; varying vec2 vRoof; varying float vTop;'
+        '#include <common>\nattribute vec2 roof; varying vec2 vRoof; varying float vTop; varying vec2 vPlace;'
       )
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoof = roof; vTop = normal.y;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvRoof = roof; vTop = normal.y; vPlace = position.xz;'
+      )
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec2 vRoof; varying float vTop;
-        ${NOISE}`
+        varying vec2 vRoof; varying float vTop; varying vec2 vPlace;
+        ${NOISE}
+        ${FADE_GLSL}`
       )
       .replace(
         '#include <color_fragment>',
         `if (vTop > 0.5) {
           vec2 house = vRoof / vec2(6.5, 12.0);
           float tone = hash(floor(house));
-          vec3 tiles = tone < 0.4 ? vec3(0.2, 0.085, 0.055) : tone < 0.7 ? vec3(0.13, 0.075, 0.06) : tone < 0.88 ? vec3(0.085, 0.08, 0.085) : vec3(0.27, 0.23, 0.18);
+          vec3 tiles = tone < 0.4 ? vec3(0.34, 0.15, 0.1) : tone < 0.7 ? vec3(0.24, 0.14, 0.11) : tone < 0.88 ? vec3(0.17, 0.16, 0.17) : vec3(0.4, 0.34, 0.27);
           // From far away a house is smaller than a pixel, and only the mean colour is left
           float detail = 1.0 - smoothstep(0.35, 1.0, max(fwidth(house.x), fwidth(house.y)));
           tiles *= fract(house.x) < 0.5 ? 1.2 : 0.8;
-          diffuseColor.rgb = mix(vec3(0.165, 0.1, 0.075), tiles, detail);
-        } else diffuseColor.rgb *= vColor;`
+          diffuseColor.rgb = mix(vec3(0.27, 0.165, 0.12), tiles, detail);
+        } else diffuseColor.rgb *= vColor * 1.3;
+        float gone = cityFade(length(vPlace), vPlace);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ${GLOBE_LAND}, smoothstep(0.0, 0.85, gone) * 0.75);
+        diffuseColor.a = 1.0 - gone;`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\nif (vTop < 0.5) totalEmissiveRadiance += uSkyLight.w * vec3(0.16, 0.085, 0.035);'
       )
   }
   return material
@@ -272,6 +299,7 @@ function plantTrees(places) {
   return mesh
 }
 
+/** The city and its fields, seen from the air. It gives the dive one world from space to the front door. */
 export function FarCity() {
   const city = useRef()
   const around = useAround()

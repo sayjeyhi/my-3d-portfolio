@@ -29,8 +29,8 @@ const holdWithKeys = (isDown, set) => {
   }
 }
 
-/** Presses a key of the bike while a finger is on the button. */
-function Hold({ name, label, className, children }) {
+/** Presses a key of the walk or of the bike while a finger is on the button. */
+export function Hold({ name, label, className, children }) {
   const [isDown, setIsDown] = useState(false)
   // The button can go away while a finger is on it
   useEffect(() => () => press(name, false), [name])
@@ -89,7 +89,7 @@ const STICK = 128
 const KNOB = 56
 const DEAD = 0.12
 const strength = value => (Math.abs(value) < DEAD ? 0 : value)
-function Stick() {
+export function Stick() {
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const move = event => {
     const { left, top, width } = event.currentTarget.getBoundingClientRect()

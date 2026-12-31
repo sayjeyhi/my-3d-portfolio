@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import {
+  Color,
   DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -11,8 +12,13 @@ import {
 import { Water as MirrorWater } from 'three/examples/jsm/objects/Water.js'
 import { frame, getCity, WATER_Y } from '../ride/map'
 import { bike } from '../ride/journey'
-import { SUN } from '../Sky'
+import { SUN } from '../ride/daylight'
+import { skyLight } from './lightMap'
 import { createRandom } from './random'
+
+const [SUN_COLOR, WATER_COLOR] = ['#8a8577', '#1f3a2e'].map(hex => new Color(hex))
+/** Colour of the sky in the water without a mirror image. */
+const SKY = [30, 36, 37]
 
 /** Normal map of small waves that repeats without a seam. */
 function createWaves() {
@@ -60,9 +66,9 @@ export function Water({ mirror }) {
       textureWidth: 1024,
       textureHeight: 512,
       waterNormals: createWaves(),
-      sunDirection: SUN.clone(),
-      sunColor: '#8a8577',
-      waterColor: '#1f3a2e',
+      sunDirection: new Vector3(...SUN),
+      sunColor: SUN_COLOR,
+      waterColor: WATER_COLOR,
       distortionScale: 0.4,
       fog: true
     })
@@ -73,7 +79,7 @@ export function Water({ mirror }) {
     const eye = new Vector3()
     const { mirrorSampler } = mesh.material.uniforms
     const mirrorImage = mirrorSampler.value
-    const sky = new DataTexture(new Uint8Array([30, 36, 37, 255]), 1, 1)
+    const sky = new DataTexture(new Uint8Array([...SKY, 255]), 1, 1)
     sky.needsUpdate = true
     // The first mirror image prepares the materials. In the middle of the dive that would stop the picture.
     let isPrepared = false
@@ -82,6 +88,19 @@ export function Water({ mirror }) {
       const isLow = eye.setFromMatrixPosition(camera.matrixWorld).y < 60
       const isMirror = mesh.userData.mirror && (!isPrepared || (isLow && mesh.userData.isClose))
       mirrorSampler.value = isMirror ? mirrorImage : sky
+      // The water has its own shader, so the light of the day comes in here
+      const { x, y, z } = skyLight
+      const day = [x, y, z]
+      const { sunColor, waterColor } = mesh.material.uniforms
+      for (const [uniform, color] of [
+        [sunColor, SUN_COLOR],
+        [waterColor, WATER_COLOR]
+      ])
+        uniform.value.setRGB(color.r * x, color.g * y, color.b * z)
+      if (!isMirror) {
+        SKY.forEach((value, i) => (sky.image.data[i] = value * Math.sqrt(day[i])))
+        sky.needsUpdate = true
+      }
       if (isMirror) {
         render(gl, scene, camera)
         isPrepared = true

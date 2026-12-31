@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useTexture } from '@react-three/drei/core/useTexture'
 import { useSetAtom } from 'jotai'
@@ -14,13 +14,15 @@ import {
 } from 'three'
 import { captionAtom, repliesAtom } from '@/atoms/ride'
 import { isTouchDevice } from '@/loading'
-import { heightAt } from '../ride/map'
+import { hasBodyRoom, heightAt, isWalkable } from '../ride/map'
 import { obstacles } from '../ride/chase'
 import { bike as rider, isOutside, journey, shared, weather } from '../ride/journey'
 import { addNearMiss } from '../ride/nearMiss'
+import { settings } from '../ride/settings'
 import { escapeFrom, isInDanger } from '../ride/danger'
+import { closeTo, pushAside, stepTo } from '../ride/solids'
 import { hushVoices, loadVoice, playVoice, updatePhones, updateVoices } from '../ride/sound'
-import { buildStreetBike, FOOT_LEAN } from '../Bicycle'
+import { addBikeLights, buildStreetBike, FOOT_LEAN } from '../Bicycle'
 import {
   createFigure,
   FIGURE_FILES,
@@ -32,11 +34,15 @@ import {
 } from './figures'
 import { cabins, placePassengers } from './cabins'
 import { createWay, moveCrowd, REACH, RUN_SPEED } from './crowd'
+import { setMovingLights } from './lights'
+import { addGlow } from './materials'
 import { createRandom } from './random'
 import { CALLERS, captionOf, GROUPS, PEOPLE, replyOf, RIDERS, talkId, WALKERS } from './talks'
 import { REPLIES, TALK_REPLIES } from './replies'
 import { languageOf } from './language'
 import { chat } from '../ride/chat'
+import { hero, visit } from '../ride/visit'
+import { drive } from '../ride/drive'
 import { chooseLine, createMemory, FRIGHT } from './speech'
 
 /** Colours that change the clothes, so the same person does not come back in the same coat. */
@@ -75,7 +81,7 @@ function createBikeMaterial() {
         '#include <begin_vertex>\ntransformed.yz = aSpin.xy + spin(transformed.yz - aSpin.xy);'
       )
   }
-  return material
+  return addGlow(material)
 }
 
 /** Somebody who walks or rides through the streets around the visitor. */
@@ -208,6 +214,9 @@ function createGroups(talks) {
         /** null, or 'run' from the bike to `goal`, 'wait' there, and 'back' to the group. */
         escape: null,
         goal: null,
+        /** Direction of the last step, and seconds of the way to `goal`. */
+        way: 0,
+        tried: 0,
         waitUntil: 0,
         clip: size > 1 ? (k ? 'listen' : 'talk') : 'phone',
         radius: 0.35
@@ -258,6 +267,9 @@ const LEFT = 22
 /** Farther than this, the visitor cannot answer. Seconds in which the visitor can pick an answer. */
 const CHAT = 8
 const CHAT_SECONDS = 10
+/** Where the visitor is now, on the bike or on foot: the people look there, and speak to it. */
+const me = { x: 0, z: 0, speed: 0, heading: 0 }
+
 /** The visitor, as somebody who speaks. */
 const visitor = { x: 0, z: 0, mouth: [0, 0] }
 /** Length of a line without a voice, and the time between two lines. */
@@ -384,30 +396,35 @@ function face(person, heading, step) {
   return (person.facing += turn * Math.min(1, 9 * step))
 }
 
-/** Somebody of a group runs away, waits until the bike is gone, and walks back. */
-function runAway(figures, person, size, now, step) {
+/** Seconds after which somebody who cannot come back to the group stays where they are. */
+const RETURN_SECONDS = 12
+
+/** Somebody of a group runs away, waits until the bike is gone, and walks back. `near` are the people who can be in the way. */
+function runAway(figures, person, size, near, now, step) {
   const { clips } = figures[person.figure]
   const clip = clips[person.clip]
   if (person.escape === 'wait') {
     person.part = (person.part + step / clip.seconds) % 1
-    const gap = Math.hypot(rider.x - person.home[0], rider.z - person.home[1])
-    const isGone = gap > 2.5 || Math.abs(rider.speed) < 1
+    const gap = Math.hypot(me.x - person.home[0], me.z - person.home[1])
+    const isGone = gap > 2.5 || Math.abs(me.speed) < 1
     if (now < person.waitUntil || !isGone) return
-    Object.assign(person, { escape: 'back', goal: person.home })
+    Object.assign(person, { escape: 'back', goal: person.home, tried: 0 })
     changeClip(figures, person, 'walk')
     return
   }
-  const [dx, dz] = [person.goal[0] - person.x, person.goal[1] - person.z]
-  const left = Math.hypot(dx, dz)
-  const move = Math.min(left, (person.escape === 'run' ? RUN_SPEED : RETURN_SPEED) * step)
+  const { x, z } = person
+  const isRunning = person.escape === 'run'
+  const traffic = closeTo(person, [...obstacles.trams, ...obstacles.cars], 12)
+  const solids = [...traffic, ...closeTo(person, obstacles.fixed, 3)]
+  const length = (isRunning ? RUN_SPEED : RETURN_SPEED) * step
+  const move = stepTo(person, person.goal, length, { isOpen: hasBodyRoom, solids, people: near })
   person.part = (person.part + move / (clip.stride * person.size)) % 1
-  if (left > 0.03) {
-    person.x += (dx / left) * move
-    person.z += (dz / left) * move
-    return
-  }
-  if (person.escape === 'run')
-    Object.assign(person, { escape: 'wait', waitUntil: now + 2.5, interest: 4 })
+  if (move) person.way = Math.atan2(person.x - x, person.z - z)
+  const isThere = Math.hypot(person.goal[0] - person.x, person.goal[1] - person.z) < 0.04
+  person.tried += step
+  // Somebody who is on the way back waits until the way is free again
+  if (!isThere && (move || !isRunning) && person.tried < RETURN_SECONDS) return
+  if (isRunning) Object.assign(person, { escape: 'wait', waitUntil: now + 2.5, interest: 4 })
   else person.escape = null
   changeClip(figures, person, person.escape || size > 1 ? 'listen' : 'phone')
 }
@@ -423,7 +440,7 @@ const isInView = ({ x, z, ground = 0 }, camera) =>
 /** Turns the head to the visitor while the person is interested. */
 function lookAround(person, heading, step) {
   person.interest = Math.max(0, person.interest - step)
-  const wanted = Math.atan2(rider.x - person.x, rider.z - person.z) - heading
+  const wanted = Math.atan2(me.x - person.x, me.z - person.z) - heading
   const angle = MathUtils.euclideanModulo(wanted + Math.PI, Math.PI * 2) - Math.PI
   const goal = person.interest > 0 && Math.abs(angle) < 1.9 ? MathUtils.clamp(angle, -1.1, 1.1) : 0
   person.look += (goal - person.look) * Math.min(1, 5 * step)
@@ -474,10 +491,53 @@ export function People({ talks }) {
     Object.assign(obstacles, { walkers, cyclists, talkers })
   }, [groups])
 
+  useEffect(
+    () =>
+      setMovingLights('cyclists', add => {
+        for (const { x, z, turn, ground = 0 } of cyclists) addBikeLights(add, x, ground, z, turn)
+      }),
+    [cyclists]
+  )
+
+  /** The visitor: on foot, or on the bike when it rides. The view from the eyes has no body. */
+  function drawVisitor(step, camera, isRiding) {
+    if (journey.phase === 'walk' || (isRiding && (journey.isFirstPerson || drive.isOn))) return
+    const wanted = isRiding
+      ? rider.foot > 0.5 && Math.abs(rider.speed) < 0.4
+        ? 'wait'
+        : 'ride'
+      : hero.want
+    if (hero.clip !== wanted) changeClip(figures, hero, wanted, hero.part)
+    const clip = figures[hero.figure].clips[wanted]
+    if (isRiding) hero.part = MathUtils.euclideanModulo(rider.crank / (Math.PI * 2), 1)
+    else if (clip.stride) hero.part = (hero.part + hero.moved / (clip.stride * hero.size)) % 1
+    else if (clip.seconds) hero.part = (hero.part + step / clip.seconds) % 1
+    hero.rest = Math.max(0, hero.rest - step / BLEND_SECONDS)
+    if (isRiding && visit.rider) {
+      dummy.position.copy(visit.rider.position)
+      dummy.rotation.copy(visit.rider.rotation)
+    } else {
+      dummy.position.set(hero.x, hero.y, hero.z)
+      dummy.rotation.set(0, hero.heading, 0)
+    }
+    dummy.scale.setScalar(hero.size)
+    dummy.updateMatrix()
+    draw(
+      figures,
+      hero,
+      Math.hypot(dummy.position.x - camera.position.x, dummy.position.z - camera.position.z)
+    )
+  }
+
   useFrame(({ camera, clock }, delta) => {
     const step = shared.isStill ? 0 : Math.min(delta, 0.1)
     const now = clock.elapsedTime
     const isRiding = journey.phase === 'ride'
+    // The visitor on foot in the street speaks with the people, as on the bike
+    const isOut = isRiding || (journey.phase === 'street' && !hero.inside)
+    const who = isRiding ? rider : hero
+    Object.assign(me, { x: who.x, z: who.z, speed: who.speed, heading: who.heading })
+    const canTalk = settings.isTalkAllowed
     const isRinging = journey.bell !== speech.current.bell
     speech.current.bell = journey.bell
     const finish = () => {
@@ -536,7 +596,8 @@ export function People({ talks }) {
      */
     const shout = (person, first, last) => {
       person.interest = 3
-      if (now < person.calmAt || speech.current.isShout || !isInView(person, camera)) return
+      if (!canTalk || now < person.calmAt || speech.current.isShout) return
+      if (!isInView(person, camera)) return
       person.calmAt = now + 6
       hushVoices()
       // A group has one language, somebody who passes has their own
@@ -546,6 +607,11 @@ export function People({ talks }) {
       speech.current.isShout = true
     }
     updateVoices(camera)
+    if (!canTalk && speech.current.text) {
+      hushVoices()
+      finish()
+      setCaption(null)
+    }
     if (speech.current.mute)
       // Without the voice, the mouth moves in the rhythm of a sentence
       speech.current.mute.mouth = [Math.abs(Math.sin(now * 9.1) * Math.sin(now * 5.3 + 1)), 0]
@@ -553,15 +619,16 @@ export function People({ talks }) {
       finish()
       setCaption(null)
     }
-    Object.assign(visitor, { x: rider.x, z: rider.z })
+    Object.assign(visitor, { x: me.x, z: me.z })
     const { offer } = speech.current
     if (offer) {
       const { group, person, id, options } = offer
       const isGone =
-        !isRiding ||
+        !isOut ||
+        !canTalk ||
         speech.current.isShout ||
         group.people.some(({ escape }) => escape) ||
-        Math.hypot(person.x - rider.x, person.z - rider.z) > CHAT
+        Math.hypot(person.x - me.x, person.z - me.z) > CHAT
       if (offer.choice === null && chat.choice !== null) {
         offer.choice = chat.choice
         chat.partner = person
@@ -605,6 +672,8 @@ export function People({ talks }) {
       return true
     }
 
+    drawVisitor(step, camera, isRiding)
+
     for (const person of walkers)
       if (isRiding && step > 0 && isInDanger(rider, person)) {
         if (!(person.flight > 0)) {
@@ -616,14 +685,17 @@ export function People({ talks }) {
         shout(person, ...SCARED)
       }
     const eye = {
-      ...{ x: rider.x, z: rider.z, turn: rider.heading, speed: rider.speed },
+      ...{ x: me.x, z: me.z, turn: me.heading, speed: me.speed },
       isVisible: (x, z) => isInView({ x, z, ground: 0 }, camera)
     }
-    // Until the visitor rides, walkers keep the way from the door to the bike free
-    const doorWay = isRiding ? [] : DOOR_WAY
+    // While Jafar walks from the door to the bike, walkers keep that way free. On foot the visitor walks anywhere,
+    // and a closed doorway would trap the people who walk along the house.
+    const doorWay = journey.phase === 'walk' ? DOOR_WAY : []
     const traffic = [...obstacles.trams, ...obstacles.cars]
+    // The visitor on foot is somebody too: the people of the street keep away from the body
+    const onFoot = isRiding || hero.inside ? [] : [{ x: hero.x, z: hero.z, space: 0.9, room: 0.9 }]
     const talkers = groups.filter(({ isClose }) => isClose).flatMap(({ people }) => people)
-    moveCrowd('walkers', walkers, eye, [cyclists, talkers, doorWay], traffic, random, step)
+    moveCrowd('walkers', walkers, eye, [cyclists, talkers, doorWay, onFoot], traffic, random, step)
     for (const person of walkers) {
       const { clips } = figures[person.figure]
       if (person.usual && person.flight <= 0) {
@@ -633,9 +705,9 @@ export function People({ talks }) {
       const move = person.length ?? 0
       person.part = (person.part + move / (clips[person.clip].stride * person.size)) % 1
       show(person, face(person, person.turn, step))
-      const gap = Math.hypot(person.x - rider.x, person.z - rider.z)
+      const gap = Math.hypot(person.x - me.x, person.z - me.z)
       if (isRiding && isRinging && gap < 14) person.interest = 2.5
-      if (isRiding && gap < LOAD_OWN) loadOwn(person, person.language)
+      if (isOut && gap < LOAD_OWN) loadOwn(person, person.language)
       if (isRiding && gap < 0.85 && Math.abs(rider.speed) > 4 && now > person.missed) {
         addNearMiss(gap - 0.55, now)
         person.missed = now + 3
@@ -652,7 +724,7 @@ export function People({ talks }) {
       person.scared = Math.max(0, person.scared - step)
       person.limit = person.scared > 0 ? 0.4 : 1
     }
-    moveCrowd('cyclists', cyclists, eye, [walkers, talkers], traffic, random, step)
+    moveCrowd('cyclists', cyclists, eye, [walkers, talkers, onFoot], traffic, random, step)
     for (const person of cyclists) {
       person.part = (person.part + ((person.length ?? 0) * 1.25) / (Math.PI * 2)) % 1
       // A cyclist who stops puts a foot on the street. The pedals stay where they are.
@@ -668,7 +740,7 @@ export function People({ talks }) {
 
     for (const person of passengers) {
       // The trams moved before the people, so nobody slides through the seats
-      const { x, y, z, turn } = cabins[person.car]
+      const { x, y, z, turn, slope } = cabins[person.car]
       const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
       person.x = x + person.place[0] * cos + person.place[1] * sin
       person.z = z - person.place[0] * sin + person.place[1] * cos
@@ -678,7 +750,7 @@ export function People({ talks }) {
       if (person.isCurious && distance < 12) person.interest = 0.6
       lookAround(person, heading, step)
       person.part = (person.part + step / figures[person.figure].clips[person.clip].seconds) % 1
-      dummy.position.set(person.x, y, person.z)
+      dummy.position.set(person.x, y + person.place[0] * slope, person.z)
       dummy.rotation.set(0, heading, 0)
       dummy.scale.setScalar(person.size)
       dummy.updateMatrix()
@@ -686,6 +758,7 @@ export function People({ talks }) {
     }
 
     let closest = null
+    const crowd = [...walkers, ...cyclists, ...talkers]
     for (const group of groups) {
       const { people } = group
       const { focus } = journey
@@ -709,7 +782,7 @@ export function People({ talks }) {
           if (person.escape === 'run') continue
           person.goal = escapeFrom(rider, person.x, person.z, taken)
           taken.push(person.goal)
-          person.escape = 'run'
+          Object.assign(person, { escape: 'run', way: person.facing ?? person.heading, tried: 0 })
           changeClip(figures, person, 'run')
         }
         shout(
@@ -722,7 +795,10 @@ export function People({ talks }) {
       const isAway = people.some(person => person.escape)
       if (isAway) {
         for (const person of people)
-          if (person.escape) runAway(figures, person, people.length, now, step)
+          if (person.escape) {
+            runAway(figures, person, people.length, closeTo(person, crowd, 2), now, step)
+            pushAside(person, closeTo(person, traffic, 6), isWalkable, step)
+          }
         if (people.every(person => !person.escape)) group.quietUntil = now + 3
       }
       const teller = people[group.speaker]
@@ -730,20 +806,20 @@ export function People({ talks }) {
       group.time += step
       // While the visitor hears the group, the lines decide who speaks
       if (people.length > 1 && !isAway && now > group.heardUntil) {
-        if (distance < SILENT) {
+        if (distance < SILENT && canTalk) {
           if (teller.clip !== 'listen') changeClip(figures, teller, 'listen')
         } else if (group.time > clip.seconds * 0.9)
           giveWord(figures, group, (group.speaker + 1) % people.length)
       }
       if (distance > LOAD + 8) group.language = null
-      else if (isRiding && distance < LOAD) {
+      else if (isOut && distance < LOAD) {
         const { id, talk, talks } = group
         group.language ??= languageOf(speech.current.visits++)
         const language = group.ownLanguage ?? group.language
         talks[talk].forEach((_, line) => loadVoice(`${language}/${talkId(id, talk, line)}`))
         if (!talk && TALK_REPLIES[id]) loadReplies(talkId(id, talk), TALK_REPLIES[id].options)
       }
-      if (isRiding && distance < LOAD_OWN)
+      if (isOut && distance < LOAD_OWN)
         for (const person of people) {
           const { line, options } = REPLIES[person.name]
           loadOwn(person, group.language)
@@ -755,15 +831,15 @@ export function People({ talks }) {
       for (const person of people) {
         const { seconds } = figures[person.figure].clips[person.clip]
         if (!person.escape) person.part = (person.part + step / seconds) % 1
-        if (isRiding && (distance < 4 || (isRinging && distance < 14)))
+        if (isOut && (distance < 4 || (isRinging && distance < 14)))
           person.interest = Math.max(person.interest, 0.6)
         const heading =
           person.escape === 'wait' ||
           person === speech.current.greeter ||
           person === speech.current.offer?.person
-            ? Math.atan2(rider.x - person.x, rider.z - person.z)
+            ? Math.atan2(me.x - person.x, me.z - person.z)
             : person.escape
-            ? Math.atan2(person.goal[0] - person.x, person.goal[1] - person.z)
+            ? person.way
             : person.heading
         show(person, face(person, heading, step))
       }
@@ -776,7 +852,7 @@ export function People({ talks }) {
       if (isSeen && (!closest || distance < closest.distance))
         closest = { group, distance, isGreeting }
     }
-    if (isRiding && closest && !speech.current.text && !speech.current.offer) {
+    if (isOut && canTalk && closest && !speech.current.text && !speech.current.offer) {
       const { group, isGreeting } = closest
       const { people } = group
       if (isGreeting) {
@@ -822,7 +898,13 @@ export function People({ talks }) {
     }
 
     // People who stand still for reduced motion have no call
-    if (step) updatePhones(everybody.filter(isOnPhone), camera, isOutside())
+    if (step)
+      updatePhones(
+        canTalk ? everybody.filter(isOnPhone) : [],
+        camera,
+        isOutside(),
+        ({ figure }) => FIGURES[figure][1]
+      )
 
     for (const { meshes } of figures)
       for (const mesh of meshes) {

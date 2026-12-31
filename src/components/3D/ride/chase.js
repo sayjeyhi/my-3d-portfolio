@@ -14,10 +14,10 @@ const CART = { radius: 0.65, offsets: [-0.95, -0.35, 0.25] }
 export const obstacles = { fixed: [], walkers: [], cyclists: [], trams: [], cars: [] }
 
 /** True when a move of the bike would go into a tram or a car. A move away from it is possible. */
-export const hitsTram = (from, to) =>
+export const hitsTram = (from, to, margin = 0.5) =>
   [...obstacles.trams, ...obstacles.cars].some(({ x, z, radius }) => {
     const gap = Math.hypot(to.x - x, to.z - z)
-    return gap < radius + 0.5 && gap < Math.hypot(from.x - x, from.z - z)
+    return gap < radius + margin && gap < Math.hypot(from.x - x, from.z - z)
   })
 
 /** Remembers the objects of the streets. `places` has lists of [x, z, turn, size]. */

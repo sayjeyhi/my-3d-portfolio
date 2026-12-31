@@ -5,11 +5,17 @@ import { createBike } from './physics'
 import { playBell } from './sound'
 import * as map from './map'
 import { cityUniforms } from './uniforms'
+import { settings } from './settings'
 import { createWeather } from './weather'
+import { hero, nearTarget, placeBeside, resetVisit, visit } from './visit'
+import { CAR_BESIDE, drive, MIX, startSpot } from './drive'
+import { moveParked, parking } from './parking'
+import { reportTheft } from './theft'
 
 /**
  * State of the visit. The director writes it once per frame, all other parts read it.
- * Phases: 'dive' from the globe to the desk, 'walk' from the desk to the bike, 'ride' through the city.
+ * Phases: 'dive' from the globe to the street in front of the office, 'street' the visitor walks there, 'visit' the
+ * visitor is in the office, 'walk' from the desk to the bike (the view of Jafar, from the menu), 'ride' through the city.
  */
 export const journey = {
   phase: 'dive',
@@ -47,17 +53,28 @@ export const journey = {
   bell: 0,
   /** Counts the restarts. The director empties the crate when it changes. */
   restarts: 0,
-  /** Blur of the picture, 0 to 1: at all corners, and behind a dialogue at the bottom right. */
-  blur: { corners: 0, dialogue: 0 },
+  /** Blur of the picture, 0 to 1: at all corners, behind a dialogue at the bottom right, and at the edges in fast riding. */
+  blur: { corners: 0, dialogue: 0, speed: 0 },
   /** Black screen between two places, 0 to 1. */
   veil: 0,
   travel: null
 }
 
 /** False in the house, where the sounds of the street are soft. */
-export const isOutside = () => journey.phase === 'ride' || journey.walk > 0.7
+export const isOutside = () => {
+  if (journey.phase === 'visit') return hero.z > -0.25
+  if (journey.phase === 'street') return true
+  return journey.phase === 'ride' || journey.walk > 0.7
+}
 
 export const bike = createBike(START)
+
+/** Where the visitor is, on foot or on the bike. `view` is the direction that is up on the small map. */
+export const whereabouts = () => {
+  const isOnFoot = journey.phase === 'street'
+  const { x, z, heading } = isOnFoot ? hero : bike
+  return { x, z, heading, view: isOnFoot ? visit.yaw : heading, isOnFoot }
+}
 export const weather = createWeather()
 
 /** Uniforms that all custom shaders share. One write per frame updates every material. */
@@ -71,6 +88,7 @@ export const shared = {
 
 export function resetBike(place = START) {
   Object.assign(bike, createBike(place), { ridden: bike.ridden, crank: bike.crank })
+  visit.parked = { x: bike.x, z: bike.z }
 }
 
 /** People hear the bell and make place. */
@@ -107,12 +125,94 @@ export function goToStart(onArrive) {
   }
 }
 
+/** Where the bike is now, as a place of the map. */
+const bikePlace = () => ({ x: bike.x, z: bike.z, turn: bike.heading })
+
+/** The visitor gets off the bike, which stays where it is, and stands next to it. */
+export function leaveBike() {
+  if (journey.phase !== 'ride' || journey.travel) return
+  journey.travel = () => {
+    const place = bikePlace()
+    const { slot, size, bike: own } = drive
+    const wasDriving = drive.isOn
+    setWalk(0)
+    resetBike(wasDriving ? own : place)
+    const beside = wasDriving ? placeBeside(place.turn, place, CAR_BESIDE) : placeBeside(place.turn)
+    if (beside) {
+      resetVisit(beside)
+      journey.phase = 'street'
+    } else {
+      // No room to stand: the ride goes on
+      setWalk(1)
+      if (wasDriving) seatInCar(slot, place, size, own)
+      else resetBike(place)
+      journey.phase = 'ride'
+    }
+  }
+}
+
+/** The visitor takes the bike that stands in front of them: the own one, or one that is parked on the street. */
+export function rideBike() {
+  if (journey.phase !== 'street' || journey.travel) return
+  const isNear = nearTarget() === 'bike'
+  const { slot } = visit.at
+  if (!isNear || slot < 0) return goToPlace(bikePlace())
+  const { x: ownerX, z: ownerZ } = visit.at
+  // The own bike takes the place of the other bike, so the street keeps as many bikes as before
+  const [x, z, turn] = moveParked('bikes', slot, [
+    ...[visit.parked.x, visit.parked.z, bike.heading],
+    ...parking.bikes[slot].slice(3)
+  ])
+  goToPlace({ x, z, turn })
+  runAlso(() => reportTheft('bike', ownerX, ownerZ))
+}
+
+/** `after` runs behind the black screen, when the move to the bike or the car is done. */
+function runAlso(after) {
+  const travel = journey.travel
+  journey.travel = () => {
+    travel()
+    after()
+  }
+}
+
+/** The visitor gets into the parked car in front of them, and drives it. */
+export function driveCar() {
+  if (journey.phase !== 'street' || journey.travel || nearTarget() !== 'car') return
+  const { slot } = visit.at
+  const [px, pz, heading, size = 1] = parking.cars[slot]
+  const { x, z, turn } = startSpot(px, pz, heading)
+  journey.travel = () => {
+    const own = { x: bike.x, z: bike.z, turn: bike.heading }
+    setWalk(1)
+    seatInCar(slot, { x, z, turn }, size, own)
+    reportTheft('car', px, pz)
+  }
+}
+
+/** The visitor sits in the car of the parked `slot`, at the place. The own bike waits at `own`. */
+function seatInCar(slot, place, size, own) {
+  moveParked('cars', slot, null)
+  resetBike(place)
+  Object.assign(drive, { isOn: true, slot, size, kind: MIX[slot % MIX.length], bike: own })
+  journey.phase = 'ride'
+}
+
+/** The car stays where it is. */
+function releaseCar() {
+  if (!drive.isOn) return
+  moveParked('cars', drive.slot, [bike.x, bike.z, bike.heading, drive.size])
+  drive.isOn = false
+}
+
 /** The bike goes back to the house, and the game starts again: the tulips are back in the streets. */
 export function resetRide() {
   if (journey.phase === 'ride' && !journey.travel) goToStart(() => journey.restarts++)
 }
 
 function setWalk(value) {
+  releaseCar()
+  resetVisit()
   Object.assign(journey, {
     phase: 'walk',
     walk: value,
@@ -126,7 +226,19 @@ function setWalk(value) {
 
 // Lets a test put the visit in any state. It is not in the production build.
 if (import.meta.env.MODE !== 'production')
-  window.ride = { journey, bike, weather, shared, resetBike, goToStop, obstacles, map }
+  window.ride = {
+    journey,
+    bike,
+    weather,
+    shared,
+    settings,
+    resetBike,
+    goToStop,
+    obstacles,
+    map,
+    hero,
+    visit
+  }
 
 /** Above this height the flight shows the globe and the city around the ride, and below it only the ride. */
 const HIGH = 88

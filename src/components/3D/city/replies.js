@@ -348,8 +348,8 @@ export const REPLIES = {
     line: 0,
     options: [
       [
-        '[amused] آره، ولی به شوهرت نگو. | Yes, but do not tell your husband.',
-        '[laughs] فارسی هم که بلدی! تو طرف منی! | And you speak Persian! You are on my side!'
+        '[friendly] آره، از صبح شروع شده. زود برو! | Yes, it started this morning. Go quickly!',
+        '[excited] وای، پس دیرم شد! فارسی هم که بلدی، دمت گرم! | Oh no, I am late then! And you speak Persian, thank you!'
       ],
       ['[deadpan] I hope not. I just got paid.', '[amused] Then you came at the right time!']
     ]

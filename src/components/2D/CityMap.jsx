@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { TULIPS } from '@/components/3D/ride/game'
-import { bike, goToPlace, goToStop } from '@/components/3D/ride/journey'
+import { bike, goToPlace, goToStop, whereabouts } from '@/components/3D/ride/journey'
 import { frame, getCity, LANDMARKS, placeNear, STOPS } from '@/components/3D/ride/map'
 import { Dialog } from './Dialog'
-import { drawBike, drawCity, drawDot } from './cityPicture'
+import { drawBikeSign, drawCity, drawDot, drawStar, drawVisitor, keepApart } from './cityPicture'
 
 const INK = '#1c2125'
 /** Pixels of the canvas for a metre. */
 const SCALE = 2
+/** Smallest distance in pixels between the visitor, the office and the bike. */
+const SIGN_GAP = 54
 
 function drawText(pen, text, x, y, color, size) {
   pen.font = `700 ${size}px system-ui, sans-serif`
@@ -36,9 +38,8 @@ function drawLandmark(pen, name, [x, y]) {
   )
 }
 
-/** A dot with a name next to it: at the left side, or at the right side. */
-function drawPlace(pen, name, [x, y], color, isRight) {
-  drawDot(pen, x, y, 15, color, 5)
+/** The name of a place next to its sign: at the left side, or at the right side. */
+function drawName(pen, name, [x, y], color, isRight) {
   pen.textAlign = isRight ? 'left' : 'right'
   drawText(pen, name, x + (isRight ? 25 : -25), y, color, 38)
 }
@@ -61,21 +62,27 @@ export function CityMap({ tulips, onClose }) {
       ([x, z], i) => !tulips.includes(i) && drawDot(pen, ...toPixel(x, z), 9, '#e0457b', 3)
     )
     for (const { name, x, z } of LANDMARKS) drawLandmark(pen, name, toPixel(x, z))
-    // The name of the Nieuwe Kerk is at the left side of the office
-    drawPlace(pen, 'My office', toPixel(0, 0), INK, true)
     // A narrow window cuts the picture, so the name of a shop at the left side goes to the middle
-    for (const { label, front, color } of Object.values(STOPS))
-      drawPlace(
-        pen,
-        label,
-        toPixel(front[0], front[1]),
-        color,
-        frame.toFrame(front[0], front[1])[0] < -200
-      )
+    for (const { label, front, color } of Object.values(STOPS)) {
+      const place = toPixel(front[0], front[1])
+      drawDot(pen, ...place, 15, color, 5)
+      drawName(pen, label, place, color, frame.toFrame(front[0], front[1])[0] < -200)
+    }
+    const { x, z, heading, isOnFoot } = whereabouts()
+    const office = toPixel(0, 0)
+    const here = keepApart(toPixel(x, z), office, SIGN_GAP)
+    drawStar(pen, ...office, 24)
+    // The visitor and the bike are often next to the office, so its name is above the star
+    pen.textAlign = 'center'
+    drawText(pen, 'My office', office[0], office[1] - 50, INK, 38)
+    if (isOnFoot) {
+      const parked = keepApart(toPixel(bike.x, bike.z), office, SIGN_GAP)
+      drawBikeSign(pen, ...keepApart(parked, here, SIGN_GAP), 24)
+    }
     pen.save()
-    pen.translate(...toPixel(bike.x, bike.z))
-    pen.rotate(Math.PI - bike.heading - frame.turn)
-    drawBike(pen, 28)
+    pen.translate(...here)
+    pen.rotate(Math.PI - heading - frame.turn)
+    drawVisitor(pen, 28)
     pen.restore()
   }, [tulips, half])
 
@@ -106,7 +113,7 @@ export function CityMap({ tulips, onClose }) {
           height={half[1] * 2 * SCALE}
           onClick={travel}
           role="img"
-          aria-label="Map of the streets, the shops and the tulips that are left"
+          aria-label="Map of the streets, the office, the bike, the shops and the tulips that are left"
           className="block h-auto min-h-[52vh] w-full cursor-pointer rounded-lg object-cover md:max-h-[86vh] md:min-h-0 md:w-auto md:max-w-full md:rounded-none"
         />
       }

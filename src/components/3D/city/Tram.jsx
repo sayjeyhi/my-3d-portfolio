@@ -4,7 +4,8 @@ import { heightAt } from '../ride/map'
 import { obstacles } from '../ride/chase'
 import { bike, isOutside, journey, shared } from '../ride/journey'
 import { updateTrams } from '../ride/sound'
-import { cabins, FLOOR, KINDS, rowsOf, SEATS, TRAMS } from './cabins'
+import { cabins, DRIVER, FLOOR, KINDS, rowsOf, SEATS, TRAMS } from './cabins'
+import { COLORS, setMovingLights } from './lights'
 import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
 import { CAR, createTrams, moveTrams } from './traffic'
@@ -64,12 +65,16 @@ function buildCar(kind) {
     glass.panel('pane', [DOOR, ends[1] - 0.1, 1.3, 2.55], 1.16, '#ffffff')
     glass.panel('pane', [-DOOR, DOOR, FLOOR, 2.55], 1.16, '#ffffff')
   }
-  for (const x of rowsOf(kind))
-    for (const z of SEATS) {
-      box('cloth', [x - 0.24, FLOOR + 0.38, z - 0.2], [x + 0.2, FLOOR + 0.47, z + 0.2], '#0b2f73')
-      box('cloth', [x - 0.3, FLOOR + 0.4, z - 0.2], [x - 0.23, FLOOR + 1.0, z + 0.2], '#123c8c')
-      box('metal', [x - 0.1, FLOOR, z - 0.03], [x, FLOOR + 0.38, z + 0.03], '#55595c')
-    }
+  // Two lines of light under the ceiling
+  for (const z of [-0.5, 0.5])
+    box('glow', [0.3 - half, 2.72, z - 0.05], [front - 0.3, 2.745, z + 0.05], '#ffe9c9', 'b')
+  const seats = rowsOf(kind).flatMap(x => SEATS.map(z => [x, z]))
+  if (isFront) seats.push([DRIVER + 0.06, 0])
+  for (const [x, z] of seats) {
+    box('cloth', [x - 0.24, FLOOR + 0.38, z - 0.2], [x + 0.2, FLOOR + 0.47, z + 0.2], '#0b2f73')
+    box('cloth', [x - 0.3, FLOOR + 0.4, z - 0.2], [x - 0.23, FLOOR + 1.0, z + 0.2], '#123c8c')
+    box('metal', [x - 0.1, FLOOR, z - 0.03], [x, FLOOR + 0.38, z + 0.03], '#55595c')
+  }
   for (const x of [-0.95, 0.95])
     for (const z of [-0.3, 0.3])
       pipe(
@@ -119,7 +124,7 @@ function buildCar(kind) {
       quad('paint', flip(cheek).reverse(), '#b9b6ac')
       quad('pane', flip(glass), '#ffffff')
       box(
-        'sign',
+        'lamp',
         [half + 0.02, 0.6, side * 0.7 - 0.12],
         [half + 0.07, 0.78, side * 0.7 + 0.12],
         '#ffffff'
@@ -179,6 +184,32 @@ function buildCar(kind) {
 /** Farther than this from `journey.focus` the haze hides a tram. */
 const SIGHT = 170
 
+/** The light inside of the cars falls through their windows, and there are lamps at both ends. */
+const addTramLights = (add, trams) => {
+  for (const { cars } of trams)
+    cars.forEach(({ x, z, turn }, k) => {
+      if (Math.hypot(x - journey.focus.x, z - journey.focus.z) > SIGHT) return
+      const y = heightAt(x, z)
+      const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+      for (const along of [-2.2, 0, 2.2])
+        add([x + sin * along, y + 2.3, z + cos * along, COLORS.tram, 4.4, 0.8, { day: 0.12 }])
+      if (k === 1) return
+      const way = k ? -1 : 1
+      for (const side of [-0.7, 0.7]) {
+        const [lx, lz] = [x + sin * 3.68 * way + cos * side, z + cos * 3.68 * way - sin * side]
+        const light = k ? [COLORS.red, 3.5, 0.7] : [COLORS.head, 15, 1.6]
+        const facing = k ? turn + Math.PI : turn
+        add([
+          lx,
+          y + 0.7,
+          lz,
+          ...light,
+          { halo: k ? 0.35 : 0.5, turn: facing, cone: 0.6, day: 0.04 }
+        ])
+      }
+    })
+}
+
 /** Trams on the real lines. A tram waits when the bike or somebody is in front of it. */
 export function Trams() {
   const materials = useCityMaterials()
@@ -194,9 +225,12 @@ export function Trams() {
     }))
   }, [])
 
+  useEffect(() => setMovingLights('trams', add => addTramLights(add, trams)), [trams])
+
   useFrame(({ camera }, delta) => {
     const step = shared.isStill ? 0 : Math.min(delta, 0.1)
-    moveTrams(trams, [bike, ...obstacles.walkers, ...obstacles.cyclists], obstacles.cars, step)
+    const people = [bike, ...obstacles.walkers, ...obstacles.cyclists, ...(obstacles.talkers ?? [])]
+    moveTrams(trams, people, obstacles.cars, step)
     trams.forEach((tram, i) =>
       tram.cars.forEach(({ x, z, turn }, k) => {
         const number = i * KINDS.length + k
@@ -220,7 +254,13 @@ export function Trams() {
             move: tram.speed
           })
         )
-        Object.assign(cabins[number], { x, y: y + FLOOR, z, turn: group.rotation.y })
+        Object.assign(cabins[number], {
+          x,
+          y: y + FLOOR,
+          z,
+          turn: group.rotation.y,
+          slope: Math.sin(slope)
+        })
       })
     )
     // Trams that stand still for reduced motion are silent
@@ -234,8 +274,8 @@ export function Trams() {
           <mesh
             key={name}
             geometry={geometry}
-            material={materials[name]}
-            castShadow={name !== 'pane'}
+            material={materials[name === 'lamp' ? (k ? 'redGlow' : 'glow') : name]}
+            castShadow={!['pane', 'glow', 'lamp'].includes(name)}
             receiveShadow
           />
         ))}

@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Matrix4 } from 'three'
 import { getCity, STOPS } from '../ride/map'
+import { placeLight } from './fixtures'
 import { addHouse, addWall, addWindow } from './houses'
 import { readLook } from './looks'
 import { createMesher } from './mesher'
@@ -51,7 +52,7 @@ function addWaterFront(tools, random, { half, height, tint }) {
   tools.box('brick', [-half, -2.2, -0.3], [half, 0, 0], tint, 'tb')
 }
 
-/** Parts of one house, for each material. */
+/** Parts of one house for each material, and its lamps. */
 function buildHouse([x, z, turn, width, depth, number, kind], seed) {
   const real = realShopAt(x, z)
   const shop = real || (!isPlainHouse(x, z) && kind)
@@ -64,7 +65,9 @@ function buildHouse([x, z, turn, width, depth, number, kind], seed) {
   }
   const { isCorner, isAtWater, ...look } = readLook(number)
   const mesher = createMesher()
+  const lamps = []
   addHouse(mesher.world, random, {
+    lamps,
     ...{ width, corner: isCorner, real, ...look },
     // The front stands before the wall
     depth: depth + OUT,
@@ -75,25 +78,27 @@ function buildHouse([x, z, turn, width, depth, number, kind], seed) {
       : 'house',
     ...(stop && { sign: STOPS[stop].label.toUpperCase(), brand: STOPS[stop].color })
   })
-  const matrix = new Matrix4()
-    .makeRotationY(turn)
-    .setPosition(x + Math.sin(turn) * OUT, 0, z + Math.cos(turn) * OUT)
+  const [frontX, frontZ] = [x + Math.sin(turn) * OUT, z + Math.cos(turn) * OUT]
+  const matrix = new Matrix4().makeRotationY(turn).setPosition(frontX, 0, frontZ)
   const parts = mesher.build()
   for (const geometry of Object.values(parts)) geometry.applyMatrix4(matrix)
-  return parts
+  return [parts, lamps.map(lamp => placeLight(lamp, frontX, frontZ, turn))]
 }
 
 /** Size of the squares in which the fronts are built, in metres. */
 const SQUARE = 40
 
-/** Squares of the map with houses: { x, z, bays, parts }. `x` and `z` are the middle. */
+/** Squares of the map with houses: { x, z, bays, parts, lamps }. `x` and `z` are the middle. */
 export function createSquares() {
   const squares = new Map()
   getCity().bays.forEach((bay, i) => {
     const [a, b] = bay.slice(0, 2).map(value => Math.floor(value / SQUARE))
     const key = `${a},${b}`
     if (!squares.has(key))
-      squares.set(key, { x: (a + 0.5) * SQUARE, z: (b + 0.5) * SQUARE, bays: [], parts: [] })
+      squares.set(key, {
+        ...{ key, x: (a + 0.5) * SQUARE, z: (b + 0.5) * SQUARE },
+        ...{ bays: [], parts: [], lamps: [] }
+      })
     squares.get(key).bays.push([bay, i * 37 + 11])
   })
   return [...squares.values()]
@@ -114,9 +119,15 @@ function join(geometries, name, Type, size, factor) {
   return new BufferAttribute(array, size, factor > 1)
 }
 
-/** Builds the next house of a square. Returns [material, geometry] of the whole square after the last one. */
+/**
+ * Builds the next house of a square. Returns [material, geometry] of the whole square after the last one, and then
+ * `square.lamps` has all its lights.
+ */
 export function buildNext(square) {
-  square.parts.push(buildHouse(...square.bays[square.parts.length]))
+  if (!square.parts.length) square.lamps = []
+  const [parts, lamps] = buildHouse(...square.bays[square.parts.length])
+  square.parts.push(parts)
+  square.lamps.push(...lamps)
   if (square.parts.length < square.bays.length) return null
   const names = new Set(square.parts.flatMap(parts => Object.keys(parts)))
   const done = [...names].map(name => {

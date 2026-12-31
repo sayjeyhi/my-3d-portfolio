@@ -11,9 +11,8 @@ import {
   Vector3
 } from 'three'
 import { createBlocks } from './blocks'
-import { FIELDS } from './city/FarCity'
 import { addCountries, COUNTRY_LANDMARKS } from './countries'
-import { onPlanet, PLANET_RADIUS, standOnPlanet, toMap } from './geography'
+import { FIELDS, GLOBE, onPlanet, PLANET_RADIUS, standOnPlanet, toMap } from './geography'
 import { Clouds } from './Sky'
 import { isHigh, journey } from './ride/journey'
 import { createMaterial } from './material'
@@ -56,10 +55,8 @@ const CLOUDS = [
   size
 ])
 
-/** The planet is larger than its model, and lies a little below the streets. */
-const SCALE = 8
-const BELOW = -12
-const RADIUS = PLANET_RADIUS * SCALE
+/** The land of the planet lies this many metres deeper under the city and its fields. */
+const LOWER = 40
 
 /** The low-poly planet that carries the city, with landmarks, clouds and a rim of air. */
 export function Planet() {
@@ -88,7 +85,12 @@ export function Planet() {
   }, [geometry, position, scale])
 
   return (
-    <group ref={globe} position-y={BELOW - RADIUS} scale={SCALE}>
+    <group
+      ref={globe}
+      position-y={GLOBE.top - GLOBE.radius}
+      rotation-y={GLOBE.turn}
+      scale={GLOBE.scale}
+    >
       <group position-y={PLANET_RADIUS}>
         <mesh geometry={land} position={position} scale={scale} material={ground} />
         <mesh geometry={landmarks} material={material} />
@@ -226,10 +228,11 @@ function lowerUnderCity({ attributes }, offset, scale) {
   const point = new Vector3()
   for (let i = 0; i < attributes.position.count; i++) {
     point.fromBufferAttribute(attributes.position, i).multiplyScalar(scale).add(offset)
-    const distance = Math.hypot(point.x, point.z) * SCALE
+    const distance = Math.hypot(point.x, point.z) * GLOBE.scale
     if (distance > FIELDS) continue
     point.y += PLANET_RADIUS
-    const limit = PLANET_RADIUS - 5 * (1 - MathUtils.smoothstep(distance, FIELDS * 0.86, FIELDS))
+    const lower = LOWER * (1 - MathUtils.smoothstep(distance, FIELDS * 0.86, FIELDS))
+    const limit = PLANET_RADIUS - lower / GLOBE.scale
     if (point.length() < limit) continue
     point.setLength(limit).setY(point.y - PLANET_RADIUS)
     point.sub(offset).divideScalar(scale)
@@ -238,21 +241,12 @@ function lowerUnderCity({ attributes }, offset, scale) {
   attributes.position.needsUpdate = true
 }
 
-/**
- * The city and its fields are much larger than the real ones, and reach over the place of Brussels.
- * A landmark of another country keeps its direction, but moves out to the edge of the fields.
- */
-function outsideFields([east, north]) {
-  const factor = Math.max(1, (FIELDS * 0.93) / SCALE / Math.hypot(east, north))
-  return [east * factor, north * factor]
-}
-
 /** The landmarks, and the trees and towns between them. The last three values are the globe, its place and its size. */
 function buildLandmarks(globe, offset, scale) {
   const blocks = createBlocks()
   const taken = []
   LANDMARKS.forEach(([longitude, latitude, turn, lean, size, build]) => {
-    const matrix = standOnPlanet(outsideFields(toMap(longitude, latitude)), 1)
+    const matrix = standOnPlanet(toMap(longitude, latitude), 1)
       .multiply(new Matrix4().makeRotationAxis(LEAN_AXIS, lean))
       .multiply(new Matrix4().makeRotationY(turn))
       .multiply(new Matrix4().makeScale(size, size, size))
@@ -260,7 +254,7 @@ function buildLandmarks(globe, offset, scale) {
     taken.push({ place: new Vector3().setFromMatrixPosition(matrix), radius: 30 * size })
   })
   const isFree = (point, space) =>
-    Math.hypot(point.x, point.z) * SCALE > FIELDS &&
+    Math.hypot(point.x, point.z) * GLOBE.scale > FIELDS &&
     taken.every(({ place, radius }) => place.distanceTo(point) > radius + space)
   addCountries(blocks, globe, offset, scale, isFree)
   const geometry = blocks.merge()
@@ -439,7 +433,7 @@ function Pin({ name, position, color }) {
     <sprite
       position={position}
       center={[-0.12, 0.5]}
-      scale={[0.15 / SCALE, 0.0375 / SCALE, 1]}
+      scale={[0.15 / GLOBE.scale, 0.0375 / GLOBE.scale, 1]}
       renderOrder={10}
     >
       <spriteMaterial
@@ -489,8 +483,8 @@ function Atmosphere() {
           void main() {
             // Lowest height of this line of sight above the ground, as a part of the radius
             vec3 ray = normalize(vWorld - cameraPosition);
-            vec3 center = vec3(0.0, ${(BELOW - RADIUS).toFixed(1)}, 0.0) - cameraPosition;
-            float height = length(cross(ray, center)) / ${RADIUS.toFixed(1)} - 1.0;
+            vec3 center = vec3(0.0, ${(GLOBE.top - GLOBE.radius).toFixed(1)}, 0.0) - cameraPosition;
+            float height = length(cross(ray, center)) / ${GLOBE.radius.toFixed(1)} - 1.0;
             float glow = exp(-max(height, 0.0) * 26.0) * 0.6 + exp(-max(height, 0.0) * 130.0) * 0.4;
             gl_FragColor = vec4(uColor, glow * uAmount);
             #include <encodings_fragment>

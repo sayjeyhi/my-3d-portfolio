@@ -1,126 +1,74 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Color, DoubleSide, MeshStandardMaterial, Object3D } from 'three'
-import { getCity, heightAt, isWalkable, WATER_Y } from '../ride/map'
-import { bike, shared } from '../ride/journey'
+import { useTexture } from '@react-three/drei/core/useTexture'
+import {
+  Color,
+  DoubleSide,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  MeshStandardMaterial,
+  Object3D,
+  sRGBEncoding
+} from 'three'
+import { getCity, heightAt, WATER_Y } from '../ride/map'
+import { bike, journey, shared } from '../ride/journey'
+import { hero } from '../ride/visit'
 import { createMesher } from './mesher'
-import { createRandom } from './random'
+import { usePack } from './pack'
+import { createPigeons, movePigeon } from './pigeons'
 
-const PER_FLOCK = 7
-/** They fly away when the bike is this close, and stay away for some seconds. */
-const FEAR = 5.5
-const AWAY_SECONDS = 9
-const FLIGHT_SECONDS = 2.6
-const GREYS = ['#4b525a', '#5b626a', '#3a3f47', '#6b7076']
-
-/** Pigeon with legs, or a duck with a green head, a yellow bill and a wide body on the water. */
-function buildBody(isDuck = false) {
+/** A duck with a green head, a yellow bill and a wide body on the water. */
+function buildDuck() {
   const mesher = createMesher()
   const { pipe } = mesher.world
-  if (isDuck) {
-    pipe(
-      'bird',
-      [
-        [0, 0.12, -0.2],
-        [0, 0.09, -0.12],
-        [0, 0.075, -0.03],
-        [0, 0.08, 0.06],
-        [0, 0.1, 0.12],
-        [0, 0.11, 0.135]
-      ],
-      [0.012, 0.055, 0.075, 0.07, 0.042, 0.01],
-      '#8b8378',
-      10
-    )
-    pipe(
-      'bird',
-      [
-        [0, 0.09, 0.09],
-        [0, 0.15, 0.115],
-        [0, 0.17, 0.118]
-      ],
-      [0.045, 0.026, 0.024],
-      '#5b3a26',
-      9
-    )
-    pipe(
-      'bird',
-      [
-        [0, 0.17, 0.118],
-        [0, 0.2, 0.125],
-        [0, 0.225, 0.13],
-        [0, 0.24, 0.13]
-      ],
-      [0.024, 0.033, 0.026, 0.004],
-      '#14432e',
-      9
-    )
-    pipe(
-      'bird',
-      [
-        [0, 0.203, 0.15],
-        [0, 0.195, 0.2]
-      ],
-      [0.015, 0.009],
-      '#d1a02c',
-      6
-    )
-    return mesher.build().bird
-  }
   pipe(
     'bird',
     [
-      [0, 0.13, -0.2],
-      [0, 0.13, -0.11],
-      [0, 0.13, -0.05],
-      [0, 0.14, 0.03],
-      [0, 0.17, 0.09],
-      [0, 0.215, 0.11],
-      [0, 0.245, 0.12],
-      [0, 0.262, 0.125]
+      [0, 0.12, -0.2],
+      [0, 0.09, -0.12],
+      [0, 0.075, -0.03],
+      [0, 0.08, 0.06],
+      [0, 0.1, 0.12],
+      [0, 0.11, 0.135]
     ],
-    [0.018, 0.034, 0.058, 0.062, 0.043, 0.028, 0.026, 0.004],
-    '#ffffff',
+    [0.012, 0.055, 0.075, 0.07, 0.042, 0.01],
+    '#8b8378',
+    10
+  )
+  pipe(
+    'bird',
+    [
+      [0, 0.09, 0.09],
+      [0, 0.15, 0.115],
+      [0, 0.17, 0.118]
+    ],
+    [0.045, 0.026, 0.024],
+    '#5b3a26',
     9
   )
   pipe(
     'bird',
     [
-      [0, 0.243, 0.14],
-      [0, 0.232, 0.172]
+      [0, 0.17, 0.118],
+      [0, 0.2, 0.125],
+      [0, 0.225, 0.13],
+      [0, 0.24, 0.13]
     ],
-    [0.009, 0.002],
-    '#5a5048',
-    5
+    [0.024, 0.033, 0.026, 0.004],
+    '#14432e',
+    9
   )
-  for (const side of [-0.022, 0.022])
-    pipe(
-      'bird',
-      [
-        [side, 0.09, 0],
-        [side, 0, 0.012]
-      ],
-      0.006,
-      '#c2543f',
-      4
-    )
-  return mesher.build().bird
-}
-
-/** One wing at the shoulder, to the side of +x. */
-function buildWing() {
-  const mesher = createMesher()
-  mesher.world.quad(
-    'wing',
+  pipe(
+    'bird',
     [
-      [0, 0, -0.07],
-      [0.3, 0, -0.1],
-      [0.26, 0, 0.02],
-      [0, 0, 0.06]
+      [0, 0.203, 0.15],
+      [0, 0.195, 0.2]
     ],
-    '#7f868e'
+    [0.015, 0.009],
+    '#d1a02c',
+    6
   )
-  return mesher.build().wing
+  return mesher.build().bird
 }
 
 const dummy = new Object3D()
@@ -135,7 +83,7 @@ export function Ducks() {
   const [places, body, material] = useMemo(
     () => [
       getCity().ducks,
-      buildBody(true),
+      buildDuck(),
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.65 })
     ],
     []
@@ -169,102 +117,99 @@ export function Ducks() {
   )
 }
 
-/** Pigeons that pick on the street and fly away from the bike. */
+const PIGEONS = '/models/street/pigeon.bin'
+const FEATHERS = '/models/street/pigeon.webp'
+/** Farther than this from the visitor, nobody sees a pigeon. In metres. */
+const SEEN = 70
+
+/**
+ * Material of the pigeons. `aPose` moves each corner by its `move`: a bird on the street bends down to the ground, and
+ * a bird in the air turns its wings around the shoulders.
+ */
+function createFeathers(map, isFlying) {
+  const material = new MeshStandardMaterial({
+    map,
+    roughness: 0.75,
+    alphaTest: 0.5,
+    side: DoubleSide
+  })
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec3 move;
+        attribute float aPose;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        isFlying
+          ? `#include <begin_vertex>
+            float span = move.x * max(abs(position.x) - 0.035, 0.0);
+            // The tip of the wing comes a little after the arm
+            float beat = sin(aPose - span * 3.0) * 0.95 + 0.18;
+            transformed.x -= sign(position.x) * span * (1.0 - cos(beat));
+            transformed.y += span * sin(beat);`
+          : `#include <begin_vertex>
+            transformed += move * aPose;`
+      )
+  }
+  material.customProgramCacheKey = () => `feathers-${isFlying}`
+  return material
+}
+
+/** Pigeons that walk around, pick on the street, and fly a round over the houses when the bike comes. */
 export function Pigeons() {
-  const bodies = useRef()
-  const wings = useRef()
-  const { birds, body, wing, material, wingMaterial } = useMemo(() => {
-    const random = createRandom(29)
-    const birds = getCity().flocks.flatMap(([flockX, flockZ]) =>
-      Array.from({ length: PER_FLOCK }, () => {
-        let [x, z] = [flockX, flockZ]
-        for (let i = 0; i < 8; i++) {
-          const [nextX, nextZ] = [flockX, flockZ].map(value => value + random.between(-1.6, 1.6))
-          if (isWalkable(nextX, nextZ)) [x, z] = [nextX, nextZ]
-        }
-        return {
-          x,
-          z,
-          y: heightAt(x, z) + 0.01,
-          turn: random.between(0, 6.3),
-          phase: random.between(0, 30),
-          /** Seconds since the bird flew up, or null on the street. */
-          flight: null,
-          way: random.between(-0.7, 0.7)
-        }
-      })
-    )
+  const { geometries } = usePack(PIGEONS)
+  const picture = useTexture(FEATHERS)
+  const { birds, standing, flying } = useMemo(() => {
+    Object.assign(picture, { encoding: sRGBEncoding, flipY: false, anisotropy: 4 })
+    picture.needsUpdate = true
+    const birds = createPigeons(getCity().flocks)
+    const createMesh = (geometry, isFlying) => {
+      const own = geometry.clone()
+      own.setAttribute('aPose', new InstancedBufferAttribute(new Float32Array(birds.length), 1))
+      const mesh = new InstancedMesh(own, createFeathers(picture, isFlying), birds.length)
+      birds.forEach((_, i) => mesh.setColorAt(i, color.set('#ffffff')))
+      return Object.assign(mesh, { frustumCulled: false, castShadow: true, count: 0 })
+    }
     return {
       birds,
-      body: buildBody(),
-      wing: buildWing(),
-      material: new MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
-      wingMaterial: new MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.8,
-        side: DoubleSide
-      })
+      standing: createMesh(geometries.stand, false),
+      flying: createMesh(geometries.fly, true)
     }
-  }, [])
+  }, [geometries, picture])
+
   useFrame((_, delta) => {
-    const step = Math.min(delta, 0.05)
-    const time = shared.uTime.value
-    birds.forEach((bird, i) => {
-      const away = Math.hypot(bird.x - bike.x, bird.z - bike.z)
-      if (bird.flight === null && away < FEAR + bird.way && Math.abs(bike.speed) > 0.6) {
-        bird.flight = 0
-        bird.turn = Math.atan2(bird.x - bike.x, bird.z - bike.z) + bird.way
-      }
-      if (bird.flight !== null) {
-        bird.flight += step
-        if (bird.flight > AWAY_SECONDS && away > 14) bird.flight = null
-      }
-      const part = bird.flight === null ? 0 : bird.flight / FLIGHT_SECONDS
-      const isFlying = part > 0 && part < 1
-      const far = part * 13
-      const beat = time * 0.35 + bird.phase
-      // On the street: some fast picks, then a moment to look around
-      const picks = Math.sin(beat * 2) > 0.1 ? Math.max(0, Math.sin(time * 9 + bird.phase)) : 0
-      const look = bird.turn + (isFlying ? 0 : Math.floor(beat) * 1.7)
-      dummy.position.set(
-        bird.x + Math.sin(bird.turn) * far,
-        bird.y + 7 * part ** 1.3,
-        bird.z + Math.cos(bird.turn) * far
-      )
-      dummy.rotation.set(isFlying ? -0.35 : picks * 0.75, look, 0, 'YXZ')
-      dummy.scale.setScalar(part >= 1 ? 0 : 1)
+    const step = shared.isStill ? 0 : Math.min(delta, 0.05)
+    const { focus } = journey
+    const isOnFoot = journey.phase === 'street'
+    const scarer = isOnFoot ? { x: hero.x, z: hero.z, speed: hero.speed, isOnFoot } : bike
+    standing.count = flying.count = 0
+    for (const bird of birds) {
+      if (Math.hypot(bird.home[0] - focus.x, bird.home[1] - focus.z) > SEEN) continue
+      movePigeon(bird, birds, scarer, step)
+      const mesh = bird.isFlying ? flying : standing
+      dummy.position.set(bird.x, heightAt(bird.x, bird.z) + bird.height, bird.z)
+      dummy.rotation.set(-bird.climb, bird.turn, bird.lean, 'YXZ')
+      dummy.scale.setScalar(bird.size)
       dummy.updateMatrix()
-      bodies.current.setMatrixAt(i, dummy.matrix)
-      const root = dummy.matrix.clone()
-      for (const side of [0, 1]) {
-        const flap = Math.sin(time * 42 + bird.phase) * 0.95 + 0.25
-        dummy.position.set(side ? -0.04 : 0.04, 0.17, 0.01)
-        dummy.rotation.set(0, 0, side ? -flap : flap)
-        dummy.scale.set(isFlying ? (side ? -1 : 1) : 0, isFlying ? 1 : 0, isFlying ? 1 : 0)
-        dummy.updateMatrix()
-        wings.current.setMatrixAt(i * 2 + side, dummy.matrix.premultiply(root))
-      }
-    })
-    bodies.current.instanceMatrix.needsUpdate = true
-    wings.current.instanceMatrix.needsUpdate = true
+      const i = mesh.count++
+      mesh.setMatrixAt(i, dummy.matrix)
+      mesh.setColorAt(i, color.set(bird.tint))
+      mesh.geometry.attributes.aPose.array[i] = bird.isFlying ? bird.beat : bird.bend
+    }
+    for (const mesh of [standing, flying]) {
+      mesh.visible = mesh.count > 0
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.instanceColor.needsUpdate = true
+      mesh.geometry.attributes.aPose.needsUpdate = true
+    }
   })
   return (
     <>
-      <instancedMesh
-        ref={mesh => {
-          bodies.current = mesh
-          mesh && birds.forEach((_, i) => mesh.setColorAt(i, color.set(GREYS[i % GREYS.length])))
-        }}
-        args={[body, material, birds.length]}
-        frustumCulled={false}
-        castShadow
-        receiveShadow
-      />
-      <instancedMesh
-        ref={wings}
-        args={[wing, wingMaterial, birds.length * 2]}
-        frustumCulled={false}
-      />
+      <primitive object={standing} receiveShadow />
+      <primitive object={flying} />
     </>
   )
 }

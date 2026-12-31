@@ -1,7 +1,9 @@
 import { BufferGeometry, Color, Float32BufferAttribute, ShapeUtils, Vector2 } from 'three'
 
 const colors = new Map()
+/** A list of three numbers is a linear colour. Above 1 it is a lamp, see `addGlow`. */
 const toColor = value => {
+  if (Array.isArray(value)) return value
   if (!colors.has(value)) colors.set(value, new Color(value).toArray())
   return colors.get(value)
 }

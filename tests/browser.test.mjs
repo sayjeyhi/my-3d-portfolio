@@ -238,7 +238,8 @@ test('no view at the ends of the streets shows an empty place', SLOW, async () =
           const isSky = thing.material?.side === 1
           // Of the things with many copies, only the houses at the edge of the map count
           const isCopy =
-            thing.isInstancedMesh && thing.material.customProgramCacheKey() !== 'simple-house'
+            thing.isInstancedMesh &&
+            [thing.material].flat()[0].customProgramCacheKey() !== 'simple-house'
           if (thing.isMesh && !thing.isSkinnedMesh && !isCopy && !isSky) solid.push(thing)
         })
         const holes = []
@@ -286,6 +287,34 @@ test('keys ride the bike, and the game remembers a tulip and a stop', SLOW, asyn
   assert.deepEqual(errors, [])
   await context.close()
 })
+
+test(
+  'the settings change the time and the rain at once, and the browser keeps them',
+  SLOW,
+  async () => {
+    const { page, context, errors } = await open()
+    await startRide(page)
+    await page.keyboard.press('p')
+    await page.getByRole('button', { name: 'Night' }).click()
+    await page.getByRole('switch', { name: /Rain/ }).click()
+    await page.getByRole('switch', { name: /Dialogues/ }).click()
+    await page.getByRole('slider', { name: 'Voices' }).fill('40')
+    const read = () =>
+      page.evaluate(() => {
+        const { hour, isRainAllowed, isTalkAllowed, volumes } = window.ride.settings
+        return { hour, isRainAllowed, isTalkAllowed, voices: volumes.voices }
+      })
+    const expected = { hour: 22.5, isRainAllowed: false, isTalkAllowed: false, voices: 0.4 }
+    assert.deepEqual(await read(), expected)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('dialog[open]', { state: 'detached' })
+    await page.reload()
+    await page.waitForFunction(() => window.ride?.settings)
+    assert.deepEqual(await read(), expected)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+)
 
 test(
   'a click on the small map opens the large one, and a click there moves the bike',
@@ -561,33 +590,159 @@ test('the colours of the scene are linear, so they are not too light', SLOW, asy
   await context.close()
 })
 
-test('a phone on its side shows the start button and rides', SLOW, async () => {
-  const { page, context, errors } = await open({
-    viewport: { width: 874, height: 292 },
-    hasTouch: true,
-    isMobile: true
-  })
-  await page.locator('text=Start the ride').tap()
-  const button = page.getByRole('button', { name: 'Ride through Amsterdam' })
-  await button.waitFor()
-  // The card moves up while it appears
-  await page.waitForFunction(() => {
-    const button = [...document.querySelectorAll('button')].find(item =>
-      item.textContent.includes('Ride through Amsterdam')
+test(
+  'a phone on its side shows the start button, the stick and the label of the bike',
+  SLOW,
+  async () => {
+    const { page, context, errors } = await open({
+      viewport: { width: 874, height: 292 },
+      hasTouch: true,
+      isMobile: true
+    })
+    await page.locator('text=Start the ride').tap()
+    await page.waitForFunction(() => window.ride?.journey.phase === 'street')
+    // The stick is in the picture, also in a low window
+    const stick = page.getByRole('group', { name: /Ride: push up/ })
+    await stick.waitFor()
+    assert.ok((await stick.boundingBox()).y + (await stick.boundingBox()).height <= 292)
+    // On foot there is a button for the map, and one to run
+    await page.getByRole('button', { name: 'Map', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Run', exact: true }).waitFor()
+    // Next to the bike the label takes the visitor to it
+    await page.evaluate(() => Object.assign(window.ride.hero, { x: 1.9, z: 3.7 }))
+    const label = page.getByRole('button', { name: 'Ride (E)' })
+    await label.waitFor()
+    await label.tap()
+    await page.waitForFunction(() => window.ride.journey.phase === 'ride')
+    const canvas = await page.locator('canvas').first().boundingBox()
+    assert.equal(canvas.height, 292)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+)
+
+test(
+  'the visitor walks to the door, goes in, talks to Jafar and goes out again',
+  SLOW,
+  async () => {
+    const { page, context, errors } = await open()
+    await page.waitForFunction(() => window.ride?.journey.phase === 'street')
+    const state = () => page.evaluate(() => window.ride.visit.stage)
+    // Far from the door there is no label, and the door does not open
+    await page.keyboard.press('o')
+    assert.equal(await state(), 'street')
+    // A walk with the key W takes the visitor to the door, and the label shows
+    await page.evaluate(() => Object.assign(window.ride.hero, { x: 1.5, z: 2.4 }))
+    await page.keyboard.down('w')
+    const label = page.getByRole('button', { name: 'Open (O)' })
+    await label.waitFor()
+    await page.keyboard.up('w')
+    // Shift runs, here along the street
+    await page.evaluate(() => {
+      Object.assign(window.ride.hero, { x: 1.5, z: 4 })
+      window.ride.visit.yaw = -Math.PI / 2
+    })
+    await page.keyboard.down('Shift')
+    await page.keyboard.down('w')
+    await page.waitForFunction(() => window.ride.hero.speed > 3)
+    await page.keyboard.up('w')
+    await page.keyboard.up('Shift')
+    await page.evaluate(() => {
+      Object.assign(window.ride.hero, { x: 1.5, z: 2.4, speed: 0 })
+      window.ride.visit.yaw = Math.PI
+    })
+    // The wall stops the visitor
+    await page.keyboard.down('w')
+    await page.waitForTimeout(1500)
+    await page.keyboard.up('w')
+    assert.ok(await page.evaluate(() => window.ride.hero.z > 0.4))
+    // On the way in the camera is behind the visitor, and not above the head
+    await page.evaluate(() => {
+      window.highest = 0
+      const watch = () => {
+        window.highest = Math.max(window.highest, window.ride.camera.position.y)
+        if (window.ride.visit.stage !== 'talk') requestAnimationFrame(watch)
+      }
+      watch()
+    })
+    await page.keyboard.press('o')
+    await page.waitForFunction(() => window.ride.visit.stage === 'talk')
+    assert.ok((await page.evaluate(() => window.highest)) < 2.2)
+    // The talk shows both from the side: Jafar on the left, the visitor on the right
+    await page.waitForFunction(() => window.ride.visit.shot === 1)
+    const [left, right] = await page.evaluate(() => {
+      const { camera, hero, visit } = window.ride
+      return [visit.rider.position, hero].map(
+        ({ x, z }) => camera.position.clone().set(x, 1.6, z).project(camera).x
+      )
+    })
+    assert.ok(left > -0.9 && left < -0.2 && right > 0.2 && right < 0.9, `${left} ${right}`)
+    // Jafar stands in front of the visitor, and the visitor is in the office
+    const { hero, jafar } = await page.evaluate(() => ({
+      hero: window.ride.hero,
+      jafar: window.ride.visit.jafar
+    }))
+    assert.ok(hero.z < -0.25 && hero.inside)
+    assert.ok(Math.abs(jafar - 0.3) < 0.01)
+    // Jafar speaks, and then the visitor picks an answer with a key
+    await page.getByText('Oh, a visitor!').waitFor()
+    const answers = page.getByRole('group', { name: 'Your answer' }).getByRole('button')
+    await answers.first().waitFor()
+    assert.equal(await answers.count(), 3)
+    await page.keyboard.press('2')
+    await page.getByText('Why did I fly in from space?').first().waitFor()
+    await page.getByText('A normal portfolio has a menu').waitFor()
+    // The visitor can step out in the middle of the talk
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => window.ride.visit.stage === 'street')
+    assert.ok(await page.evaluate(() => window.ride.hero.z > 1))
+    assert.equal(await page.getByRole('group', { name: 'Your answer' }).count(), 0)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+)
+
+test(
+  'the key E gets the visitor off the bike, and on it again at the same place',
+  SLOW,
+  async () => {
+    const { page, context, errors } = await open()
+    await startRide(page)
+    // Far from the office
+    await page.evaluate(() => window.ride.goToStop('projects'))
+    await page.waitForFunction(
+      () => !window.ride.journey.travel && Math.hypot(window.ride.bike.x, window.ride.bike.z) > 50
     )
-    return button?.getBoundingClientRect().bottom <= window.innerHeight
-  })
-  await button.tap()
-  await page.waitForFunction(() => window.ride.journey.phase === 'ride')
-  const canvas = await page.locator('canvas').first().boundingBox()
-  assert.equal(canvas.height, 292)
-  assert.deepEqual(errors, [])
-  await context.close()
-})
+    const place = () =>
+      page.evaluate(() => {
+        const { bike, hero } = window.ride
+        return { x: bike.x, z: bike.z, gap: Math.hypot(hero.x - bike.x, hero.z - bike.z) }
+      })
+    const before = await place()
+    await page.keyboard.press('e')
+    await page.waitForFunction(() => window.ride.journey.phase === 'street')
+    const parked = await place()
+    assert.ok(Math.hypot(parked.x - before.x, parked.z - before.z) < 0.5)
+    assert.ok(parked.gap > 0.8 && parked.gap < 1.6, `the visitor is ${parked.gap} m from the bike`)
+    await page.getByRole('button', { name: 'Ride (E)' }).waitFor()
+    // The small map stays on foot, and N opens the large one
+    await page.getByRole('button', { name: 'Open the large map (N)' }).waitFor()
+    await page.keyboard.press('n')
+    await page.getByRole('img', { name: /Map of the streets/ }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Ride (E)' }).waitFor()
+    await page.keyboard.press('e')
+    await page.waitForFunction(() => window.ride.journey.phase === 'ride')
+    const after = await place()
+    assert.ok(Math.hypot(after.x - parked.x, after.z - parked.z) < 0.5)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+)
 
 test('a file that does not load gives a message and a way to continue', SLOW, async () => {
   const { page, context } = await open({}, page =>
-    page.route('**/models/rider.glb', route => route.abort())
+    page.route('**/models/avatar.glb', route => route.abort())
   )
   await page.waitForSelector('text=The ride did not load')
   assert.ok(await page.locator('text=Open the page without 3D').isVisible())

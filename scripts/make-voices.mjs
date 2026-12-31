@@ -1,11 +1,13 @@
 // Makes the voice files that do not exist yet: ELEVENLABS_API_KEY=... node scripts/make-voices.mjs
 // It needs ffmpeg, and an ElevenLabs plan that can use the voices of the library.
+// JAFAR_VOICE_ID=... gives the lines of Jafar in the office (`visit/jafar-*`) another voice, for example a clone of yours.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { allFiles } from '../src/components/3D/city/talks.js'
+import { JAFAR_VOICE } from '../src/components/3D/visit/talk.js'
 
 const FOLDER = 'public/audio/talks'
 /** Loudness of every file in dB. */
@@ -16,7 +18,12 @@ const AT_ONCE = 3
 const key = process.env.ELEVENLABS_API_KEY?.trim()
 if (!key) throw new Error('Set ELEVENLABS_API_KEY')
 
-const files = allFiles()
+const jafarVoice = process.env.JAFAR_VOICE_ID?.trim()
+const files = allFiles().map(file =>
+  jafarVoice && file.voice === JAFAR_VOICE && file.id.startsWith('visit/jafar-')
+    ? { ...file, voice: jafarVoice }
+    : file
+)
 const unused = readdirSync(FOLDER, { recursive: true }).filter(
   file => file.endsWith('.mp3') && !files.some(({ id }) => `${id}.mp3` === file)
 )

@@ -5,7 +5,7 @@ const GAME = 'amsterdam-ride'
 const MUTED = 'amsterdam-ride-muted'
 
 // A browser can refuse storage. The game then works without saving.
-function read(key) {
+export function read(key) {
   try {
     return JSON.parse(localStorage.getItem(key))
   } catch {
@@ -20,7 +20,8 @@ function write(key, value) {
   }
 }
 
-function savedAtom(key, first) {
+/** An atom that the browser keeps for the next visit. */
+export function savedAtom(key, first) {
   const value = atom(first)
   return atom(
     get => get(value),

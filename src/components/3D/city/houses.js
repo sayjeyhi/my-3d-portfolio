@@ -1,3 +1,4 @@
+import { addLantern, addSpot, windowLight } from './fixtures'
 import {
   AWNING_OUT,
   BRICKS,
@@ -305,6 +306,7 @@ function addStoop({ box, pipe }, x, height) {
  * `ground` is 'house', 'shop', or a function that draws its own ground floor with a height of 3.4 m.
  * `stairs` is the height of the door above the street, on the right side or on the left one.
  * `real` is a real business, see `realShops.js`: the shop has its colours, goods and signs.
+ * `lamps` gets the lights of the lamps that the house has on its front, see `fixtures.js`.
  * Returns the space that its door needs, { x, half, out }: the middle, half of the width, and how far the stairs
  * come out of the wall.
  */
@@ -348,7 +350,8 @@ export function addHouse(
     stairs = 0,
     isDoorRight = true,
     hasAwning = false,
-    real
+    real,
+    lamps = []
   }
 ) {
   const { box, panel, quad, face, pipe } = tools
@@ -368,6 +371,7 @@ export function addHouse(
   const columns = width > 6.4 ? 4 : width > 4.6 ? 3 : 2
   const holes = []
   let entrance = null
+  let shopWindow = null
 
   // Ground floor
   if (typeof ground === 'function') ground(tools, { half, height: groundHeight, tint })
@@ -385,6 +389,7 @@ export function addHouse(
     addDoor(tools, random, door, 0, paint, tint)
     entrance = { x: door, half: 0.7, out: 0 }
     const [left, right, low, high] = window
+    shopWindow = window
     // Shop window with goods on shelves in warm light
     panel('glass', [left, right, low, high], -0.14, SHOP_GLASS)
     const middle = (left + right) / 2
@@ -718,6 +723,20 @@ export function addHouse(
       }
       wallTools.box('stone', [-depth / 2, 0, 0], [depth / 2, 0.42, 0.04], STONE, 'fb')
     }
+  }
+  // Lamps. They come late, so the dice before them give the same house as without them
+  if (shopWindow) {
+    const [left, right] = shopWindow
+    lamps.push(windowLight((left + right) / 2, right - left))
+    const top = (holes.base ?? groundHeight) - 0.06
+    const spots = width > 5.2 ? 3 : 2
+    // The signs across the pavement have an arm at the left side, so the lamps stay in the middle
+    for (let i = 0; i < spots; i++)
+      lamps.push(addSpot(tools, ((i + 0.5) / spots - 0.5) * Math.min(width - 0.6, 4.6), top))
+    if (random.chance(0.4)) lamps.push(addLantern(tools, half - 0.22, 2.15))
+  } else if (entrance && random.chance(0.6)) {
+    const side = Math.sign(entrance.x) || 1
+    lamps.push(addLantern(tools, entrance.x - side * 0.86, stairs + 2.05))
   }
   // Chimney
   const chimney = random.between(-0.5, 0.5) * half

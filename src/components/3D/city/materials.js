@@ -12,6 +12,8 @@ import {
 } from 'three'
 import { cityUniforms } from '../ride/uniforms'
 import { frame, STOPS } from '../ride/map'
+// It changes the shaders of three.js, and must do that before the first material
+import './lightMap'
 
 /** Poly Haven textures: [file, size in metres, mean colour, share of its own hue, roughness, normal scale, stones]. */
 const TEXTURED = {
@@ -59,7 +61,7 @@ const variedTexture = ([across, down]) => `
   }`
 
 /** Smooth noise in some sizes. */
-const NOISE = `
+export const NOISE = `
   float dirtHash(vec2 p) {
     p = fract(p * vec2(0.1031, 0.1137));
     p += dot(p, p.yx + 33.33);
@@ -257,11 +259,12 @@ function addRooms(material) {
               if (p.y < 0.85 && abs(p.x - 1.4) < 0.95) color = mix(vec3(0.24, 0.14, 0.08), vec3(0.12, 0.17, 0.2), step(0.5, other)) * (0.7 + 0.3 * step(0.03, abs(p.x - 1.4)));
             }
           }
-          // Daylight comes only a little into the room. In some rooms a lamp is on.
-          float isLit = isShop ? 1.0 : step(0.68, dirtHash(cell + 29.0));
+          // Daylight comes only a little into the room. In some rooms a lamp is on, and at night in more.
+          float night = uSkyLight.w;
+          float isLit = isShop ? 1.0 : step(mix(0.68, 0.42, night), dirtHash(cell + 29.0));
           vec3 lamp = vec3(size.x * 0.5, 2.35, size.z * 0.55);
           float near = 1.0 / (1.0 + 0.9 * dot(hit - lamp, hit - lamp));
-          vec3 light = vec3(0.42, 0.46, 0.52) * exp(-0.5 * hit.z) + isLit * vec3(1.5, 0.95, 0.5) * near * (isShop ? 1.1 : 0.9);
+          vec3 light = vec3(0.42, 0.46, 0.52) * uSkyLight.rgb * exp(-0.5 * hit.z) + isLit * vec3(1.5, 0.95, 0.5) * near * (isShop ? 1.1 : 0.9) * (1.0 + 0.15 * night);
           color *= light;
           // The lamp itself
           float gap = length(cross(normalize(way), lamp - from));
@@ -305,7 +308,12 @@ const SHINE = `
     sky *= 0.82 + 0.36 * dirt(vec2(turn * 2.2, back.y * 3.0) + 4.0);
     vec3 houses = mix(vec3(0.3, 0.2, 0.16), vec3(0.34, 0.35, 0.37), dirtHash(vec2(floor(turn * 7.0), 8.0)));
     houses *= 0.55 + 0.7 * dirt(vec2(turn * 9.0, back.y * 9.0));
-    vec3 mirror = mix(houses, sky, smoothstep(roofs - 0.03, roofs + 0.03, back.y));
+    vec3 mirror = mix(houses, sky, smoothstep(roofs - 0.03, roofs + 0.03, back.y)) * uSkyLight.rgb;
+    // At night the windows on the other side
+    vec2 pane = vec2(turn * 26.0, back.y * 22.0);
+    float isLit = step(0.7, dirtHash(floor(pane) + 5.0)) * step(back.y, roofs - 0.05) * step(0.02, back.y);
+    vec2 inPane = smoothstep(0.5, 0.3, abs(fract(pane) - 0.5));
+    mirror += uSkyLight.w * isLit * inPane.x * inPane.y * vec3(0.55, 0.3, 0.12);
     // Two soft stripes of light over the glass
     float stripe = fract((place.x * 0.8 + place.y * 0.55) * 0.42 + dot(cameraPosition.xz, vec2(0.02)));
     float stripes = smoothstep(0.0, 0.03, stripe) * smoothstep(0.2, 0.17, stripe) +
@@ -553,6 +561,28 @@ export function signUvs(name) {
 /** Signs of the real businesses, see `realShops.js`. */
 const SHOP_SIGNS = '/city/shops.webp'
 
+/** Light of a lamp at noon, as a share of its light at night. */
+const DAY_SHARE = 0.3
+/**
+ * Lets parts of a material burn. `light` is GLSL for the colour of the light. A colour of the vertices above 1 burns
+ * too, so one material can have both paint and lamps.
+ */
+export function addGlow(material, light = 'max(vColor.rgb - 1.0, 0.0)') {
+  const compile = material.onBeforeCompile
+  const key = material.customProgramCacheKey?.() ?? ''
+  material.onBeforeCompile = (shader, gl) => {
+    compile?.call(material, shader, gl)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      totalEmissiveRadiance += ${light} * mix(${DAY_SHARE}, 1.0, uSkyLight.w);
+      diffuseColor.rgb = min(diffuseColor.rgb, vec3(1.0));`
+    )
+  }
+  material.customProgramCacheKey = () => `${key}-glow-${light}`
+  return material
+}
+
 let materials
 /** Materials of the city. All parts share them. */
 export function useCityMaterials() {
@@ -618,6 +648,9 @@ export function useCityMaterials() {
       rail: plain({ roughness: 0.2, metalness: 0.92 }),
       grass: plain({ roughness: 1 }),
       cloth: plain({ roughness: 0.95, side: DoubleSide }),
+      // Bulbs and the glass of lamps. `redGlow` is for the back of trams.
+      glow: addGlow(plain({ roughness: 0.4 }), 'diffuseColor.rgb * 3.4'),
+      redGlow: addGlow(plain({ roughness: 0.4, color: '#ff2a18' }), 'diffuseColor.rgb * 2.2'),
       sign: lightBox(signs),
       // Darker, because the white signs of the brands lose their colours in the sun
       shops: lightBox(shops, { color: '#b0b0b0', emissiveIntensity: 0.16 })

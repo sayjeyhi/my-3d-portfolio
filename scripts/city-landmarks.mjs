@@ -578,8 +578,9 @@ function buildStation() {
       stone
     )
   // The high roof
-  slopes(t, [-14.5, 14.5, -24, -0.4, 22.6], [-7, 7, -16, -7.5, 31.2], 'roof', SLATE)
-  for (const z of [-7.5, -16]) cresting(t, -7, 7, 31.2, z, 1.2, '#2c2f33')
+  // The roof reaches the back wall, which stands at z = -30, so that nothing hangs in the air
+  slopes(t, [-14.5, 14.5, -30, -0.4, 22.6], [-7, 7, -22.9, -7.5, 31.2], 'roof', SLATE)
+  for (const z of [-7.5, -22.9]) cresting(t, -7, 7, 31.2, z, 1.2, '#2c2f33')
   for (const x of [-9.6, -6.2, 6.2, 9.6])
     dormer(t, x, 24.2, -1.5, 1.2, 1.3, 2.4, [red, SLATE, stone])
   for (const x of [-5.6, 5.6]) dormer(t, x, 27.3, -4, 1, 1, 2, [red, SLATE, stone])
@@ -597,7 +598,7 @@ function buildStation() {
   for (const side of [-1, 1]) {
     const wing = t.at(side * 42.25, 0, -11.6)
     stationWall(wing, -19.75, 19.75, [4.6, 10.2, 16, 17], 14, random)
-    slopes(wing, [-19.9, 19.9, -18, 0.3, 17], [-19.9, 19.9, -12.5, -5.2, 21.8], 'roof', SLATE)
+    slopes(wing, [-19.9, 19.9, -19.2, 0.3, 17], [-19.9, 19.9, -13.4, -5.2, 21.8], 'roof', SLATE)
     cresting(wing, -19.75, 19.75, 21.8, -5.2, 0.7, '#2c2f33', 0.7)
     wing.box('brick', [-19.75, 0, -19], [19.75, 17, -1], brick, 'ntb')
     for (const x of [-8.5, 7.5]) {

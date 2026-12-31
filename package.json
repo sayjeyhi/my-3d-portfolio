@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/components/3D/ride/ride.test.js",
+    "test": "node --test src/components/3D/ride/*.test.js src/components/3D/visit/*.test.js",
     "test:browser": "node --test tests/browser.test.mjs",
     "check-transfer": "node scripts/check-transfer.mjs",
     "check-size": "node scripts/check-size.mjs",

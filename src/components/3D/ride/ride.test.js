@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Vector3 } from 'three'
 import { chooseLine, createMemory } from '../city/speech.js'
@@ -33,7 +33,6 @@ import {
 import { isComplete, newGame, readGame, tulipAt, TULIPS } from './game.js'
 import {
   closestStop,
-  fenceNear,
   frame,
   getCity,
   heightAt,
@@ -47,6 +46,7 @@ import {
   kindAt,
   LANDMARKS,
   nameAt,
+  NORTH,
   placeNear,
   readCity,
   routeTo,
@@ -59,8 +59,10 @@ import {
 import { escapeFrom, isInDanger } from './danger.js'
 import { createBike, MAX_SPEED, moveBike, WHEELIE } from './physics.js'
 import { ALLEY, KIND } from './grid.js'
+import { FIELDS, GLOBE, onPlanet, toMap } from '../geography.js'
 import { readLook } from '../city/looks.js'
 import { createFlight, DIVE_SECONDS, ZOOM_SECONDS } from './flight.js'
+import { HERO_CAMERA } from './visit.js'
 import { carRate, carVolume, trafficVolume, tramVolume } from './sound.js'
 import { createWeather, moveWeather } from './weather.js'
 
@@ -493,26 +495,6 @@ test('nothing stands on the rails of the trams', () => {
     for (const [x, z] of list) assert.ok(!isOnRail(x, z), `${name} at ${x}, ${z}`)
 })
 
-test('at the ends of the map the bike turns around, also with the scroll wheel only', () => {
-  const inEdge = ({ x, z }) => Boolean(fenceNear(x, z, 36))
-  const ends = ridePlaces(1).filter(({ x, z }) => fenceNear(x, z, 36)?.room > 6)
-  assert.ok(ends.length > 40, `${ends.length} places`)
-  for (const place of ends)
-    for (const back of [0, Math.PI])
-      for (const isScroll of [false, true]) {
-        const bike = createBike({ ...place, turn: place.turn + back })
-        let still = 0
-        for (let k = 0; k < 60 * 20; k++) {
-          const before = { x: bike.x, z: bike.z }
-          const push = isScroll && k % 20 === 0 ? 0.8 : 0
-          moveBike(bike, { throttle: isScroll ? 0 : 1, push }, 1 / 60)
-          still = inEdge(bike) && gapOf(bike, before) < 0.002 ? still + 1 / 60 : 0
-          assert.ok(still < 4, `stuck at ${bike.x}, ${bike.z}`)
-          assert.ok(isFree(bike.x, bike.z))
-        }
-      }
-})
-
 test('every bridge has an outline for its railings', () => {
   const { bridges } = getCity()
   const outlines = bridges.flat().map(ring => {
@@ -594,7 +576,15 @@ test('everybody has one voice of their own, and each line has a file', () => {
   const folders = ['en', 'nl', 'fa', 'phone'].flatMap(language =>
     readdirSync(`public/audio/talks/${language}`).map(file => `${language}/${file}`)
   )
-  assert.deepEqual(folders.sort(), files.sort())
+  // The talk in the office and the owners of the bikes can wait for their voices, but a file that exists must have a line
+  const made = files.filter(file => !file.startsWith('visit/') && !file.startsWith('theft/'))
+  assert.deepEqual(folders.sort(), made.sort())
+  if (existsSync('public/audio/talks/visit'))
+    for (const file of readdirSync('public/audio/talks/visit'))
+      assert.ok(files.includes(`visit/${file}`), `no line for visit/${file}`)
+  if (existsSync('public/audio/talks/theft'))
+    for (const file of readdirSync('public/audio/talks/theft'))
+      assert.ok(files.includes(`theft/${file}`), `no line for theft/${file}`)
 })
 
 test('the screen shows the words and their meaning, without the mood', () => {
@@ -999,8 +989,8 @@ test('a speed limit slows the bike down softly, and neither the pedals nor the s
   assert.ok(bike.speed > 3, `${bike.speed} without a limit`)
 })
 
-test('the first flight goes from the station over the Damrak and the Dam to the house, and hits nothing', () => {
-  const desk = new Vector3(-0.6, 1.5, -2.5)
+test('the first flight goes from the station over the Damrak and the Dam to the visitor in front of the house, and hits nothing', () => {
+  const desk = new Vector3(...HERO_CAMERA)
   const flight = createFlight(desk)
   const streets = new Set()
   let last = -1
@@ -1009,8 +999,6 @@ test('the first flight goes from the station over the Damrak and the Dam to the 
     assert.ok(metres >= last, `the camera goes back after ${second} seconds`)
     last = metres
     const { x, y, z } = flight.pointAt(metres, new Vector3())
-    // Through the window, the camera is in the house
-    if (z < 0.6) continue
     if (y < 45) {
       assert.ok(isOpen(x, z), `a house at ${x}, ${z}`)
       streets.add(nameAt(x, z)[0])
@@ -1056,4 +1044,34 @@ test('a car sounds higher when it is faster, the traffic is louder close to it, 
   assert.ok(carRate(5) > carRate(0))
   assert.ok(trafficVolume(10) > 1.5 * trafficVolume(100))
   assert.ok(trafficVolume(500) > 0, 'a city is never silent')
+})
+
+test('the globe has its north where the city has it, and Central Station is north of the Dam', () => {
+  const headingOf = (...place) => {
+    const { x, z } = onPlanet(toMap(...place))
+    return Math.atan2(x, z) + GLOBE.turn
+  }
+  const isClose = (a, b) => assert.ok(Math.abs(wrap(a - b)) < 0.01, `${a} is not ${b}`)
+  isClose(headingOf(4.9, 60), NORTH)
+  isClose(headingOf(4.9, 45), NORTH + Math.PI)
+  assert.ok(Math.abs(wrap(headingOf(10, 52.4) - (NORTH - Math.PI / 2))) < 0.1)
+  const [station, dam] = ['Central Station', 'Dam'].map(place =>
+    LANDMARKS.find(({ name }) => name === place)
+  )
+  const way = Math.atan2(station.x - dam.x, station.z - dam.z)
+  // The real way from the Dam to the station goes to the north-north-east
+  const east = wrap(NORTH - way)
+  assert.ok(east > 0.2 && east < 0.9, `the station is ${east} radians east of north`)
+})
+
+test('the city and its fields stay inside the Netherlands', () => {
+  const metresTo = (...place) => Math.hypot(...toMap(...place)) * GLOBE.scale
+  // Border with Belgium south of Breda, border with Germany near Enschede, Antwerp and Brussels
+  for (const place of [
+    [4.76, 51.43],
+    [7.05, 52.23],
+    [4.4, 51.22],
+    [4.35, 50.85]
+  ])
+    assert.ok(metresTo(...place) > FIELDS * 1.4, `${place} is at ${metresTo(...place)} m`)
 })

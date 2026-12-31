@@ -207,6 +207,67 @@ button:not(.outline-squircle, .skip-squircle),
   background: radial-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.3));
 }
 
+/* The city stays visible, because the settings change its light */
+.settings-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.15);
+}
+
+/* Sliders of the settings. `--filled` is the part before the handle. */
+.game-range {
+  --track: linear-gradient(
+    to right,
+    #26c883 var(--filled, 0%),
+    rgba(255, 255, 255, 0.25) var(--filled, 0%)
+  );
+  height: 2.25rem;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.game-range--sky {
+  --track: linear-gradient(
+    to right,
+    #0b1230 0%,
+    #141d47 20%,
+    #f08a4b 26%,
+    #8cc4f0 36%,
+    #5fb0f5 54%,
+    #8cc4f0 74%,
+    #f2703d 82%,
+    #3a2557 88%,
+    #0b1230 96%
+  );
+}
+.game-range::-webkit-slider-runnable-track {
+  height: 0.5rem;
+  border-radius: 1rem;
+  background: var(--track);
+}
+.game-range::-moz-range-track {
+  height: 0.5rem;
+  border-radius: 1rem;
+  background: var(--track);
+}
+.game-range::-webkit-slider-thumb {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-top: -0.4375rem;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+}
+.game-range::-moz-range-thumb {
+  width: 1.375rem;
+  height: 1.375rem;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+}
+
+input:focus-visible,
 button:focus-visible,
 a:focus-visible {
   outline: 3px solid #ffd34d;

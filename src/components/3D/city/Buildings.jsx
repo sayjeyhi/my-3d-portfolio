@@ -15,6 +15,7 @@ const PALETTE = `const vec3 HOUSE_COLORS[${COLORS.length}] = vec3[](${COLORS.map
  */
 const COLOR = `
   float isGlass = 0.0;
+  vec3 windowLight = vec3(0.0);
   float pick = fract(vSeed * 0.61803 + 0.13);
   float landmark = vSeed > 250.5 ? vSeed - 250.0 : 0.0;
   if (vWindow < -1.0) {
@@ -54,8 +55,13 @@ const COLOR = `
     vec3 wall = mix(brick, stone, rim.x * rim.y);
     float luck = fract(sin(dot(floor(at) + vSeed, vec2(12.99, 78.23))) * 43758.5);
     vec3 pane = mix(vec3(0.03, 0.04, 0.05), vec3(0.5, 0.33, 0.15), step(0.84, luck));
+    float night = uSkyLight.w, isLit = step(mix(0.84, 0.5, night), luck);
     wall = mix(wall, mix(pane, stone, max(bars.x, bars.y)), glass.x * glass.y);
     isGlass = detail * glass.x * glass.y * (1.0 - max(bars.x, bars.y));
+    // Lamps behind the windows. From far away only their mean light is left.
+    vec3 lampColor = mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.76, 0.46), fract(luck * 37.0));
+    windowLight = lampColor * night * (landmark > 0.5 ? 0.45 : 1.0) * (0.35 + 0.65 * fract(luck * 91.0)) *
+      mix(0.07, isLit * isGlass * 0.85, detail);
     diffuseColor.rgb = mix(mix(brick, vec3(0.12, 0.11, 0.1), 0.35), wall, detail);
     // Dirt above the street
     diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.0, 1.4, vPlace.y);
@@ -82,6 +88,10 @@ function createMaterial() {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${varyings}\n${PALETTE}${GLASS_SHINE}`)
       .replace('#include <color_fragment>', COLOR)
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += windowLight;'
+      )
       .replace(
         '#include <output_fragment>',
         `if (isGlass > 0.01) {

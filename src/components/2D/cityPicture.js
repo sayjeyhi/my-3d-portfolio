@@ -147,8 +147,59 @@ export function drawDot(pen, x, y, radius, color, edge) {
   pen.stroke()
 }
 
-/** The bike: an arrow that points up. */
-export function drawBike(pen, size) {
+/** Moves a sign away from another one, to a distance of at least `gap`, so they do not cover each other. */
+export function keepApart([x, y], [otherX, otherY], gap) {
+  const [dx, dy] = [x - otherX, y - otherY]
+  const away = Math.hypot(dx, dy)
+  if (away >= gap) return [x, y]
+  const [ux, uy] = away > 0.01 ? [dx / away, dy / away] : [0, 1]
+  return [otherX + ux * gap, otherY + uy * gap]
+}
+
+/** The office: a gold star with its middle at (x, y). */
+export function drawStar(pen, x, y, radius) {
+  pen.beginPath()
+  for (let i = 0; i < 10; i++) {
+    const [turn, reach] = [(i * Math.PI) / 5, i % 2 ? radius * 0.45 : radius]
+    pen.lineTo(x + Math.sin(turn) * reach, y - Math.cos(turn) * reach)
+  }
+  pen.closePath()
+  pen.lineJoin = 'round'
+  pen.lineWidth = radius / 2.2
+  pen.strokeStyle = '#1c2125'
+  pen.stroke()
+  pen.fillStyle = '#ffc531'
+  pen.fill()
+}
+
+/** The parked bike: a blue dot with two wheels and a frame. */
+export function drawBikeSign(pen, x, y, radius) {
+  drawDot(pen, x, y, radius, '#1f5fbf', radius / 6)
+  const at = (dx, dy) => [x + dx * radius, y + dy * radius]
+  pen.beginPath()
+  for (const side of [-0.42, 0.42]) {
+    const [wheelX, wheelY] = at(side, 0.2)
+    pen.moveTo(wheelX + radius * 0.27, wheelY)
+    pen.arc(wheelX, wheelY, radius * 0.27, 0, Math.PI * 2)
+  }
+  pen.moveTo(...at(-0.42, 0.2))
+  for (const [dx, dy] of [
+    [-0.18, -0.25],
+    [0.25, -0.25],
+    [0, 0.2],
+    [-0.42, 0.2]
+  ])
+    pen.lineTo(...at(dx, dy))
+  pen.moveTo(...at(0.42, 0.2))
+  pen.lineTo(...at(0.2, -0.45))
+  pen.lineTo(...at(0.4, -0.45))
+  pen.lineWidth = radius / 9
+  pen.lineCap = 'round'
+  pen.stroke()
+}
+
+/** The visitor, on foot or on the bike: an arrow that points up. */
+export function drawVisitor(pen, size) {
   pen.beginPath()
   for (const [x, y] of [
     [0, -1],

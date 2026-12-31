@@ -211,7 +211,7 @@ export function Office(props) {
         <group
           ref={fanRef}
           onClick={handleFanClick}
-          position={[-1.006, 2.642, 0.881]}
+          position={[-1.006, 3.692, 0.881]}
           rotation={[0, Math.PI / 2, 0]}
           scale={0.267}
         >
@@ -560,7 +560,7 @@ export function Office(props) {
         <mesh
           geometry={nodes.Cube004.geometry}
           material={materials['Material.007']}
-          position={[-1.125, 2.603, -0.931]}
+          position={[-1.125, 3.453, -0.931]}
           rotation={[0, 0, 0.706]}
           scale={[0.014, 0.041, 0.008]}
           ref={clockHourRef}
@@ -568,13 +568,13 @@ export function Office(props) {
         <mesh
           geometry={nodes.Cube005.geometry}
           material={materials['Material.007']}
-          position={[-1.125, 2.603, -0.922]}
+          position={[-1.125, 3.453, -0.922]}
           rotation={[0, 0, -0.788]}
           scale={[0.014, 0.069, 0.008]}
           ref={clockMinsRef}
         />
         <group
-          position={[-1.125, 2.381, -0.962]}
+          position={[-1.125, 3.231, -0.962]}
           rotation={[Math.PI / 2, 0, 0]}
           scale={[0.222, 0.065, 0.222]}
         >

@@ -21,6 +21,8 @@ export const WATER_Y = -1.5
 export const HOME_WIDTH = 5.8
 export const frame = createFrame(FRAME)
 export { LANDMARKS }
+/** Heading of the real north. The top of the map is 30 degrees away from it. */
+export const NORTH = (Math.PI * 7) / 6 - frame.turn
 const { width, toCell, indexAt } = createCells(frame)
 
 /** Where the parked bike waits, a little turned to the street. `turn` is its heading. */
@@ -116,6 +118,8 @@ export async function readCity(file) {
     })),
     routes: new Map()
   }
+  // The real squares have far fewer benches than the baked plan: keep one in four
+  if (city.places?.benches) city.places.benches = city.places.benches.filter((_, i) => i % 4 === 0)
   return city
 }
 

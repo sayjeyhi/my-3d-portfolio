@@ -18,7 +18,7 @@ import {
 import { zoomAt } from './ride/flight'
 import { journey, shared } from './ride/journey'
 import { LANDMARKS } from './ride/map'
-import { SUN } from './Sky'
+import { SUN } from './ride/daylight'
 
 const { clamp, smoothstep } = MathUtils
 
@@ -49,7 +49,7 @@ export function ScreenEffects({ quality, hasPicture }) {
     const { blur } = journey
     const zoom = zoomAt(journey.dive)
     // The blur of the dive is gentle, so the clouds stay readable
-    const corners = Math.max(pulse(zoom, 0.17, 0.5, 0.7, 1) * 0.5, blur.corners)
+    const corners = Math.max(pulse(zoom, 0.17, 0.5, 0.7, 1) * 0.5, blur.corners, blur.speed)
     if (!hasPicture) gl.render(scene, camera)
     if (corners === 0 && blur.dialogue === 0) return
 
@@ -168,7 +168,7 @@ function createScreen(samples) {
           ).toFixed(1)} + ${layer % 97}.0;
           place += uTime * vec2(0.05, 0.03);
           float density = smoothstep(0.34, 0.7, cloud(place));
-          float shade = cloud(place + vec2(${(SUN.x * 0.5).toFixed(3)}, ${(SUN.z * 0.5).toFixed(
+          float shade = cloud(place + vec2(${(SUN[0] * 0.5).toFixed(3)}, ${(SUN[2] * 0.5).toFixed(
             3
           )}));
           density *= down * smoothstep(1.0, 1.35, height) * (1.0 - smoothstep(2.6, 4.5, height));

@@ -181,7 +181,7 @@ export function Trees({ places }) {
         )
         .replace(
           '#include <emissivemap_fragment>',
-          'totalEmissiveRadiance += diffuseColor.rgb * 0.2;'
+          'totalEmissiveRadiance += diffuseColor.rgb * 0.2 * uSkyLight.rgb;'
         )
     }
     shadow.onBeforeCompile = addWind

@@ -8,6 +8,8 @@ import {
   streetsAt,
   wrap
 } from '../ride/map.js'
+import { obstacles } from '../ride/chase.js'
+import { closeTo, isFreeOf, pushAside, stepTo } from '../ride/solids.js'
 
 /**
  * People and cyclists who move over the streets of the map. Everybody follows the lines of the streets, on the right
@@ -79,8 +81,14 @@ const HIDDEN = 62
 const JUMP = 30
 /** Metres between the middle of somebody and the bike of the visitor. */
 const BIKE_SPACE = 1.15
+/** Trams and cars closer than this can be in the way of somebody, in metres. */
+const SOLID_REACH = 12
+/** Metres between the middle of somebody and the side of a tram or a car. */
+const SIDE = 0.7
 /** Turns away from the way that somebody tries, the best first. */
 const TRIES = [0, 0.3, -0.3, 0.6, -0.6, 0.95, -0.95, 1.4, -1.4]
+/** Turns of a short step that lets somebody slip along a wall that is not straight along an axis. */
+const SLIDES = [0.5, -0.5, 1, -1]
 /** Seconds without progress after which somebody gets another place, when nobody sees it. */
 const STUCK = 5
 /** Seconds that somebody waits for others who stand in the way. Then they pass close to each other. */
@@ -270,7 +278,7 @@ function isCrowded(people, x, z) {
 }
 
 /** A place on a street around the visitor for somebody. `isHidden` says that nobody sees it. */
-function place(person, people, kind, eye, random, isHidden) {
+function place(person, people, kind, eye, trams, random, isHidden) {
   const { parts } = getCity()
   const spots =
     person.isExtra &&
@@ -301,6 +309,7 @@ function place(person, people, kind, eye, random, isHidden) {
       !kind.isOpen(midX, midZ) ||
       !kind.isLiked(px, pz) ||
       isCrowded(people, px, pz) ||
+      !isFreeOf(px, pz, trams, [0, 1]) ||
       !isHidden(px, pz, far)
     )
       continue
@@ -382,7 +391,7 @@ function isBlocked(person, turn, { space }, near, eye, trams) {
     if (near.some(other => other !== person && isClose(other, Math.max(space, other.space ?? 0))))
       return true
     if (isClose({ x: eye.x, z: eye.z, turn: eye.turn }, BIKE_SPACE, eye.speed)) return true
-    if (trams.some(tram => isClose(tram, 2.1))) return true
+    if (trams.some(tram => isClose(tram, tram.radius + SIDE))) return true
   }
   return false
 }
@@ -402,7 +411,7 @@ export function moveCrowd(name, people, eye, others, trams, random, step) {
     const far = Math.hypot(person.x - eye.x, person.z - eye.z)
     const isLost = person.stuck > STUCK && (far > HIDDEN || !eye.isVisible(person.x, person.z))
     if (person.isPlaced && far < REACH + 4 && !isLost) continue
-    if (!place(person, people, kind, eye, random, isHidden))
+    if (!place(person, people, kind, eye, trams, random, isHidden))
       Object.assign(person, { x: 1e6, z: 1e6, isPlaced: false })
   }
   if (!step) return
@@ -410,8 +419,11 @@ export function moveCrowd(name, people, eye, others, trams, random, step) {
   const closeTrams = trams.filter(tram => Math.hypot(tram.x - eye.x, tram.z - eye.z) < REACH + 10)
   for (const person of people) {
     if (!person.isPlaced) continue
+    const near = nearOf(person.x, person.z)
+    const solids = closeTo(person, closeTrams, SOLID_REACH)
     if (person.flight > 0) {
-      run(person, step)
+      run(person, near, solids, eye, step)
+      pushAside(person, solids, isWalkable, step)
       continue
     }
     let goal = detourGoal(person, kind) ?? reachableGoal(person, kind)
@@ -422,7 +434,6 @@ export function moveCrowd(name, people, eye, others, trams, random, step) {
       goal = reachableGoal(person, kind)
     }
     const wanted = Math.atan2(goal[0] - person.x, goal[1] - person.z)
-    const near = nearOf(person.x, person.z)
     const reach = 0.35 + person.pace * 0.25
     const canStand = turn =>
       [0.5, 1].every(share =>
@@ -434,7 +445,7 @@ export function moveCrowd(name, people, eye, others, trams, random, step) {
     // A detour goes through places that are too narrow to look for another way
     const ways = person.detour.length ? [wanted] : TRIES.map(turn => wanted + turn).filter(canStand)
     const others = person.waited > PATIENCE ? [] : near
-    const open = ways.find(turn => !isBlocked(person, turn, kind, others, eye, closeTrams))
+    const open = ways.find(turn => !isBlocked(person, turn, kind, others, eye, solids))
     const free = open ?? ways[0]
     // Waits when there is no way, or turns around at a wall
     const pace = open === undefined ? 0 : person.pace * (person.limit ?? 1)
@@ -450,7 +461,11 @@ export function moveCrowd(name, people, eye, others, trams, random, step) {
     const move = [
       [dx, dz],
       [dx, 0],
-      [0, dz]
+      [0, dz],
+      ...SLIDES.map(turn => {
+        const heading = person.turn + turn
+        return [Math.sin(heading) * length * 0.7, Math.cos(heading) * length * 0.7]
+      })
     ].find(([mx, mz]) => {
       const [x, z] = [person.x + mx, person.z + mz]
       // Who stands too close to a wall can leave it, but not go through it
@@ -462,6 +477,7 @@ export function moveCrowd(name, people, eye, others, trams, random, step) {
     person.z += move[1]
     person.length = Math.hypot(...move)
     makeSpace(person, near, kind, step)
+    pushAside(person, solids, isWalkable, step)
     person.waited =
       open === undefined ? person.waited + step : Math.max(0, person.waited - step / 2)
     watchProgress(person, kind, step)
@@ -541,24 +557,30 @@ function makeSpace(person, near, { space, isOpen }, step) {
     // `room` is what somebody needs who does not go around the others
     const wanted = other.room ?? space
     if (other === person || gap >= wanted || gap < 1e-4) continue
-    const push = Math.min((wanted - gap) / gap, 1) * 1.4 * step
+    // The closer, the harder: people who walk into each other part within a few frames, and do not stay inside
+    const deep = (wanted - gap) / wanted
+    const push = Math.min((wanted - gap) / gap, 1) * (1.4 + 7 * deep * deep) * step
     x += dx * push
     z += dz * push
   }
   if (isOpen(x, z)) Object.assign(person, { x, z })
 }
 
+/** The bike of the visitor, for somebody who runs. */
+const BIKE = { radius: 0.35 }
 /** Metres per second of somebody who runs from the bike. */
 export const RUN_SPEED = 3.7
-/** Runs to the place `escape`, and then the way goes on from there. */
-function run(person, step) {
+/** Runs to the place `escape`, around everything in the way, and then the way goes on from there. */
+function run(person, near, solids, bike, step) {
   person.flight -= step
-  const [dx, dz] = [person.escape[0] - person.x, person.escape[1] - person.z]
-  const left = Math.hypot(dx, dz)
-  person.length = Math.min(left, RUN_SPEED * step)
-  person.move = left > 0.05 ? RUN_SPEED : 0
-  if (left < 0.05) return
-  person.turn = Math.atan2(dx, dz)
-  person.x += (dx / left) * person.length
-  person.z += (dz / left) * person.length
+  const { x, z } = person
+  const things = [
+    ...solids,
+    ...closeTo(person, obstacles.fixed, 3),
+    { ...BIKE, x: bike.x, z: bike.z }
+  ]
+  const ways = { isOpen: hasBodyRoom, solids: things, people: near }
+  person.length = stepTo(person, person.escape, RUN_SPEED * step, ways)
+  person.move = person.length ? RUN_SPEED : 0
+  if (person.length) person.turn = Math.atan2(person.x - x, person.z - z)
 }

@@ -12,6 +12,8 @@ const KEYS = {
   ArrowRight: 'right',
   KeyD: 'right',
   Space: 'brake',
+  ShiftLeft: 'run',
+  ShiftRight: 'run',
   KeyX: 'wheelie',
   KeyV: 'noHands'
 }

@@ -1,7 +1,9 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Matrix4 } from 'three'
 import { Instances } from './Instances'
-import { LampLight, lightGlass } from './LampLight'
+import { heightAt } from '../ride/map'
+import { createFloodlights } from './floodlights'
+import { COLORS, setLights } from './lights'
 import { preloadModel, useModel } from '../useModel'
 
 /** Poly Haven models: [list of places, folder, size]. */
@@ -16,13 +18,33 @@ const MODELS = [
 ]
 const url = name => `/models/street/${name}.glb`
 
+/** Height of the lantern of a street lamp above its foot, in metres. */
+const LANTERN = 3.5
+
+/** The street lamps burn: their glass gives light. */
+function lightGlass(material) {
+  material.emissive.set('#ffb055')
+  material.emissiveIntensity = 5
+}
+
 export function Props({ places }) {
+  useEffect(
+    () =>
+      setLights(
+        'streets',
+        places.lamps.map(([x, z, , , raised = 0]) => [
+          ...[x, heightAt(x, z) + raised + LANTERN, z, COLORS.lantern, 9.5, 1.5],
+          { halo: 2.2, day: 0.14 }
+        ])
+      ),
+    [places]
+  )
+  useEffect(() => setLights('buildings', createFloodlights()), [])
   return (
     <>
       {MODELS.map(([list, name, size]) => (
         <Model key={name} url={url(name)} places={places[list]} size={size} />
       ))}
-      <LampLight places={places.lamps} />
     </>
   )
 }

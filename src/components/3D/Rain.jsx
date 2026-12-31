@@ -4,6 +4,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, ShaderMaterial, Vector3 
 import { createRandom } from './city/random'
 import { HOME_WIDTH } from './ride/map'
 import { bike, journey, shared } from './ride/journey'
+import { skyLight } from './city/lightMap'
 
 const DROPS = 3200
 /** Size in metres of the box of rain around the camera. A drop that leaves it comes back on the other side. */
@@ -43,6 +44,7 @@ const createRain = () =>
       uTime: shared.uTime,
       uRain: shared.uRain,
       uColor: { value: new Color('#c9d3dc') },
+      uSkyLight: { value: skyLight },
       uShown: { value: 1 },
       /** Way of a drop for one metre down, as the rider sees it. */
       uFall: { value: new Vector3() }
@@ -75,10 +77,11 @@ const createRain = () =>
       }`,
     fragmentShader: `
       uniform vec3 uColor;
+      uniform vec4 uSkyLight;
       uniform float uShown;
       varying float vLight;
       void main() {
-        gl_FragColor = vec4(uColor, 0.46 * vLight * uShown);
+        gl_FragColor = vec4(uColor * max(uSkyLight.rgb, vec3(0.3)), 0.46 * vLight * uShown);
         #include <tonemapping_fragment>
         #include <encodings_fragment>
       }`

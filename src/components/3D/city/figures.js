@@ -357,7 +357,7 @@ function createMaterials(map, folds, poses, { head, jaw, hinge, lips }) {
           // Small fibres at the edge of cloth, and light that goes through the skin, make the outline brighter
           float edge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
           reflectedLight.indirectDiffuse *= 1.0 + edge * mix(0.7, 1.6, clothPart);
-          reflectedLight.directDiffuse += (1.0 - clothPart) * vec3(0.05, 0.012, 0.006) * (0.4 + edge);
+          reflectedLight.directDiffuse += (1.0 - clothPart) * vec3(0.05, 0.012, 0.006) * (0.4 + edge) * uSkyLight.rgb;
         }`
       )
       .replace(

@@ -12,6 +12,7 @@ const STEP = 10
 
 /** Many copies of one mesh, only the ones near `journey.focus`. `places` are [x, z, turn, size, height above the street],
  * `moving` are more copies that change their place in each frame: { matrix, tint, isNear }.
+ * Only copies between `from` and `reach` metres are drawn, so a model can have a simple form for the distance.
  * `matrix` moves the part inside of its model. With `isOnSlope` it follows the slope of the bridges. */
 export function Instances({
   places,
@@ -22,6 +23,7 @@ export function Instances({
   lift = 0,
   isOnSlope,
   reach = REACH,
+  from = 0,
   moving,
   ...props
 }) {
@@ -46,8 +48,12 @@ export function Instances({
 
   const updateMoving = () => {
     let count = fixed.current
+    const { focus } = journey
     for (const { matrix, tint, isNear } of moving) {
       if (!isNear) continue
+      const { elements } = matrix
+      const away = Math.hypot(elements[12] - focus.x, elements[14] - focus.z)
+      if (away > reach || away <= from) continue
       mesh.current.setMatrixAt(count, matrix)
       if (tints) mesh.current.setColorAt(count, color.set(tint))
       count++
@@ -65,7 +71,8 @@ export function Instances({
     last.current = [focus.x, focus.z]
     let count = 0
     places.forEach(([x, z], i) => {
-      if (Math.hypot(x - focus.x, z - focus.z) > reach) return
+      const away = Math.hypot(x - focus.x, z - focus.z)
+      if (away > reach || (from && away <= from)) return
       mesh.current.instanceMatrix.array.set(matrices.subarray(i * 16, i * 16 + 16), count * 16)
       if (tints) mesh.current.setColorAt(count, color.set(tints[i % tints.length]))
       count++

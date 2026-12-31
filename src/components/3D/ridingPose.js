@@ -123,6 +123,19 @@ export function rememberRest(nodes) {
       straighten(front, direction)
       bone.userData.axes = [direction, direction.clone().cross(front)]
     }
+    // Each part of a finger bends to the palm. The second axis of a left hand looks out of the palm
+    const inside = nodes[`${name}Hand`].userData.axes[1].clone()
+    if (name === 'Right') inside.negate()
+    for (const finger of FINGERS) {
+      const inHand = new Quaternion()
+      for (const part of [1, 2, 3]) {
+        const bone = nodes[`${name}Hand${finger}${part}`]
+        inHand.multiply(bone.quaternion)
+        const direction = nodes[`${name}Hand${finger}${part + 1}`].position.clone().normalize()
+        bone.userData.inside = inside.clone().applyQuaternion(inHand.clone().invert())
+        bone.userData.bend = direction.cross(bone.userData.inside).normalize()
+      }
+    }
   }
 }
 
@@ -189,6 +202,58 @@ export function reachWithHand(root, nodes, point, weight) {
   goal.copy(point)
   bend.set(-0.5, -1, -0.2).transformDirection(root.matrixWorld)
   reach([nodes.RightArm, nodes.RightForeArm, nodes.RightHand], weight)
+}
+
+/** Turns of the three parts of a finger in a loose fist, from the first finger to the little one, in radians. */
+const BENDS = [
+  [0.65, 0.95, 0.5],
+  [0.85, 1.05, 0.6],
+  [1, 1.1, 0.65],
+  [1.1, 1.1, 0.65]
+]
+/** The model has its fingers wide apart. These turns to the middle finger close them, in radians. */
+const CLOSE = [-0.1, 0, 0.09, 0.17]
+const [wrist, palm, back] = Array.from({ length: 3 }, () => new Vector3())
+const closing = new Quaternion()
+
+/**
+ * Moves the arms from the animation of this frame to the poses of `createGestures`. The elbow stays near the body, and
+ * the forearm takes a part of the turn of the hand, as the two bones in it do.
+ */
+export function moveArms(root, nodes, { weight, ...poses }) {
+  root.updateWorldMatrix(true, true)
+  for (const [name, side] of [
+    ['Left', 1],
+    ['Right', -1]
+  ]) {
+    const pose = poses[name.toLowerCase()]
+    const [upper, lower, hand] = ['Arm', 'ForeArm', 'Hand'].map(part => nodes[name + part])
+    const toWorld = (vector, [x, y, z]) =>
+      vector.set(side * x, y, z).transformDirection(root.matrixWorld)
+    root.localToWorld(goal.set(side * pose.hand[0], pose.hand[1], pose.hand[2]))
+    toWorld(bend, [0.45, -1, -0.35])
+    findJoint([upper, lower, hand])
+    bone1.subVectors(knee, start).normalize()
+    bone2.subVectors(goal, knee).normalize()
+    hinge.crossVectors(bone1, bone2).normalize()
+    // A wrist does not bend far, so the fingers partly follow the forearm
+    toWorld(wrist, pose.fingers).lerp(bone2, 0.4).normalize()
+    straighten(toWorld(palm, pose.palm), wrist)
+    back.copy(palm).multiplyScalar(side)
+    orient(upper, upper.userData.axes, bone1, hinge, weight)
+    hinge.add(straighten(goalDirection.copy(back), bone2))
+    orient(lower, lower.userData.axes, bone2, straighten(hinge, bone2), weight)
+    orient(hand, hand.userData.axes, wrist, back, weight)
+    FINGERS.forEach((finger, i) =>
+      BENDS[i].forEach((angle, part) => {
+        const bone = nodes[`${name}Hand${finger}${part + 1}`]
+        turn.setFromAxisAngle(bone.userData.bend, angle * pose.curl)
+        if (part === 0)
+          turn.premultiply(closing.setFromAxisAngle(bone.userData.inside, side * CLOSE[i]))
+        bone.quaternion.slerp(turn.premultiply(bone.userData.rest), weight)
+      })
+    )
+  }
 }
 
 const [upwards, bearing] = [new Vector3(), new Quaternion()]

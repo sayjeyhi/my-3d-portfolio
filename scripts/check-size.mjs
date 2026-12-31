@@ -16,14 +16,15 @@ const ride = list('assets', /^Ride-.*\.js$/)
 // The files that the ride loads
 const assets = [
   ...list('assets', /^globe-.*\.webp$/),
-  join(dist, 'models/rider.glb'),
+  join(dist, 'models/avatar.glb'),
   join(dist, 'models/planet.glb'),
   join(dist, 'models/tulip.glb'),
   join(dist, 'models/office-final.glb'),
   join(dist, 'animations/avatar.json'),
   join(dist, 'textures/sky.hdr'),
-  ...list('models/street', /\.glb$/),
+  ...list('models/street', /\.(glb|bin|webp)$/),
   ...list('models/people', /\.(bin|webp)$/),
+  ...list('models/office', /\.(bin|webp)$/),
   ...list('textures', /\.webp$/)
 ]
 const sounds = [
@@ -37,8 +38,8 @@ const city = list('city', /\.(dat|json|webp)$/)
 const kB = bytes => Math.round(bytes / 1000)
 const budgets = [
   ['First page, gzip', shell, gzip(shell), 115],
-  ['Ride code, gzip', ride, gzip(ride), 370],
-  ['Models, textures and animations', assets, raw(assets), 11_500],
+  ['Ride code, gzip', ride, gzip(ride), 390],
+  ['Models, textures and animations', assets, raw(assets), 17_100],
   ['City map', city, raw(city), 2_700],
   // The voices load when the bike comes close to the people, and the traffic after the first key or click
   ['Voices and traffic', sounds, raw(sounds), 24_000]

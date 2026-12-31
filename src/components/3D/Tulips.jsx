@@ -10,7 +10,7 @@ import { paintTulip, useTulipModel } from './tulipModel'
 
 const COLORS = ['#e8432e', '#f2a51f', '#d94f86', '#8f4fb8']
 
-/** Tulips on the streets. The bike collects them. */
+/** Tulips on the streets. The bike collects them, so they show only while the visitor rides. */
 export function Tulips() {
   const { tulips } = useAtomValue(gameAtom)
   const nodes = useTulipModel()
@@ -39,7 +39,7 @@ function Tulip({ place: [x, z], geometry, material, isCollected }) {
   useFrame((_, delta) => {
     // A collected tulip jumps up and gets small
     left.current = isCollected ? Math.max(0, left.current - delta * 2.2) : 1
-    group.current.visible = left.current > 0 && journey.phase !== 'dive'
+    group.current.visible = left.current > 0 && journey.phase === 'ride'
     if (!group.current.visible) return
     const time = shared.uTime.value
     flower.current.rotation.y = time * 1.3 + x + (1 - left.current) * 9

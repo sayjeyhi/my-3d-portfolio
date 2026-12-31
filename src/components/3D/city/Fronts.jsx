@@ -4,6 +4,7 @@ import { Group, Mesh } from 'three'
 import { isTouchDevice } from '@/loading'
 import { bike, journey } from '../ride/journey'
 import { buildNext, createSquares } from './frontModel'
+import { setLights } from './lights'
 import { useCityMaterials } from './materials'
 
 /** Metres from the bike or from `journey.focus` to the squares with fronts. Squares farther than `far` go out of the memory. */
@@ -23,10 +24,12 @@ export function Fronts() {
     square.group = new Group()
     for (const [name, geometry] of parts) {
       const mesh = new Mesh(geometry, materials[name])
-      mesh.castShadow = mesh.receiveShadow = true
+      mesh.castShadow = name !== 'glow'
+      mesh.receiveShadow = true
       square.group.add(mesh)
     }
     group.current.add(square.group)
+    square.switchOff = setLights(`front-${square.key}`, square.lamps)
   }
   // The house of the office keeps its fronts while the dive is at the station
   const distanceTo = ({ x, z }) =>
@@ -51,6 +54,7 @@ export function Fronts() {
       if (!square.group || distanceTo(square) < REACH.far) continue
       for (const { geometry } of square.group.children) geometry.dispose()
       group.current.remove(square.group)
+      square.switchOff()
       square.group = null
     }
     build(REACH.near, BUDGET)

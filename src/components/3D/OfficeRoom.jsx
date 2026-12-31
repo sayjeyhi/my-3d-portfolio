@@ -2,31 +2,27 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei/core/RoundedBox'
 import { MathUtils } from 'three'
+import { NOISE } from './city/materials'
 import { createMaterial } from './material'
+import { GRAIN } from './office/materials'
 import { ParticleField } from './ParticleField'
 
 /**
- * Floor and small things around the desk. The walls belong to the house. All numbers are in the local space
- * of the office model: the floor top is y = 0.131 and the back wall faces +z.
+ * Floor and small things around the desk. The walls belong to the house, and the furniture to `office/Interior`. All numbers are in the local space
+ * of the office model: the floor top is y = 0.131.
  */
 const FLOOR_Y = 0.131
-const BACK_WALL_Z = -1.11
 const ANCHORS = {
-  shelf: [-0.33, 2.32, BACK_WALL_Z],
   mug: [0.33, 1.195, -0.47],
   lamp: [-1.53, 1.72, -0.67],
   rug: [-0.45, FLOOR_Y, 0.42]
 }
 
 const COLORS = {
-  wainscot: '#8fc1bd',
-  trim: '#ffffff',
   floor: '#e0b585',
   rugOuter: '#f3b95f',
   rugMiddle: '#fff4dd',
   rugInner: '#6fb3b8',
-  wood: '#c99461',
-  leaf: '#4fae6d',
   mug: '#3f8fa0'
 }
 
@@ -56,7 +52,6 @@ export function OfficeRoom({ isLampOn }) {
   return (
     <group>
       <Floor material={materials.floor} />
-      <Shelf materials={materials} />
 
       <group position={ANCHORS.rug}>
         {[
@@ -103,13 +98,13 @@ function Floor({ material }) {
         .replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;')
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
+        .replace('#include <common>', `#include <common>\nvarying vec3 vLocal;${NOISE}${GRAIN}`)
         .replace(
           '#include <color_fragment>',
           `float row = floor(vLocal.z * 5.0);
           float along = vLocal.x * 0.9 + fract(sin(row * 12.99) * 43.7) * 3.0;
           float tone = fract(sin(dot(vec2(row, floor(along)), vec2(12.98, 78.23))) * 437.5);
-          diffuseColor.rgb *= 0.86 + 0.22 * tone;
+          diffuseColor.rgb *= (0.8 + 0.26 * tone) * mix(vec3(0.72, 0.68, 0.62), vec3(1.14), grainOf(vec2(vLocal.x / 1.5 + row * 3.7, vLocal.z / 1.5)));
           float gap = max(step(0.965, fract(vLocal.z * 5.0)), step(0.988, fract(along)));
           diffuseColor.rgb *= 1.0 - 0.45 * gap;`
         )
@@ -124,41 +119,5 @@ function Floor({ material }) {
       position={[1.95, FLOOR_Y - 0.08, 1.92]}
       material={material}
     />
-  )
-}
-
-// [x, width, height, colour] of each book, from the left end of the shelf
-const BOOKS = [
-  [-0.32, 0.05, 0.2, 'rugInner'],
-  [-0.265, 0.045, 0.24, 'mug'],
-  [-0.21, 0.055, 0.18, 'trim'],
-  [-0.155, 0.045, 0.22, 'wainscot'],
-  [-0.1, 0.05, 0.19, 'rugOuter']
-]
-
-function Shelf({ materials }) {
-  return (
-    <group position={ANCHORS.shelf}>
-      <mesh position={[0, 0, 0.09]} material={materials.wood}>
-        <boxGeometry args={[0.86, 0.035, 0.18]} />
-      </mesh>
-      {BOOKS.map(([x, width, height, color]) => (
-        <mesh key={x} position={[x, height / 2 + 0.018, 0.09]} material={materials[color]}>
-          <boxGeometry args={[width, height, 0.13]} />
-        </mesh>
-      ))}
-      <mesh position={[0.24, 0.07, 0.09]} material={materials.trim}>
-        <cylinderGeometry args={[0.06, 0.045, 0.1, 12]} />
-      </mesh>
-      {[
-        [0.24, 0.17, 0.09, 0.075],
-        [0.2, 0.14, 0.12, 0.05],
-        [0.285, 0.14, 0.11, 0.055]
-      ].map(([x, y, z, radius]) => (
-        <mesh key={x} position={[x, y, z]} material={materials.leaf}>
-          <icosahedronGeometry args={[radius, 0]} />
-        </mesh>
-      ))}
-    </group>
   )
 }

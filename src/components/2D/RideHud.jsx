@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { gameAtom, isMutedAtom, restartAtom } from '@/atoms/game'
 import { isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
+import { settingsAtom } from '@/atoms/settings'
 import {
   captionAtom,
   isAtDeskAtom,
@@ -11,11 +12,18 @@ import {
   repliesAtom
 } from '@/atoms/ride'
 import { formatTime, isComplete, TULIPS } from '@/components/3D/ride/game'
-import { bike, goToStart, journey, ringBell, startWalk } from '@/components/3D/ride/journey'
+import {
+  bike,
+  goToStart,
+  journey,
+  ringBell,
+  startWalk,
+  whereabouts
+} from '@/components/3D/ride/journey'
 import { answer } from '@/components/3D/ride/chat'
 import { nameAt, STOPS } from '@/components/3D/ride/map'
 import { nearMiss } from '@/components/3D/ride/nearMiss'
-import { muteSound, playFinish, startSound } from '@/components/3D/ride/sound'
+import { muteSound, playFinish, setVolumes, startSound } from '@/components/3D/ride/sound'
 import { changeCamera } from '@/components/3D/useControls'
 import { isTouchDevice } from '@/loading'
 import { CityMap } from './CityMap'
@@ -26,7 +34,7 @@ import { Books } from './Resume/Books.jsx'
 import { Projects } from './Resume/Projects'
 import { Talks } from './Resume/Talks'
 import { TouchControls } from './TouchControls'
-import { TouchSettings } from './TouchSettings'
+import { SettingsDialog } from './SettingsDialog'
 
 const PANELS = {
   projects: { title: 'Projects', text: 'The open source projects I worked on', Content: Projects },
@@ -45,6 +53,7 @@ const PANELS = {
 const BADGE = 'rounded-xl bg-black/60 text-white backdrop-blur-sm'
 const FINISH = 'finish'
 const MAP = 'map'
+const SETTINGS = 'settings'
 
 /** Everything on top of the 3D scene that belongs to the trip: hints, stops, panels and the black screen. */
 export function RideHud() {
@@ -79,7 +88,7 @@ export function RideHud() {
 
   // N opens the large map
   useEffect(() => {
-    if (phase !== 'ride' || isCovered) return
+    if ((phase !== 'ride' && phase !== 'street') || isCovered) return
     const handleKeyDown = event => {
       const isShortcut = event.metaKey || event.ctrlKey || event.altKey || event.repeat
       if (isShortcut || event.target.closest?.('input, textarea')) return
@@ -100,6 +109,18 @@ export function RideHud() {
   return (
     <>
       <Veil />
+      {(phase === 'ride' || phase === 'street') &&
+        !isCovered &&
+        (isTouchDevice ? (
+          <ShortStatus game={game} openMap={() => setPanel(MAP)} />
+        ) : (
+          <Whereabouts game={game} isRiding={phase === 'ride'} />
+        ))}
+      {phase === 'street' && !isCovered && (
+        <>
+          {replies ? <Dialogue caption={caption} replies={replies} /> : <Caption text={caption} />}
+        </>
+      )}
       {phase === 'walk' && isAtDesk && isTouchDevice && !journey.isHurried && !isCovered && (
         <button
           onClick={startWalk}
@@ -116,11 +137,7 @@ export function RideHud() {
       {phase === 'ride' && !isCovered && (
         <>
           <RideHint />
-          {isTouchDevice ? (
-            <ShortStatus game={game} openMap={() => setPanel(MAP)} />
-          ) : (
-            <Status game={game} />
-          )}
+          {!isTouchDevice && <Stops visited={game.stops} />}
           {replies ? <Dialogue caption={caption} replies={replies} /> : <Caption text={caption} />}
           {!replies && !isTouchDevice && <Speed />}
           <NearMiss />
@@ -140,10 +157,15 @@ export function RideHud() {
           {isTouchDevice && <TouchControls />}
         </>
       )}
-      {phase !== 'dive' && !isCovered && !isTouchDevice && <Settings isRiding={phase === 'ride'} />}
-      {phase !== 'dive' && !isAtDesk && !isCovered && isTouchDevice && (
-        <TouchSettings isRiding={phase === 'ride'} />
+      <Sound />
+      {phase !== 'dive' && !isCovered && (
+        <Buttons
+          isRiding={phase === 'ride'}
+          isAtDesk={isAtDesk}
+          openSettings={() => setPanel(SETTINGS)}
+        />
       )}
+      {panel === SETTINGS && <SettingsDialog onClose={() => setPanel(null)} />}
       {PANELS[panel] && <Panel key={panel} name={panel} onClose={() => setPanel(null)} />}
       {panel === MAP && <CityMap tulips={game.tulips} onClose={() => setPanel(null)} />}
       {panel === FINISH && <Finish seconds={game.seconds} onClose={() => setPanel(null)} />}
@@ -162,8 +184,10 @@ const Hint = ({ children }) => (
 const KEYS = [
   ['W A S D', 'Ride'],
   ['Space', 'Brake'],
+  ['E', 'Get off or out'],
   ['C', 'Camera'],
   ['N', 'Map'],
+  ['P', 'Settings'],
   ['H', 'All controls']
 ]
 /** All keys, for the list that opens with H. */
@@ -172,9 +196,11 @@ const ALL_KEYS = [
   ['Space', 'Brake'],
   ['X', 'Hold to ride on one wheel'],
   ['V', 'Hold to ride with no hands'],
+  ['E', 'Get off the bike'],
   ['B', 'Bell'],
   ['C', 'Camera'],
   ['N', 'Large map'],
+  ['P', 'Settings'],
   ['M', 'Mute or unmute'],
   ['R', 'Start again'],
   ['Drag', 'Look around'],
@@ -353,8 +379,9 @@ function NearMiss() {
 
 /** Turn of the arrow to a stop, 0 is straight ahead, and the distance in metres. */
 function wayTo({ door: [x, z] }) {
-  const [dx, dz] = [x - bike.x, z - bike.z]
-  return { angle: bike.heading - Math.atan2(dx, dz), distance: Math.hypot(dx, dz) }
+  const { x: hereX, z: hereZ, view } = whereabouts()
+  const [dx, dz] = [x - hereX, z - hereZ]
+  return { angle: view - Math.atan2(dx, dz), distance: Math.hypot(dx, dz) }
 }
 
 const Arrow = ({ color }) => (
@@ -412,8 +439,8 @@ function ShortStatus({ game, openMap }) {
   )
 }
 
-/** Progress of the game, the direction and distance to each stop, and the map. */
-function Status({ game }) {
+/** The direction and the distance to each stop. */
+function Stops({ visited }) {
   const rows = useRef({})
   useEffect(() => {
     let frame
@@ -431,66 +458,84 @@ function Status({ game }) {
     return () => cancelAnimationFrame(frame)
   }, [])
   return (
-    <>
-      <section
-        aria-label="Your ride"
-        className={`${BADGE} pointer-events-none fixed left-4 top-4 z-10 w-56 px-3 py-2 font-display text-sm`}
-      >
-        <ul>
-          {Object.entries(STOPS).map(([name, { label, color }]) => (
-            <li
-              key={name}
-              className="flex items-center gap-2.5 py-0.5"
-              ref={item => {
-                if (item) rows.current[name] = { arrow: item.children[0], text: item.children[2] }
-              }}
-            >
-              <Arrow color={color} />
-              <span className="flex-1 font-semibold">
-                {label}
-                {game.stops.includes(name) && (
-                  <span className="ml-2 text-emerald-300" aria-label="visited">
-                    ✓
-                  </span>
-                )}
-              </span>
-              <span className="text-right tabular-nums" />
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section
-        aria-label="Where you are"
-        className="pointer-events-none fixed bottom-6 left-6 z-10 text-white [text-shadow:0_1px_5px_rgb(0_0_0/0.85)]"
-      >
-        <p className="flex items-center gap-3 font-display text-2xl font-bold leading-tight">
-          <span aria-hidden="true" className="h-3 w-3 rounded-full bg-amber-400" />
-          Twelve tulips
-        </p>
-        <p className="mb-4 mt-1 text-sm">
-          <span aria-live="polite">
-            {game.tulips.length} of {TULIPS.length} tulips
-          </span>{' '}
-          and {game.stops.length} of {Object.keys(STOPS).length} shops, in{' '}
-          <span className="tabular-nums">{formatTime(game.seconds)}</span>
-        </p>
-        <div className="flex items-center gap-4">
-          <MiniMap tulips={game.tulips} visited={game.stops} />
-          <div>
-            <PlaceName />
+    <section
+      aria-label="Your ride"
+      className={`${BADGE} pointer-events-none fixed left-4 top-4 z-10 w-56 px-3 py-2 font-display text-sm`}
+    >
+      <ul>
+        {Object.entries(STOPS).map(([name, { label, color }]) => (
+          <li
+            key={name}
+            className="flex items-center gap-2.5 py-0.5"
+            ref={item => {
+              if (item) rows.current[name] = { arrow: item.children[0], text: item.children[2] }
+            }}
+          >
+            <Arrow color={color} />
+            <span className="flex-1 font-semibold">
+              {label}
+              {visited.includes(name) && (
+                <span className="ml-2 text-emerald-300" aria-label="visited">
+                  ✓
+                </span>
+              )}
+            </span>
+            <span className="text-right tabular-nums" />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The map and the name of the street. On the bike also the progress of the game, on foot the key to run. */
+function Whereabouts({ game, isRiding }) {
+  return (
+    <section
+      aria-label="Where you are"
+      className="pointer-events-none fixed bottom-6 left-6 z-10 text-white [text-shadow:0_1px_5px_rgb(0_0_0/0.85)]"
+    >
+      {isRiding && (
+        <>
+          <p className="flex items-center gap-3 font-display text-2xl font-bold leading-tight">
+            <span aria-hidden="true" className="h-3 w-3 rounded-full bg-amber-400" />
+            Twelve tulips
+          </p>
+          <p className="mb-4 mt-1 text-sm">
+            <span aria-live="polite">
+              {game.tulips.length} of {TULIPS.length} tulips
+            </span>{' '}
+            and {game.stops.length} of {Object.keys(STOPS).length} shops, in{' '}
+            <span className="tabular-nums">{formatTime(game.seconds)}</span>
+          </p>
+        </>
+      )}
+      <div className="flex items-center gap-4">
+        <MiniMap tulips={game.tulips} visited={game.stops} />
+        <div>
+          <PlaceName />
+          {isRiding ? (
             <NextStop visited={game.stops} />
-          </div>
+          ) : (
+            <p className="mt-3 text-sm">
+              <Key>Shift</Key> <span className="ml-1">Hold to run</span>
+            </p>
+          )}
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   )
 }
 
 function PlaceName() {
-  const [[street, around], setPlace] = useState(() => nameAt(bike.x, bike.z))
+  const findName = () => {
+    const { x, z } = whereabouts()
+    return nameAt(x, z)
+  }
+  const [[street, around], setPlace] = useState(findName)
   useEffect(() => {
     const timer = setInterval(() => {
-      const next = nameAt(bike.x, bike.z)
+      const next = findName()
       setPlace(old => (old.join() === next.join() ? old : next))
     }, 300)
     return () => clearInterval(timer)
@@ -523,15 +568,25 @@ function Speed() {
 
 const ICON = `${BADGE} skip-squircle flex h-12 w-12 items-center justify-center`
 
-/** Buttons for the sound and the camera. On a phone they are next to the chat button. */
-function Settings({ isRiding }) {
-  const [isMuted, setIsMuted] = useAtom(isMutedAtom)
+/** Gives the volumes of the settings to the sounds. */
+function Sound() {
+  const isMuted = useAtomValue(isMutedAtom)
+  const { volumes } = useAtomValue(settingsAtom)
+  useEffect(() => muteSound(isMuted), [isMuted])
+  useEffect(() => setVolumes(volumes), [volumes])
+  return null
+}
+
+/** Buttons for the settings and the list of keys. On a phone the gear is under the menu, and only on the street. */
+function Buttons({ isRiding, isAtDesk, openSettings }) {
+  const setIsMuted = useSetAtom(isMutedAtom)
   const [isHelpOpen, setIsHelpOpen] = useState(false)
   useEffect(() => {
     const handleKeyDown = event => {
       const isShortcut = event.metaKey || event.ctrlKey || event.altKey || event.repeat
       if (isShortcut || event.target.closest?.('input, textarea')) return
       if (event.code === 'KeyH') setIsHelpOpen(old => !old)
+      if (event.code === 'KeyP') openSettings()
       if (event.code === 'KeyM') {
         startSound()
         setIsMuted(old => !old)
@@ -540,15 +595,20 @@ function Settings({ isRiding }) {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [setIsMuted])
-  useEffect(() => muteSound(isMuted), [isMuted])
   // A button that keeps the focus would catch the space bar, and that is the brake
   const handle = action => event => {
     event.currentTarget.blur()
     action()
   }
+  const gear = (
+    <button className={ICON} aria-label="Settings" onClick={handle(openSettings)}>
+      <GearIcon />
+    </button>
+  )
+  if (isTouchDevice) return isAtDesk ? null : <div className="fixed left-4 top-20 z-10">{gear}</div>
   return (
     <div className="fixed right-[5.5rem] top-4 z-10 flex gap-3">
-      {isRiding && !isTouchDevice && (
+      {isRiding && (
         <button
           className={ICON}
           aria-expanded={isHelpOpen}
@@ -559,10 +619,23 @@ function Settings({ isRiding }) {
           <GamepadIcon />
         </button>
       )}
-      {isRiding && isHelpOpen && !isTouchDevice && <Controls />}
+      {gear}
+      {isRiding && isHelpOpen && <Controls />}
     </div>
   )
 }
+
+const GearIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+  </svg>
+)
 
 /** Icon from Teenyicons by smhmd: https://github.com/teenyicons/teenyicons/blob/master/LICENSE */
 const GamepadIcon = () => (

@@ -6,6 +6,7 @@ import { startWalk } from '@/components/3D/ride/journey'
 import { FullInfo } from '@/components/2D/FullInfo.jsx'
 import { Menu } from './Menu'
 import { RideHud } from './RideHud'
+import { VisitHud } from './VisitHud'
 
 /** Page on top of the 3D scene. Only its buttons and windows catch the mouse. */
 export const TwoD = () => {
@@ -19,6 +20,7 @@ export const TwoD = () => {
     >
       {phase !== 'dive' && <AboutMeSection onStart={startWalk} />}
       <RideHud />
+      <VisitHud />
       {phase !== 'dive' && <Menu />}
       {showFullInformation && (
         <div className="pointer-events-auto">

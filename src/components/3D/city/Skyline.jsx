@@ -102,7 +102,7 @@ function createSimpleWall() {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vWall; varying vec3 vSide; varying vec3 vLook; varying float vHouse;\nfloat isPane = 0.0;'
+        '#include <common>\nvarying vec3 vWall; varying vec3 vSide; varying vec3 vLook; varying float vHouse;\nfloat isPane = 0.0, lamp = 0.0;'
       )
       .replace(
         '#include <color_fragment>',
@@ -143,6 +143,7 @@ function createSimpleWall() {
               // Curtains, a lamp, or a dark room
               vec3 pane = room > 0.8 ? vec3(0.3, 0.29, 0.25) : room > 0.68 ? vec3(0.35, 0.2, 0.08) : vec3(0.02, 0.025, 0.03);
               diffuseColor.rgb = hidden < 0.0 ? diffuseColor.rgb * (rest.y < rest.x && deep.y > 0.0 ? 0.35 : 0.7) : mix(white * (inside < 0.08 ? 1.0 : 0.9), pane, isPane);
+              lamp = isPane * step(mix(0.8, 0.5, uSkyLight.w), room) * uSkyLight.w * (0.35 + 0.65 * fract(room * 57.0));
               // Shadow of the wall on the frame
               diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.0, 0.3, high * 0.5 - deep.y);
             } else if (isRow && inside > -0.09 && y < 0.6) diffuseColor.rgb = white * 0.8;
@@ -150,13 +151,17 @@ function createSimpleWall() {
             else if (isRow && inside > -0.05) diffuseColor.rgb *= 0.6;
             // The door
             if (floorAt < 1.0 && p.y < 2.9 && abs(p.x - 2.35) < 0.62) {
-              isPane = 0.0;
+              isPane = lamp = 0.0;
               diffuseColor.rgb = abs(p.x - 2.35) > 0.48 || p.y > 2.72 ? white : p.y > 2.2 ? vec3(0.03) : mix(vec3(0.02, 0.06, 0.045), vec3(0.09, 0.02, 0.02), step(0.5, vHouse));
             }
             if (p.y > 10.72 && p.y < 11.0) diffuseColor.rgb = white * (p.y < 10.8 ? 0.45 : 1.0);
             if (p.y < 0.4) diffuseColor.rgb = vec3(0.2, 0.19, 0.18);
           }
         }`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lamp * vec3(0.85, 0.5, 0.22);'
       )
       .replace(
         '#include <roughnessmap_fragment>',

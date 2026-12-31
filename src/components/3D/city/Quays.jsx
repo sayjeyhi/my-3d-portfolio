@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { MeshStandardMaterial } from 'three'
 import { frame, getCity, heightAt, isWater, WATER_Y } from '../ride/map'
 import { Instances } from './Instances'
+import { COLORS, setLights } from './lights'
 import { useCityMaterials } from './materials'
 import { createMesher } from './mesher'
 import { tramLines } from './painter'
@@ -67,6 +68,7 @@ const flat = ({ quad }, material, corners, color) =>
     corners.map(([x, , z]) => [x, -z])
   )
 
+/** Builds the walls and the bridges. Returns the lights of the bulbs that hang along the bridges. */
 function buildWalls(tools) {
   const { water, bridges } = getCity()
   const move = ([x, z], [nx, nz], way) => [x + nx * way, z + nz * way]
@@ -82,7 +84,7 @@ function buildWalls(tools) {
     upright(tools, 'stone', q2, p2, [-0.02, -0.02], [top, top], KERB)
     flat(tools, 'stone', [lift(p1, top), lift(q1, top), lift(q2, top), lift(p2, top)], KERB)
   })
-  const done = []
+  const [done, bulbs] = [[], []]
   eachPart(bridges, isWater, (p, q, normal, number) => {
     // Two outlines of one bridge can lie next to each other. The first one has the railing.
     const middle = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, number]
@@ -113,7 +115,33 @@ function buildWalls(tools) {
     ])
       tools.pipe('metal', [lift(p3, a + height), lift(q3, b + height)], radius, IRON, 4)
     tools.pipe('metal', [lift(p3, a + 0.08), lift(p3, a + 1.1)], 0.028, IRON, 4)
+    // Bulbs in a line along the side, as on the canals of Amsterdam
+    for (const share of [0.17, 0.5, 0.83]) {
+      const [x, z] = move(
+        p.map((value, i) => value + (q[i] - value) * share),
+        normal,
+        0.1
+      )
+      const y = a + (b - a) * share - 0.3
+      tools.pipe(
+        'glow',
+        [
+          [x, y - 0.045, z],
+          [x, y, z],
+          [x, y + 0.045, z]
+        ],
+        [0.012, 0.045, 0.012],
+        '#ffd9a0',
+        6
+      )
+      const isMiddle = share === 0.5
+      bulbs.push([
+        ...[x, y, z, COLORS.shop, isMiddle ? 3.4 : 0.6, isMiddle ? 0.8 : 0.1],
+        { halo: 0.34, day: 0.04 }
+      ])
+    }
   })
+  return bulbs
 }
 
 /** Steel rails with a dark groove, a little above the street. */
@@ -174,9 +202,9 @@ function buildPosts() {
 /** The walls of the canals, the sides of the bridges, the rails and the fences. */
 export function Quays() {
   const materials = useCityMaterials()
-  const [solid, shapes, paint, places] = useMemo(() => {
+  const [solid, shapes, paint, places, bulbs] = useMemo(() => {
     const mesher = createMesher()
-    buildWalls(mesher.world)
+    const bulbs = buildWalls(mesher.world)
     buildRails(mesher.world)
     const { posts } = getCity()
     const pick = isBoard =>
@@ -185,9 +213,11 @@ export function Quays() {
       Object.entries(mesher.build()),
       buildPosts(),
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }),
-      [pick(false), pick(true)]
+      [pick(false), pick(true)],
+      bulbs
     ]
   }, [])
+  useEffect(() => setLights('bridges', bulbs), [bulbs])
   return (
     <>
       {solid.map(([name, geometry]) => (

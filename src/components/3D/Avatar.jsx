@@ -7,12 +7,14 @@ import * as THREE from 'three'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { useAtomValue } from 'jotai'
 import { avatarCurrentAnimationAtom } from '@/atoms/3d.js'
-import { applyRidingPose, reachWithHand, rememberRest, turnHead } from './ridingPose'
+import { applyRidingPose, moveArms, reachWithHand, rememberRest, turnHead } from './ridingPose'
 import { bike, journey } from './ride/journey'
+import { jafar, visit } from './ride/visit'
 import { createMaterial, useModelMaterials } from './material'
 import { preloadModel, useModel } from './useModel'
+import { createGestures } from './visit/gestures'
 
-const MODEL = '/models/rider.glb'
+const MODEL = '/models/avatar.glb'
 /** Made by scripts/bake-clips.mjs */
 const CLIPS = '/animations/avatar.json'
 const FADE_SECONDS = 0.25
@@ -26,6 +28,17 @@ const readClip = ({ name, duration, tracks }) =>
     duration,
     tracks.map(track => new TRACKS[track.type](track.name, track.times, track.values))
   )
+
+/** Shapes of the model for the mouth. Each gets its strength from how far the mouth is open and how round it is. */
+const MOUTH = {
+  jawOpen: open => 0.55 * open,
+  mouthOpen: open => 0.25 * open,
+  viseme_aa: (open, round) => 0.6 * open * (1 - round),
+  viseme_O: (open, round) => 0.8 * round * Math.min(1, open * 2),
+  mouthFunnel: (open, round) => 0.4 * round * open
+}
+
+const gestures = createGestures()
 
 /** Bones of the parts that the rider sees of himself. */
 const LIMBS = /Arm|Hand|Leg|Foot|Toe/
@@ -93,29 +106,72 @@ function measureHands(geometry, skeleton) {
 /** 0 is bare hands, 1 is gloves. The rider puts them on for the bike. */
 const gloves = { value: 0 }
 
-/** Leather gloves with seams, a knitted edge and a button, over the bare hands of the model. */
-function wearGloves(material) {
+/**
+ * Light goes a little way through skin, and comes out red. So the edge of the shade on a face is soft: the light goes
+ * around the head. three.js cuts it off at a right angle.
+ */
+const SOFT_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+  'reflectedLight.directDiffuse += irradiance * BRDF_Lambert',
+  `vec3 around = saturate((dot(geometry.normal, directLight.direction) + vec3(0.5, 0.32, 0.26)) / vec3(1.5, 1.32, 1.26));
+  reflectedLight.directDiffuse += around * directLight.color * BRDF_Lambert`
+)
+
+/**
+ * The look of Jafar: a soft light on the skin, hair in the beard, and leather gloves with seams, a knitted edge and a
+ * button over the bare hands of the model.
+ */
+function dress(material) {
   material.onBeforeCompile = shader => {
     shader.uniforms.uGloves = gloves
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aHand; varying vec4 vHand;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHand = aHand;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute vec4 aHand; varying vec4 vHand; varying vec3 vBody;'
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvHand = aHand; vBody = position;'
+      )
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         varying vec4 vHand;
+        varying vec3 vBody;
         uniform float uGloves;
         float leatherHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
         float leather(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(leatherHash(i), leatherHash(i + vec2(1, 0)), f.x), mix(leatherHash(i + vec2(0, 1)), leatherHash(i + vec2(1, 1)), f.x), f.y);
+        }
+        /** Reads a picture with round steps between its points. Four reads of a mean do the work of sixteen. */
+        vec3 readSmooth(sampler2D source, vec2 uv) {
+          vec2 size = vec2(textureSize(source, 0)), p = uv * size - 0.5, f = fract(p), i = p - f;
+          vec2 a = (1.0 - f) * (1.0 - f) * (1.0 - f), d = f * f * f;
+          vec2 b = 4.0 - 6.0 * f * f + 3.0 * d, low = (a + b) / 6.0;
+          vec2 from = (i - 0.5 + b / (a + b)) / size;
+          vec2 to = (i + 1.5 + d / (6.0 - a - b)) / size;
+          return mix(
+            mix(texture2D(source, to).rgb, texture2D(source, vec2(from.x, to.y)).rgb, low.x),
+            mix(texture2D(source, vec2(to.x, from.y)).rgb, texture2D(source, from).rgb, low.x),
+            low.y
+          );
         }`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
+        // The face is a small part of the picture, and its eyebrows had stairs
+        if (max(vUv.x, vUv.y) < 0.25) diffuseColor.rgb = diffuse * readSmooth(map, vUv);
+        // The shirt has black shade in its picture, most of all on the sleeves
+        if (min(vUv.x, vUv.y) > 0.5) diffuseColor.rgb = max(diffuseColor.rgb, diffuse * vec3(0.017, 0.05, 0.085));
+        // The beard is one black point of the picture. The hair goes down, in locks
+        if (vUv.x > 0.7815 && vUv.x < 0.812 && vUv.y < 0.031) {
+          float across = vBody.x * (1.0 + 0.3 * leather(vBody.xz * 40.0)) + vBody.y * 0.7;
+          float hair = leather(vec2(across * 1100.0, vBody.z * 260.0)) * 0.65 + leather(vec2(across * 420.0, vBody.z * 150.0) + 7.0) * 0.35;
+          diffuseColor.rgb = mix(vec3(0.009, 0.007, 0.006), vec3(0.06, 0.041, 0.031), hair * hair);
+        }
         // The knitted edge ends on the wrist, above it is the sleeve of the shirt
         float glove = step(0.5, vHand.w) * step(-0.5, vHand.y) * uGloves;
         if (glove > 0.0) {
@@ -144,10 +200,11 @@ function wearGloves(material) {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.5 + 0.3 * step(vHand.y, -0.13), glove);'
+        '#include <roughnessmap_fragment>\nif (vUv.x > 0.25 && vUv.x < 0.75 || vUv.y > 0.5) roughnessFactor = 0.95;\nroughnessFactor = mix(roughnessFactor, 0.5 + 0.3 * step(vHand.y, -0.13), glove);'
       )
+      .replace('#include <lights_physical_pars_fragment>', SOFT_LIGHT)
   }
-  material.customProgramCacheKey = () => 'gloves'
+  material.customProgramCacheKey = () => 'jafar'
   return material
 }
 
@@ -167,13 +224,20 @@ export function Avatar() {
     return pickLimbs(geometry, skeleton)
   }, [geometry])
   const skin = useMemo(
-    () => wearGloves(Object.assign(materials.Wolf3D_Avatar, { envMapIntensity: SKY_LIGHT })),
+    () =>
+      dress(
+        Object.assign(materials.Wolf3D_Avatar, {
+          envMapIntensity: SKY_LIGHT,
+          // The folds of the shirt are deep in the picture. In the light of a lamp they were black
+          normalScale: new THREE.Vector2(0.6, 0.6)
+        })
+      ),
     [materials]
   )
   // So close to the eyes, the normal map gives hard black patches on the bent sleeves
   const closeSkin = useMemo(
     () =>
-      wearGloves(
+      dress(
         createMaterial({
           map: skin.map,
           color: skin.color,
@@ -211,6 +275,8 @@ export function Avatar() {
         .play()
       if (animation === 'Walking') action.setEffectiveTimeScale(0.72)
       else if (animation !== 'Running') action.setLoop(THREE.LoopPingPong)
+      // The slow sway of somebody who stands
+      if (animation === 'Idle') action.setEffectiveTimeScale(0.45)
     })
 
     return () => {
@@ -218,16 +284,29 @@ export function Avatar() {
     }
   }, [animation])
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     lerpMorphTarget('eyeBlinkLeft', blink ? 1 : 0, 0.5)
     lerpMorphTarget('eyeBlinkRight', blink ? 1 : 0, 0.5)
     const root = group.current.parent
     gloves.value = journey.ride
+    // The mouth follows his voice: [how far it is open, how round it is]
+    const [open, round] = jafar.mouth
+    for (const [shape, value] of Object.entries(MOUTH))
+      lerpMorphTarget(shape, value(open, round), 0.45)
     if (journey.ride > 0) applyRidingPose(root, nodes, journey.ride, bike)
     if (journey.reach > 0) reachWithHand(root, nodes, journey.handle, journey.reach)
     if (journey.gaze) turnHead(root, nodes, journey.gaze)
+    // In the talk his hands move while he speaks. A frame after a pause can be long
+    const arms = gestures.update(
+      Math.min(delta, 0.05),
+      visit.stage === 'talk' && jafar.isSpeaking,
+      open
+    )
+    if (arms.weight > 0) moveArms(root, nodes, arms)
     limbs.current.visible = journey.isFirstPerson
     skinnedMesh.current.material = journey.isFirstPerson ? shadowOnly : skin
+    // The visitor is the rider, so in the view from behind the bike Jafar is not there. `People` draws the visitor.
+    skinnedMesh.current.visible = !(journey.phase === 'ride' && !journey.isFirstPerson)
   })
 
   const lerpMorphTarget = (target, value, speed = 0.1) => {

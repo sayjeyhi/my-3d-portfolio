@@ -1,5 +1,6 @@
 import { obstacles } from './chase.js'
 import { hasBodyRoom } from './map.js'
+import { closeTo, isFreeOf } from './solids.js'
 
 /** Slower than this, the bike frightens nobody who is not touched. In metres per second (23 km/h). */
 const CALM = 6.4
@@ -24,25 +25,29 @@ export function isInDanger(bike, { x, z }, speed = 0, heading = 0) {
 
 /** Metres that somebody runs to the side. */
 const RUN = 2.8
-const isClear = (x, z) =>
-  obstacles.fixed.every(thing => Math.hypot(thing.x - x, thing.z - z) > thing.radius + 0.35)
+/** Seconds from now in which no tram and no car may come to the place. */
+const SOON = [0, 0.5, 1, 1.6]
 
 /**
  * The best place [x, z] for somebody at x, z to run to: far from the way of the bike, on the
- * street, and not through a tree. `taken` are places where others run to.
+ * street, and not through a tree, a tram or a car. `taken` are places where others run to.
  */
 export function escapeFrom(bike, fromX, fromZ, taken = []) {
   const [sin, cos] = [Math.sin(bike.heading), Math.cos(bike.heading)]
+  const from = { x: fromX, z: fromZ }
+  const fixed = closeTo(from, obstacles.fixed, RUN + 2)
+  const traffic = closeTo(from, [...obstacles.trams, ...obstacles.cars], RUN + 16)
+  const isClear = (x, z) => isFreeOf(x, z, fixed) && isFreeOf(x, z, traffic, SOON)
   let best = [fromX, fromZ]
   let most = -Infinity
   for (let i = 0; i < 16; i++) {
     const angle = (i / 16) * Math.PI * 2
-    const points = [RUN / 2, RUN].map(way => [
+    const points = [RUN / 4, RUN / 2, (RUN * 3) / 4, RUN].map(way => [
       fromX + Math.sin(angle) * way,
       fromZ + Math.cos(angle) * way
     ])
     if (!points.every(([x, z]) => hasBodyRoom(x, z) && isClear(x, z))) continue
-    const [x, z] = points[1]
+    const [x, z] = points[3]
     const side = Math.abs((x - bike.x) * cos - (z - bike.z) * sin)
     const along = (x - bike.x) * sin + (z - bike.z) * cos
     const goal = [x, z]

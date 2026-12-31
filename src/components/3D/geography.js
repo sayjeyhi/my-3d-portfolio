@@ -1,4 +1,5 @@
 import { MathUtils, Matrix4, Vector3 } from 'three'
+import { NORTH as CITY_NORTH } from './ride/map.js'
 
 /**
  * Toy planet. Amsterdam is on its top, at the origin.
@@ -6,8 +7,23 @@ import { MathUtils, Matrix4, Vector3 } from 'three'
  */
 export const PLANET_RADIUS = 1000
 const CENTER = [4.9, 52.37]
-export const NORTH = new Vector3(-0.5, 0, -0.866)
+const NORTH = new Vector3(-0.5, 0, -0.866)
 const EAST = new Vector3(0.866, 0, -0.5)
+
+/**
+ * The planet in the world of the ride. `scale` is the metres for one of its units, `top` is the height of its top.
+ * It is so large that the city covers only a part of Holland, and the borders are far away.
+ * `turn` gives it the same north as the streets.
+ */
+const SCALE = 40
+export const GLOBE = {
+  scale: SCALE,
+  radius: PLANET_RADIUS * SCALE,
+  top: -12,
+  turn: CITY_NORTH - Math.atan2(NORTH.x, NORTH.z)
+}
+/** Metres from the office to the end of the fields around the city. They replace the land of the planet there. */
+export const FIELDS = 2500
 
 /** Real angle to Amsterdam in degrees -> angle on the planet in degrees. */
 const stretch = angle => 0.8 * angle + 24 * (1 - Math.exp(-angle / 4.2))

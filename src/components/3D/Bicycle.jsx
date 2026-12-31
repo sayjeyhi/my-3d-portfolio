@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useAtomValue } from 'jotai'
 import {
@@ -14,6 +14,8 @@ import {
 import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { gameAtom } from '@/atoms/game'
+import { COLORS, setMovingLights } from './city/lights'
+import { addGlow } from './city/materials'
 import { createMesher } from './city/mesher'
 import { TULIPS } from './ride/game'
 import { bike, journey } from './ride/journey'
@@ -65,6 +67,11 @@ export const groundFoot = (ankle, lean) => [0.25, ankle + 0.25 * Math.tan(lean),
 const BLACK = '#17191b'
 const STEEL = '#b9bec2'
 const LEATHER = '#6b4226'
+/** Colours above 1 burn, see `addGlow`. */
+const [FRONT_LIGHT, RED_LIGHT] = [
+  [5, 4.7, 4],
+  [3.4, 1.02, 1.01]
+]
 const RUBBER = '#1a1a1b'
 const BRASS = '#b98a35'
 const CRATE = [0, 0.86, 0.66]
@@ -345,7 +352,7 @@ function addFrame(tools, color, fine) {
       [0, 0.745, -0.912]
     ],
     [0, 0.026, 0.028, 0.018, 0],
-    '#c22a22'
+    RED_LIGHT
   )
 }
 
@@ -475,7 +482,7 @@ function addFront({ pipe, quad, at }, color, fine) {
       [0, 0.93, 0.482]
     ],
     [0.044, 0.001],
-    '#fff4cf'
+    FRONT_LIGHT
   )
 
   if (!fine) return
@@ -559,6 +566,19 @@ function addStand({ pipe }, fine) {
     STEEL,
     fine ? 14 : 7
   )
+}
+
+/** The light of the lamps of a bike. `reach` makes the lamp of the visitor stronger than the others. */
+export function addBikeLights(add, x, y, z, turn, reach = 1) {
+  const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+  add([
+    ...[x + sin * 0.52, y + 0.93, z + cos * 0.52, COLORS.head, 8 * reach, 1.15 * reach],
+    { halo: 0.42, turn, cone: 0.66, day: 0.05 }
+  ])
+  add([
+    ...[x - sin * 0.92, y + 0.745, z - cos * 0.92, COLORS.red, 2.2, 0.3],
+    { halo: 0.3, turn: turn + Math.PI, cone: 0, day: 0.05 }
+  ])
 }
 
 /** Whole bike as one simple geometry, for the bikes of other people. */
@@ -663,7 +683,8 @@ function buildParts() {
 export function Bicycle() {
   const [frame, bar, wheel, crank, stand] = useMemo(buildParts, [])
   const material = useMemo(
-    () => new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.35 }),
+    () =>
+      addGlow(new MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.35 })),
     []
   )
   const petals = useMemo(
@@ -684,6 +705,14 @@ export function Bicycle() {
   const back = useRef()
   const pedals = useRef()
   const leg = useRef()
+  // The lamp shines when somebody sits on the bike
+  useEffect(
+    () =>
+      setMovingLights('bike', add => {
+        if (journey.ride > 0.5) addBikeLights(add, bike.x, bike.y, bike.z, bike.heading, 1.5)
+      }),
+    []
+  )
 
   useFrame(() => {
     front.current.rotation.x = back.current.rotation.x = bike.ridden / BIKE.wheelRadius

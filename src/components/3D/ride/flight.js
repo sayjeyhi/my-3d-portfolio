@@ -4,7 +4,7 @@ import { CatmullRomCurve3, Vector3 } from 'three'
 export const ZOOM_SECONDS = 4.8
 /**
  * The way of the camera after the zoom, as [x, height, z, second, metres in a second]: over the station, down the
- * Damrak, around the Dam, and through the alley to the window of the office. Points without a time are on the way.
+ * Damrak, around the Dam, and through the alley to the street in front of the office. Points without a time are on the way.
  */
 const STATIONS = [
   [780, 95, 146, 0, 62],
@@ -24,11 +24,9 @@ const STATIONS = [
   [-35, 5.6, 5.4],
   [-20, 4, 3.9, 8.6, 19],
   [-8, 3, 4.6],
-  [-2.2, 2.3, 3.9, 9.9, 7],
-  [-0.9, 1.75, 1.2],
-  [-0.86, 1.6, -0.6]
+  [-2.2, 2.3, 3.9, 9.9, 4]
 ]
-/** Second in which the camera stands still at the desk. */
+/** Second in which the camera stands still behind the visitor. */
 const END = 12.2
 export const DIVE_SECONDS = ZOOM_SECONDS + END
 /** Progress of the zoom, 0 to 1, from the progress of the whole dive. */
@@ -38,9 +36,9 @@ const LOOK = { near: 7, far: 45, part: 0.35 }
 /** Pieces of the curve between two points, for its length. */
 const PIECES = 40
 
-/** The flight that ends at `desk`. */
-export function createFlight(desk) {
-  const points = [...STATIONS.map(([x, y, z]) => new Vector3(x, y, z)), desk]
+/** The flight that ends at `end`. */
+export function createFlight(end) {
+  const points = [...STATIONS.map(([x, y, z]) => new Vector3(x, y, z)), end]
   const curve = new CatmullRomCurve3(points, false, 'centripetal')
   curve.arcLengthDivisions = (points.length - 1) * PIECES
   const lengths = curve.getLengths()

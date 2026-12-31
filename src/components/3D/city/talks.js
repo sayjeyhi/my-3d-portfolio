@@ -1,4 +1,6 @@
 import { REPLIES, TALK_REPLIES, VISITOR } from './replies.js'
+import { visitFiles } from '../visit/talk.js'
+import { theftFiles } from '../ride/theft.js'
 
 /**
  * Everybody who stands on the street, with one ElevenLabs voice for all their lines. The lines are for the
@@ -585,7 +587,7 @@ export const PEOPLE = {
       '[amused] Je bent terug! Heb je iets gekocht? | You are back! Did you buy something? | برگشتی! چیزی خریدی؟',
       '[cheerfully] Regen? Dan moeten we wel naar binnen. Wat jammer. | Rain? Then we must go inside. What a pity. | بارون؟ پس مجبوریم بریم تو. چه حیف!',
       '[gasps] Vay! Niet over mijn tassen! | Vay! Not over my bags! | وای! از روی کیف‌هام رد نشو!',
-      '[confident] Ik kijk alleen maar. Dat zei ik drie tassen geleden ook. | I am only looking. I also said that three bags ago. | فقط دارم نگاه می‌کنم. سه تا کیف پیش هم همینو گفتم.',
+      '[confident] Ik kom maar voor één tas. Meer koop ik niet, echt niet. | I only came for one bag. I will not buy more, I promise. | فقط برای یه کیف اومدم. بیشتر نمیخرم، قول میدم.',
       '[excited] Zie je die jas in de etalage? Die roept mijn naam! | Do you see that coat in the window? It calls my name! | اون پالتوی پشت ویترین رو می‌بینی؟ داره صدام می‌زنه!',
       '[thoughtful] Jafar bouwde deze winkel. Ik hoop met korting. | Jafar built this store. With a discount, I hope. | جعفر این فروشگاه رو ساخته. کاش تخفیف هم می‌ذاشت!'
     ]
@@ -1402,6 +1404,10 @@ export function allFiles() {
         { ...replyOf(mine, `${id}-me-${i}`), voice: VISITOR },
         { ...replyOf(then, `${id}-then-${i}`), voice }
       ])
-    )
+    ),
+    // The talk in the office
+    ...visitFiles(),
+    // The owners of the bikes and cars that the visitor takes
+    ...theftFiles()
   ]
 }

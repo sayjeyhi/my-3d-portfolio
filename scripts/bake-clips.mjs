@@ -6,7 +6,13 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 
-const CLIPS = { Typing: 'typing.fbx', Running: 'running.fbx', Idle: 'Idle.fbx' }
+/** Name of the clip, its file, and the seconds of the file that it uses. Without them it is the whole file. */
+const CLIPS = {
+  Typing: ['typing.fbx'],
+  Running: ['running.fbx'],
+  // The end of this file is a calm person who stands. `Idle.fbx` stands like a boxer, with bent knees and wide arms
+  Idle: ['Thoughtful Head Shake.fbx', 2.8, 4.5]
+}
 const ALLOWED = { quaternion: 0.0012, position: 0.002 }
 const [folder] = process.argv.slice(2)
 globalThis.window ??= globalThis
@@ -36,7 +42,16 @@ function thin({ times, values }, size, allowed) {
   return kept
 }
 
-const clips = Object.entries(CLIPS).map(([name, file]) => {
+/** The keys between two times, moved to the start. */
+function cut({ times, values }, size, from, to) {
+  const kept = [...times.keys()].filter(key => times[key] >= from && times[key] <= to)
+  return {
+    times: kept.map(key => times[key] - times[kept[0]]),
+    values: kept.flatMap(key => Array.from(values.slice(key * size, (key + 1) * size)))
+  }
+}
+
+const clips = Object.entries(CLIPS).map(([name, [file, from = 0, to = Infinity]]) => {
   const { buffer, byteOffset, byteLength } = readFileSync(join(folder, file))
   const data = buffer.slice(byteOffset, byteOffset + byteLength)
   const [clip] = new FBXLoader().parse(data, '').animations
@@ -44,16 +59,15 @@ const clips = Object.entries(CLIPS).map(([name, file]) => {
     .filter(track => !/^Armature|scale$/.test(track.name))
     .map(track => {
       const size = track.getValueSize()
-      const kept = thin(track, size, ALLOWED[track.name.split('.').pop()])
+      const { times, values } = cut(track, size, from, to)
+      const kept = thin({ times, values }, size, ALLOWED[track.name.split('.').pop()])
       return {
         name: track.name,
         type: track.ValueTypeName,
-        times: kept.map(key => round(track.times[key])),
-        values: kept.flatMap(key =>
-          Array.from(track.values.slice(key * size, (key + 1) * size), round)
-        )
+        times: kept.map(key => round(times[key])),
+        values: kept.flatMap(key => values.slice(key * size, (key + 1) * size).map(round))
       }
     })
-  return { name, duration: clip.duration, tracks }
+  return { name, duration: Math.min(clip.duration, to) - from, tracks }
 })
 writeFileSync('public/animations/avatar.json', JSON.stringify(clips))

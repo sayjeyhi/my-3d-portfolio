@@ -1,4 +1,4 @@
-import { fenceNear, heightAt, isAsphalt, isFree, isOnRail, streetTurn, wrap } from './map.js'
+import { heightAt, isAsphalt, isFree, isOnRail, streetTurn, wrap } from './map.js'
 
 export const MAX_SPEED = 7.5
 const REVERSE_SPEED = 1.4
@@ -55,7 +55,6 @@ export function createBike({ x, z, turn }) {
     wobble: 0,
     time: 0,
     ridden: 0,
-    endTurn: 0,
     /** 0 is both feet on the pedals, 1 is the left foot on the street. */
     foot: 1,
     /** Angle of the bike on its back wheel, 0 to about WHEELIE. */
@@ -94,34 +93,6 @@ export function moveBike(
   return bike
 }
 
-/** In this many metres before a fence, the bike turns around when the street ends. */
-const END_SPACE = 36
-/**
- * In front of the fence where the map ends the bike turns around, also when only the scroll wheel moves it.
- * Returns the direction of this turn, 1 is to the left, or 0 when there is no turn.
- */
-function turnAtEnd({ x, z, heading, speed, endTurn }, throttle, steer, brake) {
-  if (brake || throttle < 0) return 0
-  const fence = fenceNear(x, z, END_SPACE)
-  if (!fence) return 0
-  // 1 is straight to the fence, -1 is straight away from it
-  const out = Math.cos(heading - fence.turn)
-  const spaceAt = turn => {
-    let space = 0
-    const [dx, dz] = [Math.sin(heading + turn), Math.cos(heading + turn)]
-    while (space < 8 && isFree(x + dx * space, z + dz * space)) space += 0.25
-    return space
-  }
-  const isOut = out > 0.2
-  const space = spaceAt(0)
-  // The turn is ready when the bike looks along a free street
-  if (endTurn) return out > -0.85 && (isOut || space < 6) ? endTurn : 0
-  if (speed <= 0 || space > (isOut ? 2 + 0.6 * speed : 0.8)) return 0
-  if (Math.abs(steer) > 0.3) return Math.sign(steer)
-  // To the side of the street that has more space
-  return spaceAt(Math.PI / 2) >= spaceAt(-Math.PI / 2) ? 1 : -1
-}
-
 /** Rise of the street in front of the bike for each metre. */
 function riseAt({ x, z, heading }) {
   const [front, back] = [0.5, -0.5].map(way =>
@@ -151,9 +122,9 @@ function shake(bike, before, throttle, dt) {
   bike.wobble = (throttle ? 0.085 : 0.05) * balance * Math.sin(bike.time * 5.4)
 }
 
-/** The tricks. A brake, a slow bike or the turn at the end of a street needs both wheels and both hands. */
+/** The tricks. A brake or a slow bike needs both wheels and both hands. */
 function balance(bike, wheelie, noHands, brake, dt) {
-  const isPossible = bike.speed > TRICK_SPEED && !brake && !bike.endTurn
+  const isPossible = bike.speed > TRICK_SPEED && !brake
   const isUp = wheelie && isPossible
   // On one wheel the rider always moves a little to stay up
   const sway = 0.05 * Math.sin(bike.time * 2.9) + 0.025 * Math.sin(bike.time * 6.7)
@@ -177,8 +148,6 @@ function step(bike, throttle, steer, brake, limit, dt) {
 }
 
 function move(bike, throttle, steer, brake, dt) {
-  bike.endTurn = turnAtEnd(bike, throttle, steer, brake)
-  if (bike.endTurn) [throttle, steer] = [1, bike.endTurn]
   const lifted = Math.min(1, bike.wheelie / WHEELIE)
   // Only the weight of the rider steers
   steer *= 1 - 0.45 * Math.max(lifted, bike.hands)

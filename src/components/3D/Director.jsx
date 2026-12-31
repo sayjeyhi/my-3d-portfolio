@@ -1,30 +1,72 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
-import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+import { CanvasTexture, Euler, MathUtils, Matrix4, Quaternion, sRGBEncoding, Vector3 } from 'three'
 import { avatarCurrentAnimationAtom } from '@/atoms/3d'
+import { targetAtom, talkAtom } from '@/atoms/visit'
 import { gameAtom, restartAtom } from '@/atoms/game'
 import { currentSectionAtom, isSidebarOpenedAtom, showFullInformationAtom } from '@/atoms/menu'
 import {
   isAtDeskAtom,
   isReadyAtom,
   nearStopAtom,
+  captionAtom,
   panelAtom,
   phaseAtom,
   repliesAtom
 } from '@/atoms/ride'
 import { Avatar } from './Avatar'
 import { BIKE, Bicycle, FOOT_LEAN, shownLean, STAND_LEAN } from './Bicycle'
+import { GLOBE } from './geography'
 import { OFFICE } from './Home'
 import { chat } from './ride/chat'
+import { createConversation } from './visit/conversation'
 import { createFlight, DIVE_SECONDS, ZOOM_SECONDS } from './ride/flight'
 import { tulipAt } from './ride/game'
-import { bike, isOutside, journey, resetBike, shared, weather } from './ride/journey'
+import {
+  bike,
+  isOutside,
+  journey,
+  leaveBike,
+  resetBike,
+  rideBike,
+  driveCar,
+  shared,
+  weather
+} from './ride/journey'
 import { CHASE, chaseHeight, freeDistance, hitsTram, pushOut } from './ride/chase'
-import { heightAt, START, stopAt, wrap } from './ride/map'
+import { heightAt, NORTH, START, stopAt, wrap } from './ride/map'
 import { MAX_SPEED, moveBike } from './ride/physics'
-import { playTulip, updateBikeSound, updateRain, updateWind } from './ride/sound'
+import { CAR_TOP, drive, moveCar } from './ride/drive'
+import {
+  hushVoices,
+  loadVoice,
+  playTulip,
+  playVoice,
+  updateBikeSound,
+  updateRain,
+  updateWind
+} from './ride/sound'
+import {
+  BIKE_LABEL_HEIGHT,
+  CAMERA,
+  DOOR_LABEL,
+  enterOffice,
+  followYaw,
+  hero,
+  HERO_CAMERA,
+  HERO_LOOK,
+  jafar,
+  jafarHeading,
+  leaveOffice,
+  nearTarget,
+  TALK,
+  updateVisit,
+  visit
+} from './ride/visit'
 import { DOOR, sampleWalk } from './ride/walk'
+import { settings } from './ride/settings'
+import { chooseTheft, idsOf, theft } from './ride/theft'
 import { moveWeather } from './ride/weather'
 import { useControls } from './useControls'
 
@@ -58,17 +100,35 @@ const fromOffice = (x, y, z) =>
 const DESK_CAMERA = fromOffice(2.085, 1.978, 3.022)
 const DESK_TARGET = fromOffice(-6.085, 0.076, -3.699)
 
-const FLIGHT = createFlight(DESK_CAMERA)
-/** The first view looks at the house, the zoom ends with a look at the station, and the flight at the window. */
+const FLIGHT = createFlight(new Vector3(...HERO_CAMERA))
+/** The first view looks at the house, the zoom ends with a look at the station, and the flight ends at the visitor. */
 const HOUSE_TARGET = new Vector3(-1.1, 1.6, -3.5)
 const STATION_TARGET = new Vector3(670, 45, 133)
 /** The part of the zoom in which nothing moves yet, and its end: it is still fast there, because the flight goes on. */
 const ZOOM = [0.139, 1.12]
 /** The way ahead of the camera around which the city is drawn, in metres. */
 const FOCUS_AHEAD = 50
-/** View from space: distance to the ground, angle from straight down, turn, and how far under the ground it looks. A third of the globe is below the window. */
-const SPACE = { distance: 7800, tilt: 0.36, turn: 0.35, below: 480 }
+/** View from space: distance to the ground, angle from straight down, turn, and how far under the ground it looks. North is at the top, and a third of the globe is below the window. */
+const SPACE = {
+  distance: GLOBE.radius * 0.975,
+  tilt: 0.36,
+  turn: NORTH - Math.PI,
+  below: GLOBE.radius * 0.06
+}
+/** Heights between which the sky changes to space. */
+const AIR = [GLOBE.radius * 0.1875, GLOBE.radius * 0.875]
 const UP = new Vector3(0, 1, 0)
+const HERO_TARGET = new Vector3(...HERO_LOOK)
+const NOBODY = { forward: 0, right: 0, run: false }
+/** Turn of the head of Jafar while he speaks, in radians. */
+const NOD = 0.16
+/** Faster than this the visitor runs. */
+const RUN_CLIP_FROM = 3
+/** Metres between the camera and the ground. */
+const CAMERA_ABOVE_GROUND = 0.45
+/** The camera behind a visitor who is in the house follows this place in front of the wall. */
+const STREET_FROM = 0.4
+const isVisiting = () => journey.phase === 'street' || journey.phase === 'visit'
 
 /** Larger angle for a narrow window, so an upright phone also sees the street next to the bike. */
 function widen(fov, aspect) {
@@ -82,6 +142,39 @@ function slopeAt() {
     heightAt(bike.x + Math.sin(bike.heading) * way, bike.z + Math.cos(bike.heading) * way)
   )
   return Math.atan(back - front)
+}
+
+/** A small name above the head of Jafar. It is in the scene, so only the openings of the house show it to the street. */
+function JafarLabel() {
+  const sprite = useRef()
+  const map = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 256
+    canvas.height = 80
+    const context = canvas.getContext('2d')
+    context.fillStyle = 'rgba(20, 24, 28, 0.78)'
+    context.beginPath()
+    context.roundRect(4, 4, 248, 72, 36)
+    context.fill()
+    context.fillStyle = '#ffffff'
+    context.font = '700 44px system-ui, sans-serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText('Jafar', 128, 43)
+    const texture = new CanvasTexture(canvas)
+    texture.encoding = sRGBEncoding
+    return texture
+  }, [])
+  useFrame(() => {
+    // On the bike the rider is Jafar, and nobody needs the name
+    sprite.current.visible =
+      journey.phase === 'street' || (journey.phase === 'visit' && visit.shot < 0.5)
+  })
+  return (
+    <sprite ref={sprite} position={[0, 1.38, 0]} scale={[0.4, 0.125, 1]}>
+      <spriteMaterial map={map} toneMapped={false} fog={false} transparent />
+    </sprite>
+  )
 }
 
 /** Moves the visitor: the dive, the walk and the ride. It is the only part that writes the camera. */
@@ -103,11 +196,15 @@ export function Director() {
   const isBlocked = Boolean(isMenuOpen || isInformationOpen || panel)
   const controls = useControls(isBlocked)
   journey.isBlocked = isBlocked
+  const setTarget = useSetAtom(targetAtom)
+  const setTalk = useSetAtom(talkAtom)
+  const setCaption = useSetAtom(captionAtom)
 
   const state = useMemo(
     () => ({
       target: new Vector3(),
       point: new Vector3(),
+      end: new Vector3(),
       goal: new Vector3(),
       quaternion: new Quaternion(),
       euler: new Euler(0, 0, 0, 'YXZ'),
@@ -130,12 +227,80 @@ export function Director() {
       distance: CHASE.distance,
       eye: new Vector3(),
       matrix: new Matrix4(),
-      bob: 0
+      bob: 0,
+      /** The visit: time, the camera behind the visitor, what the visitor can use, and the direction of Jafar. */
+      clock: 0,
+      heroDistance: CAMERA.distance,
+      dragX: 0,
+      usable: null,
+      jafarTurn: null,
+      mute: null,
+      stage: 'street'
     }),
     []
   )
 
-  useFrame(({ camera, gl }, delta) => {
+  // The talk in the office: Jafar and the visitor take turns
+  const conversation = useMemo(
+    () =>
+      createConversation({
+        say(who, file) {
+          hushVoices()
+          const seconds = playVoice(file, who === 'me' ? hero : jafar)
+          // Without a voice file the mouth moves in the rhythm of a sentence
+          state.mute = seconds ? null : who
+          return seconds
+        },
+        show: setTalk,
+        load: loadVoice,
+        end: leaveOffice
+      }),
+    []
+  )
+  useLayoutEffect(() => {
+    visit.rider = avatar.current
+    visit.onEnter = () => conversation.prepare()
+    visit.onTalk = () => conversation.start(state.clock)
+    return () => Object.assign(visit, { rider: null, onEnter: () => {}, onTalk: () => {} })
+  }, [conversation])
+  // The owner of a bike or a car that the visitor takes shouts, or cries, from the place where it stood
+  useEffect(() => {
+    const owner = { x: 0, z: 0, mouth: [0, 0] }
+    let timer
+    theft.onTake = (kind, x, z) => {
+      if (!settings.isTalkAllowed) return
+      const { id, words } = chooseTheft(kind)
+      Object.assign(owner, { x, z, mouth: [0, 0] })
+      hushVoices()
+      const seconds = playVoice(id, owner)
+      setCaption(words)
+      clearTimeout(timer)
+      timer = setTimeout(() => setCaption(null), (seconds ?? 3.5) * 1000 + 600)
+    }
+    return () => {
+      theft.onTake = () => {}
+      clearTimeout(timer)
+    }
+  }, [])
+  // A key opens the door, takes the bike or leaves it
+  useEffect(() => {
+    const handleKeyDown = event => {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.target.closest?.('input, textarea')) return
+      if (isBlocked) return
+      if (event.code === 'KeyE' && journey.phase === 'ride') return leaveBike()
+      if (journey.phase !== 'street') return
+      if (event.code === 'KeyO' && nearTarget() === 'door') enterOffice()
+      if (event.code !== 'KeyE') return
+      const target = nearTarget()
+      if (target === 'bike') rideBike()
+      if (target === 'car') driveCar()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isBlocked])
+
+  useFrame(({ camera, gl, clock }, delta) => {
     const step = Math.min(delta, 0.1)
     if (!shared.isStill) shared.uTime.value += step
     shared.uPixelsPerUnit.value = (gl.domElement.height / 2) * camera.projectionMatrix.elements[5]
@@ -151,10 +316,14 @@ export function Director() {
     if (journey.phase === 'dive') dive(camera, step)
     if (journey.phase === 'walk') walk(step)
     if (journey.phase === 'ride') ride(step)
+    if (isVisiting()) visitStep(step)
     placeAvatar(step)
     if (journey.phase !== 'dive') {
       follow(camera, step)
-      Object.assign(journey.focus, { x: bike.x, z: bike.z })
+      Object.assign(
+        journey.focus,
+        isVisiting() ? { x: hero.x, z: hero.z } : { x: bike.x, z: bike.z }
+      )
     }
 
     const { walk: progress } = journey
@@ -163,19 +332,29 @@ export function Director() {
     updateBikeSound(bike, next === 'ride')
     updateWind(next === 'ride' ? bike.speed : 0, isOutside())
     // The city that stands still for reduced motion stays dry
-    if (next !== 'dive' && !shared.isStill) moveWeather(weather, step)
+    if (next !== 'dive' && !shared.isStill) {
+      moveWeather(weather, step, Math.random, settings.isRainAllowed, settings.isAlwaysRaining)
+    }
     shared.uRain.value = weather.rain
     shared.uWet.value = weather.wet
     updateRain(weather.rain, isOutside())
-    const desk = next !== 'ride' && progress < 0.05
+    const desk = next === 'walk' && progress < 0.05
     if (desk !== isAtDesk) {
       setIsAtDesk(desk)
       setSection(desk ? 0 : 1)
     }
     const stop = next === 'ride' ? stopAt(bike.x, bike.z) : null
     if (stop !== nearStop) setNearStop(stop)
-    blurTo('corners', panel ? 1 : 0, step)
-    blurTo('dialogue', replies && next === 'ride' && !isBlocked ? 1 : 0, step)
+    // The settings change the light, so the city stays sharp behind them
+    blurTo('corners', panel && panel !== 'settings' ? 1 : 0, step)
+    // Fast riding softens the edges a little (a third of the first strength). It starts at two thirds of the top speed.
+    const fast = next === 'ride' ? smoothstep(bike.speed / MAX_SPEED, 0.65, 1) : 0
+    blurTo('speed', fast * 0.13, step)
+    blurTo(
+      'dialogue',
+      replies && (next === 'ride' || next === 'street') && !isBlocked ? 1 : 0,
+      step
+    )
   })
 
   /** Below the last small step the blur is 0, so its pass does not run. */
@@ -214,7 +393,7 @@ export function Director() {
       FLIGHT.lookAt(metres, goal)
       target.copy(STATION_TARGET).lerp(goal, smoothstep(metres, 0, 90))
       target.lerp(HOUSE_TARGET, 1 - smoothstep(left, 9, 30))
-      target.lerp(DESK_TARGET, 1 - smoothstep(left, 0, 4.5))
+      target.lerp(HERO_TARGET, 1 - smoothstep(left, 0, 4.5))
     }
     FLIGHT.pointAt(metres + FOCUS_AHEAD, goal)
     Object.assign(journey.focus, { x: goal.x, z: goal.z })
@@ -222,13 +401,12 @@ export function Director() {
     camera.lookAt(target)
 
     const height = camera.position.y
-    journey.altitude =
-      height > 1500 ? smoothstep(Math.log(height), Math.log(1500), Math.log(7000)) : 0
+    journey.altitude = height > AIR[0] ? smoothstep(Math.log(height), ...AIR.map(Math.log)) : 0
     camera.near = Math.max(0.05, height * 0.02)
     camera.far = height > 14 ? height * 4 + 3500 : 700
     camera.fov = lerp(DESK_FOV, widen(DESK_FOV, camera.aspect), 1 - smoothstep(left, 0, 20))
     camera.updateProjectionMatrix()
-    if (progress === 1) journey.phase = 'walk'
+    if (progress === 1) journey.phase = 'street'
   }
 
   function walk(step) {
@@ -251,32 +429,48 @@ export function Director() {
 
   function ride(step) {
     const { keys, isBlocked } = controls
-    // Close to the house, a scroll back while the bike stands still goes back to the walk
+    // Close to the house, a scroll back while the bike stands still gets the visitor off the bike
     const isAtStart = Math.hypot(bike.x - START.x, bike.z - START.z) < 1.2
-    if (isAtStart && journey.push < 0 && Math.abs(bike.speed) < 0.4) {
-      Object.assign(journey, { phase: 'walk', walkTarget: 1 + journey.push * 0.05, push: 0 })
+    if (!drive.isOn && isAtStart && journey.push < 0 && Math.abs(bike.speed) < 0.4) {
+      journey.push = 0
+      leaveBike()
       return
     }
     const before = { ...bike }
-    moveBike(
-      bike,
-      {
-        throttle: clamp((keys.forward ? 1 : 0) - (keys.back ? 1 : 0) + controls.stick.y, -1, 1),
-        steer: clamp(
-          (keys.left ? 1 : 0) - (keys.right ? 1 : 0) + controls.tilt + controls.stick.x,
-          -1,
-          1
-        ),
-        brake: Boolean(keys.brake) || isBlocked,
-        push: clamp(journey.push, -2, 2),
-        wheelie: Boolean(keys.wheelie),
-        noHands: Boolean(keys.noHands),
-        limit: chat.isOpen ? CHAT_SPEED : MAX_SPEED
-      },
-      panel ? step * PANEL_TIME : step
+    const throttle = clamp((keys.forward ? 1 : 0) - (keys.back ? 1 : 0) + controls.stick.y, -1, 1)
+    const steering = clamp(
+      (keys.left ? 1 : 0) - (keys.right ? 1 : 0) + controls.tilt + controls.stick.x,
+      -1,
+      1
     )
+    const time = panel ? step * PANEL_TIME : step
+    if (drive.isOn)
+      moveCar(
+        bike,
+        {
+          throttle,
+          steer: steering,
+          brake: Boolean(keys.brake) || isBlocked,
+          limit: chat.isOpen ? CHAT_SPEED : CAR_TOP
+        },
+        time
+      )
+    else
+      moveBike(
+        bike,
+        {
+          throttle,
+          steer: steering,
+          brake: Boolean(keys.brake) || isBlocked,
+          push: clamp(journey.push, -2, 2),
+          wheelie: Boolean(keys.wheelie),
+          noHands: Boolean(keys.noHands),
+          limit: chat.isOpen ? CHAT_SPEED : MAX_SPEED
+        },
+        time
+      )
     journey.push = 0
-    if (hitsTram(before, bike)) Object.assign(bike, before, { speed: 0 })
+    if (hitsTram(before, bike, drive.isOn ? 1.3 : 0.5)) Object.assign(bike, before, { speed: 0 })
 
     if (state.restarts !== journey.restarts) {
       state.restarts = journey.restarts
@@ -301,6 +495,61 @@ export function Director() {
     setGame(old => ({ ...old, ...change, seconds: old.seconds + seconds }))
   }
 
+  /** The visitor walks, goes through the door and talks. Jafar walks to the visitor and back. */
+  function visitStep(step) {
+    const { keys, stick } = controls
+    const input = {
+      forward: clamp((keys.forward ? 1 : 0) - (keys.back ? 1 : 0) + stick.y, -1, 1),
+      right: clamp((keys.right ? 1 : 0) - (keys.left ? 1 : 0) - stick.x, -1, 1),
+      run: Boolean(keys.run)
+    }
+    const move = isBlocked || journey.travel ? NOBODY : input
+    state.clock += step
+    updateVisit(step, move)
+    followYaw(step, move, controls.drag.isActive)
+    journey.phase = visit.stage === 'street' ? 'street' : 'visit'
+    journey.walk = visit.jafar
+
+    // A visitor who leaves in the middle of the talk stops it
+    if (visit.stage === 'leave' && conversation.state.stage !== 'idle') {
+      conversation.stop()
+      hushVoices()
+    }
+    if (visit.pick !== null) {
+      conversation.choose(visit.pick)
+      visit.pick = null
+    }
+    if (visit.stage === 'talk') conversation.update(state.clock)
+    const { stage } = conversation.state
+    const [isJafarSpeaking, isHeroSpeaking] = [stage === 'jafar', stage === 'me']
+    // The mouth of somebody without a voice file moves in the rhythm of a sentence
+    const flap = [Math.abs(Math.sin(state.clock * 9.1) * Math.sin(state.clock * 5.3 + 1)), 0]
+    if (state.mute === 'me' && isHeroSpeaking) hero.mouth = flap
+    else if (state.mute === 'me') hero.mouth = [0, 0]
+    if (state.mute === 'jafar') jafar.mouth = isJafarSpeaking ? flap : [0, 0]
+    // Jafar nods and turns his head a little while he speaks
+    journey.gaze = isJafarSpeaking ? NOD * Math.sin(state.clock * 1.9) : 0
+    jafar.isSpeaking = isJafarSpeaking
+
+    const moving = hero.moved / Math.max(step, 0.001) > 0.2
+    hero.want = moving
+      ? hero.speed > RUN_CLIP_FROM
+        ? 'run'
+        : 'walk'
+      : isHeroSpeaking
+      ? 'talk'
+      : 'listen'
+    hero.look = 0
+
+    const usable = visit.stage === 'street' && !isBlocked ? nearTarget() : null
+    if (usable !== state.usable) {
+      state.usable = usable
+      setTarget(usable)
+      // The voices of the owner are ready before the visitor takes the bike or the car
+      if (usable === 'bike' || usable === 'car') idsOf(usable).forEach(loadVoice)
+    }
+  }
+
   function placeAvatar(step) {
     const { walk: progress } = journey
     const { point, last } = state
@@ -310,6 +559,11 @@ export function Director() {
     ;[journey.ride] = isRiding ? [1] : sampleWalk('ride', progress)
     ;[journey.reach] = sampleWalk('reach', progress)
     ;[journey.door] = sampleWalk('door', progress)
+    if (isVisiting()) {
+      // The door opens for the visitor, and nobody reaches for the handle
+      journey.door = visit.door
+      journey.reach = 0
+    }
     const { x: hinge, z: wall, width, handle } = DOOR
     const angle = journey.door * DOOR.open
     journey.handle.set(
@@ -340,6 +594,9 @@ export function Director() {
       -state.lean
     )
 
+    // In a car, the car is drawn by `Cars` and the visitor by nobody
+    bicycle.current.visible = !(isRiding && drive.isOn)
+    avatar.current.visible = !(isRiding && drive.isOn)
     if (isRiding) {
       avatar.current.position.copy(bicycle.current.position)
       avatar.current.rotation.copy(bicycle.current.rotation)
@@ -347,7 +604,16 @@ export function Director() {
       avatar.current.position.set(x, y, z)
       const speed = point.copy(avatar.current.position).sub(last).length() / Math.max(step, 0.001)
       journey.speed = damp(journey.speed, speed, 10, step)
-      avatar.current.rotation.set(0, turn, 0)
+      let heading = turn
+      if (isVisiting()) {
+        // Jafar turns to the visitor, and walks back to his desk with his face to it
+        const wanted = jafarHeading(progress)
+        state.jafarTurn =
+          (state.jafarTurn ?? wanted) +
+          wrap(wanted - (state.jafarTurn ?? wanted)) * (1 - Math.exp(-8 * step))
+        heading = state.jafarTurn
+      } else state.jafarTurn = null
+      avatar.current.rotation.set(0, heading, 0)
     }
     last.copy(avatar.current.position)
     const isWalking = !isRiding && progress > 0.09 && journey.ride === 0 && journey.speed > 0.12
@@ -392,14 +658,96 @@ export function Director() {
     return gaze
   }
 
+  /**
+   * The view behind the visitor, and the view of the talk. Dragging turns the camera, and a walk to a side turns it
+   * after the visitor.
+   */
+  function followHero(camera, step) {
+    const { eye, target, point, end } = state
+    const { drag } = controls
+    journey.isFirstPerson = false
+    journey.altitude = 0
+
+    const turned = drag.x - state.dragX
+    state.dragX = drag.x
+    if (visit.shot < 0.5) visit.yaw += turned
+    const [angle, wanted] = [visit.yaw, CAMERA.distance]
+    // The camera stays in the street while the visitor is in the house: in the wall it would have no room
+    const z = visit.stage === 'street' ? hero.z : Math.max(hero.z, STREET_FROM)
+    // The camera comes closer to the visitor before a wall or a thing, and goes back slowly
+    const clear = freeDistance(hero.x, z, angle, wanted, 0.45)
+    state.heroDistance = damp(
+      state.heroDistance,
+      clear,
+      state.heroDistance > clear ? 14 : 2.5,
+      step
+    )
+    state.heroDistance = pushOut(hero.x, z, angle, state.heroDistance, wanted, 0.15)
+    const lift = clamp(-drag.y * 2.2, -0.9, 1.4)
+    const distance = state.heroDistance
+    eye.set(hero.x - Math.sin(angle) * distance, 0, z - Math.cos(angle) * distance)
+    // A close camera is higher, and looks down at the visitor
+    eye.y = Math.max(
+      hero.y + CAMERA.height + lift + 0.6 * (1 - distance / wanted),
+      heightAt(eye.x, eye.z) + CAMERA_ABOVE_GROUND
+    )
+    target.set(hero.x, hero.y + CAMERA.look, hero.z)
+
+    // The talk: through the door, then left along the front wall, to a view of both from the side. The mouse looks
+    // around a little.
+    const shot = smoothstep(visit.shot, 0, 1)
+    const { wide, tall } = TALK
+    const narrow = 1 - smoothstep(camera.aspect, 0.6, 1.4)
+    if (shot > 0) {
+      const { mouse } = controls
+      eye.lerp(point.set(...TALK.door), smoothstep(shot, 0, 0.7))
+      eye.lerp(point.set(...wide.eye).lerp(end.set(...tall.eye), narrow), smoothstep(shot, 0.55, 1))
+      target.lerp(point.set(...wide.look).lerp(end.set(...tall.look), narrow), shot)
+      target.x += shot * -mouse.x * 0.25
+      target.y += shot * -mouse.y * 0.15
+    }
+    camera.up.copy(UP)
+    camera.position.copy(eye)
+    camera.lookAt(target)
+    const half = Math.max(
+      Math.tan(MathUtils.degToRad(TALK.fov / 2)),
+      lerp(wide.side, tall.side, narrow) / camera.aspect
+    )
+    const talkFov = MathUtils.radToDeg(2 * Math.atan(half))
+    camera.fov = lerp(widen(DESK_FOV, camera.aspect), talkFov, shot)
+    camera.near = 0.05
+    camera.far = 700
+    camera.updateProjectionMatrix()
+    placeLabel(camera)
+  }
+
+  /** Where the label of the door or of the bike is on the screen. */
+  function placeLabel(camera) {
+    const { point } = state
+    const kind = state.usable
+    if (!kind) return
+    if (kind === 'door') point.set(...DOOR_LABEL)
+    else if (kind === 'car')
+      point.set(visit.at.x, heightAt(visit.at.x, visit.at.z) + 1.6, visit.at.z)
+    else point.set(visit.at.x, heightAt(visit.at.x, visit.at.z) + BIKE_LABEL_HEIGHT, visit.at.z)
+    point.project(camera)
+    Object.assign(visit.label, {
+      kind,
+      x: (point.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-point.y * 0.5 + 0.5) * window.innerHeight,
+      isOnScreen: point.z < 1 && Math.abs(point.x) < 0.92 && Math.abs(point.y) < 0.85
+    })
+  }
+
   function follow(camera, step) {
+    if (isVisiting()) return followHero(camera, step)
     const { walk: progress, ride: seat } = journey
     const { target, point, euler, quaternion, look } = state
     const isRiding = journey.phase === 'ride'
     const [followed] = isRiding ? [1] : sampleWalk('follow', progress)
     const [behind] = isRiding ? [0] : sampleWalk('behind', progress)
     const [pitch] = sampleWalk('pitch', progress)
-    const isChasing = isRiding && journey.isThirdPerson
+    const isChasing = isRiding && (journey.isThirdPerson || drive.isOn)
     state.chase = damp(state.chase, isChasing ? 1 : 0, 5, step)
     if (Math.abs(state.chase - (isChasing ? 1 : 0)) < 0.002) state.chase = isChasing ? 1 : 0
     const chase = smoothstep(state.chase, 0, 1)
@@ -481,7 +829,7 @@ export function Director() {
     const { eye, target, look, free, matrix, quaternion } = state
     state.yaw += wrap(bike.heading - state.yaw) * (1 - Math.exp(-3.2 * step))
     const angle = state.yaw + look.x * 1.6 + free.x
-    const wanted = CHASE.distance + 0.09 * Math.abs(bike.speed)
+    const wanted = CHASE.distance + (drive.isOn ? 2.4 : 0) + 0.09 * Math.abs(bike.speed)
     // The camera goes to a place in front of an obstacle, and never into one. The way back is slow.
     const clear = freeDistance(bike.x, bike.z, angle, wanted, 0.45)
     const speed = state.distance > clear ? 14 : 2.5
@@ -491,7 +839,7 @@ export function Director() {
     eye.y = chaseHeight(eye.x, eye.z, bike.y, (look.y + free.y) * -2.2, state.distance, wanted)
     target.set(
       bike.x + Math.sin(state.yaw) * 0.9,
-      bike.y + CHASE.target,
+      bike.y + CHASE.target + (drive.isOn ? 0.5 : 0),
       bike.z + Math.cos(state.yaw) * 0.9
     )
     camera.position.lerp(eye, amount)
@@ -503,6 +851,7 @@ export function Director() {
     <>
       <group ref={avatar} rotation-order="YXZ">
         <Avatar />
+        <JafarLabel />
       </group>
       <group ref={bicycle} rotation-order="YXZ">
         <Bicycle />

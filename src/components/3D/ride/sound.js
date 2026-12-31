@@ -1,6 +1,9 @@
 /** The sounds of the ride are made here. Only the voices and the traffic are audio files. */
 let audio
 let output
+/** The three groups of sounds. Each one has its own volume, and all of them go to `output`. */
+const groups = { city: null, voices: null, bike: null }
+let volumes = { city: 1, voices: 1, bike: 1 }
 let wind, tyres, rain
 let isMuted = false
 
@@ -12,8 +15,13 @@ export function startSound() {
     output = audio.createGain()
     output.gain.value = isMuted ? 0 : 1
     output.connect(audio.destination)
+    for (const name of Object.keys(groups)) {
+      groups[name] = audio.createGain()
+      groups[name].gain.value = loudness(volumes[name])
+      groups[name].connect(output)
+    }
     wind = createWind()
-    tyres = createWind()
+    tyres = createWind(false, groups.bike)
     tyres.filter.type = 'bandpass'
     rain = createWind(true)
     rain.filter.type = 'highpass'
@@ -30,6 +38,16 @@ export function startSound() {
 export function muteSound(value) {
   isMuted = value
   output?.gain.setTargetAtTime(value ? 0 : 1, audio.currentTime, 0.05)
+}
+
+/** An ear hears a half of the slider as half as loud, but a gain of 0.5 is still nearly full. */
+const loudness = value => value ** 2
+
+/** `next` has the volumes of the groups, 0 to 1. */
+export function setVolumes(next) {
+  volumes = next
+  for (const [name, group] of Object.entries(groups))
+    group?.gain.setTargetAtTime(loudness(volumes[name]), audio.currentTime, 0.05)
 }
 
 /** Reads an audio file. */
@@ -62,12 +80,12 @@ function createNoise(isBright) {
 }
 
 /** Noise through a filter: a soft city from far, and wind on a fast bike. */
-function createWind(isBright = false) {
+function createWind(isBright = false, group = groups.city) {
   const filter = audio.createBiquadFilter()
   filter.type = 'lowpass'
   const gain = audio.createGain()
   gain.gain.value = 0
-  createNoise(isBright).connect(filter).connect(gain).connect(output)
+  createNoise(isBright).connect(filter).connect(gain).connect(group)
   return { filter, gain }
 }
 
@@ -155,7 +173,7 @@ export function playVoice(id, person) {
   const gain = audio.createGain()
   gain.gain.value = 0
   const side = audio.createStereoPanner()
-  source.connect(gain).connect(side).connect(output)
+  source.connect(gain).connect(side).connect(groups.voices)
   const voice = { person, source, gain, side, mouth, start: audio.currentTime }
   speaking.add(voice)
   source.onended = () => close(voice)
@@ -179,11 +197,11 @@ export function updateVoices({ matrixWorld: { elements: m } }) {
 }
 
 /** A sound with a place: the way from `source` to the speakers. `thing` is what makes the sound now. */
-function createPlace(source) {
+function createPlace(source, group = groups.city) {
   const gain = audio.createGain()
   gain.gain.value = 0
   const side = audio.createStereoPanner()
-  source.connect(gain).connect(side).connect(output)
+  source.connect(gain).connect(side).connect(group)
   return { gain, side, thing: null }
 }
 
@@ -250,7 +268,7 @@ const loadLoop = (name, count) =>
 function loadTraffic() {
   // Everything also drives without its sound
   loadLoop('tram', HEARD_TRAMS)
-    .then(sources => (tramSounds = sources.map(createPlace)))
+    .then(sources => (tramSounds = sources.map(source => createPlace(source))))
     .catch(() => {})
   loadLoop('car', HEARD_CARS)
     .then(sources => {
@@ -318,6 +336,8 @@ const HEARD_PHONES = 2
 const [PHONE_NEAR, PHONE_FAR] = [2.5, 14]
 const PHONE_VOLUME = 0.3
 let phoneSounds = []
+/** The sex of the voice in each file `phone/0.mp3` and so on. Somebody who speaks with a man at the other end is not a woman. */
+const PHONE_SEX = ['f', 'm']
 
 /** The voices at the other end of the calls. They repeat, and start at another place than each other. */
 function loadPhones() {
@@ -327,20 +347,30 @@ function loadPhones() {
         const source = audio.createBufferSource()
         Object.assign(source, { buffer, loop: true })
         source.start(0, (i * buffer.duration) / HEARD_PHONES)
-        phoneSounds.push(createPlace(source))
+        phoneSounds.push(Object.assign(createPlace(source, groups.voices), { sex: PHONE_SEX[i] }))
       })
       // A call without the other end is also a call
       .catch(() => {})
 }
 
-/** Call it every frame. `people` are { x, z } with a phone at the ear. The other end listens while they speak. */
-export function updatePhones(people, camera, isOutside) {
+/**
+ * Call it every frame. `people` are { x, z } with a phone at the ear, and `sexOf` gives 'm' or 'f' for one of them. The
+ * other end listens while they speak. A voice of a woman comes only from women, and one of a man only from men.
+ */
+export function updatePhones(people, camera, isOutside, sexOf) {
   if (!phoneSounds.length) return
   const loud = PHONE_VOLUME * (isOutside ? 1 : INSIDE)
   const isSpeaking = person => [...speaking].some(voice => voice.person === person)
-  placeSounds(...[phoneSounds, people, camera, person => [person]], (person, metres) =>
-    isSpeaking(person) ? 0 : loud * fall(metres, PHONE_NEAR, PHONE_FAR)
-  )
+  for (const sound of phoneSounds)
+    placeSounds(
+      ...[
+        [sound],
+        people.filter(person => sexOf(person) === sound.sex),
+        camera,
+        person => [person]
+      ],
+      (person, metres) => (isSpeaking(person) ? 0 : loud * fall(metres, PHONE_NEAR, PHONE_FAR))
+    )
 }
 
 /** Metres that the bike rolls between two clicks of the freewheel. */
@@ -371,7 +401,7 @@ function ring(tones, start, seconds) {
     gain.gain.setValueAtTime(0.0001, time)
     gain.gain.exponentialRampToValueAtTime(volume, time + 0.006)
     gain.gain.exponentialRampToValueAtTime(0.0001, time + seconds)
-    oscillator.connect(gain).connect(output)
+    oscillator.connect(gain).connect(groups.bike)
     oscillator.start(time)
     oscillator.stop(time + seconds)
   }
