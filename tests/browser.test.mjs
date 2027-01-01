@@ -296,7 +296,7 @@ test(
     await startRide(page)
     await page.keyboard.press('p')
     await page.getByRole('button', { name: 'Night' }).click()
-    await page.getByRole('switch', { name: /Rain/ }).click()
+    await page.getByRole('switch', { name: /Showers come and go/ }).click()
     await page.getByRole('switch', { name: /Dialogues/ }).click()
     await page.getByRole('slider', { name: 'Voices' }).fill('40')
     const read = () =>
@@ -683,15 +683,15 @@ test(
       jafar: window.ride.visit.jafar
     }))
     assert.ok(hero.z < -0.25 && hero.inside)
-    assert.ok(Math.abs(jafar - 0.3) < 0.01)
+    assert.ok(Math.abs(jafar - 0.22) < 0.01, `Jafar is at ${jafar}`)
     // Jafar speaks, and then the visitor picks an answer with a key
-    await page.getByText('Oh, a visitor!').waitFor()
+    await page.getByText('Hi, welcome to my office').waitFor()
     const answers = page.getByRole('group', { name: 'Your answer' }).getByRole('button')
     await answers.first().waitFor()
     assert.equal(await answers.count(), 3)
     await page.keyboard.press('2')
-    await page.getByText('Why did I fly in from space?').first().waitFor()
-    await page.getByText('A normal portfolio has a menu').waitFor()
+    await page.getByText('What are you working on now?').first().waitFor()
+    await page.getByText('Right now I work at HEMA').waitFor()
     // The visitor can step out in the middle of the talk
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => window.ride.visit.stage === 'street')
