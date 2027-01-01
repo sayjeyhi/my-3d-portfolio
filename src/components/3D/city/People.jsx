@@ -33,6 +33,7 @@ import {
   unpack
 } from './figures'
 import { cabins, placePassengers } from './cabins'
+import { DRIVER_SCALE, DRIVER_SEATS } from './seats'
 import { createWay, moveCrowd, REACH, RUN_SPEED } from './crowd'
 import { setMovingLights } from './lights'
 import { addGlow } from './materials'
@@ -41,8 +42,12 @@ import { CALLERS, captionOf, GROUPS, PEOPLE, replyOf, RIDERS, talkId, WALKERS } 
 import { REPLIES, TALK_REPLIES } from './replies'
 import { languageOf } from './language'
 import { chat } from '../ride/chat'
+import { traffic } from '../ride/parking'
+import * as parking from '../ride/parking'
 import { hero, visit } from '../ride/visit'
+import { hitSomebody } from '../ride/crash'
 import { drive } from '../ride/drive'
+import { moveKnock, poseOf } from '../ride/knock'
 import { chooseLine, createMemory, FRIGHT } from './speech'
 
 /** Colours that change the clothes, so the same person does not come back in the same coat. */
@@ -214,6 +219,7 @@ function createGroups(talks) {
         /** null, or 'run' from the bike to `goal`, 'wait' there, and 'back' to the group. */
         escape: null,
         goal: null,
+        knock: null,
         /** Direction of the last step, and seconds of the way to `goal`. */
         way: 0,
         tried: 0,
@@ -344,6 +350,7 @@ function useFigures(count) {
 }
 
 const rows = [0, 0, 0]
+const seat = new Object3D()
 /** Adds a person to the picture. */
 function draw(figures, person, distance) {
   const { meshes, clips } = figures[person.figure]
@@ -399,6 +406,20 @@ function face(person, heading, step) {
 /** Seconds after which somebody who cannot come back to the group stays where they are. */
 const RETURN_SECONDS = 12
 
+/** What the body does in each phase of `knock.js`. The arms and legs move in the air. */
+const KNOCK_CLIPS = { fall: 'run', lie: 'listen' }
+/** Loops of the clip in one second of a fall. */
+const FLAIL = 1.7
+/** One frame of somebody who fell. They stay down, so it returns false. */
+function moveFallen(figures, person, step) {
+  if (moveKnock(person, step)) return true
+  const { phase } = person.knock
+  const clip = KNOCK_CLIPS[phase]
+  if (person.clip !== clip) changeClip(figures, person, clip)
+  if (phase === 'fall') person.part = (person.part + FLAIL * step) % 1
+  return false
+}
+
 /** Somebody of a group runs away, waits until the bike is gone, and walks back. `near` are the people who can be in the way. */
 function runAway(figures, person, size, near, now, step) {
   const { clips } = figures[person.figure]
@@ -453,6 +474,7 @@ export function People({ talks }) {
   const random = useMemo(() => createRandom(7), [])
   const groups = useMemo(() => createGroups(talks), [talks])
   const passengers = useMemo(createPassengers, [])
+  const drivers = useMemo(() => ({ byCar: new Map(), random: createRandom(53), own: null }), [])
   const everybody = useMemo(
     () => [...walkers, ...passengers, ...groups.flatMap(({ people }) => people)],
     [groups]
@@ -489,12 +511,15 @@ export function People({ talks }) {
   useLayoutEffect(() => {
     const talkers = groups.flatMap(({ people }) => people)
     Object.assign(obstacles, { walkers, cyclists, talkers })
+    for (const person of cyclists) person.sex = FIGURES[person.figure][1]
+    traffic.cyclists = cyclists
   }, [groups])
 
   useEffect(
     () =>
       setMovingLights('cyclists', add => {
-        for (const { x, z, turn, ground = 0 } of cyclists) addBikeLights(add, x, ground, z, turn)
+        for (const { x, z, turn, ground = 0, knock } of cyclists)
+          if (!knock) addBikeLights(add, x, ground, z, turn)
       }),
     [cyclists]
   )
@@ -627,7 +652,7 @@ export function People({ talks }) {
         !isOut ||
         !canTalk ||
         speech.current.isShout ||
-        group.people.some(({ escape }) => escape) ||
+        group.people.some(({ escape, knock }) => escape || knock) ||
         Math.hypot(person.x - me.x, person.z - me.z) > CHAT
       if (offer.choice === null && chat.choice !== null) {
         offer.choice = chat.choice
@@ -664,8 +689,9 @@ export function People({ talks }) {
       if (distance > SIGHT) return false
       lookAround(person, turn, step)
       person.rest = Math.max(0, person.rest - step / BLEND_SECONDS)
-      dummy.position.set(x, heightAt(x, z), z)
-      dummy.rotation.set(0, turn, -(person.lean ?? 0))
+      const { pitch, height } = person.knock ? poseOf(person.knock) : { pitch: 0, height: 0 }
+      dummy.position.set(x, heightAt(x, z) + height, z)
+      dummy.rotation.set(pitch, turn, person.knock ? 0 : -(person.lean ?? 0), 'YXZ')
       dummy.scale.setScalar(person.size)
       dummy.updateMatrix()
       draw(figures, person, distance)
@@ -674,10 +700,15 @@ export function People({ talks }) {
 
     drawVisitor(step, camera, isRiding)
 
+    /** True when the car of the visitor hits somebody now. */
+    const isHit = (person, hasBike) => isRiding && step > 0 && hitSomebody(person, rider, hasBike)
     for (const person of walkers)
-      if (isRiding && step > 0 && isInDanger(rider, person)) {
+      if (isHit(person)) {
+        person.usual ??= person.clip
+        shout(person, ...SCARED)
+      } else if (isRiding && step > 0 && !person.knock && isInDanger(rider, person)) {
         if (!(person.flight > 0)) {
-          person.usual = person.clip
+          person.usual ??= person.clip
           person.escape = escapeFrom(rider, person.x, person.z)
           changeClip(figures, person, 'run')
         }
@@ -698,6 +729,10 @@ export function People({ talks }) {
     moveCrowd('walkers', walkers, eye, [cyclists, talkers, doorWay, onFoot], traffic, random, step)
     for (const person of walkers) {
       const { clips } = figures[person.figure]
+      if (person.knock && !moveFallen(figures, person, step)) {
+        show(person, person.facing)
+        continue
+      }
       if (person.usual && person.flight <= 0) {
         changeClip(figures, person, person.usual)
         person.usual = null
@@ -716,7 +751,8 @@ export function People({ talks }) {
     }
 
     for (const person of cyclists) {
-      if (isRiding && isInDanger(rider, person, person.move, person.turn)) {
+      if (isHit(person, true)) shout(person, 0, RIDERS[person.name].lines.length - 1)
+      else if (isRiding && !person.knock && isInDanger(rider, person, person.move, person.turn)) {
         // Brakes, goes to the side, and shouts
         person.scared = 0.8
         shout(person, 0, RIDERS[person.name].lines.length - 1)
@@ -725,7 +761,22 @@ export function People({ talks }) {
       person.limit = person.scared > 0 ? 0.4 : 1
     }
     moveCrowd('cyclists', cyclists, eye, [walkers, talkers, onFoot], traffic, random, step)
+    const drawBike = person => {
+      bikes.current.setMatrixAt(bikeCount, dummy.matrix)
+      // The pedals turn with the legs
+      bikeModel.attributes.aPhase.array[bikeCount++] = person.part * Math.PI * 2
+    }
     for (const person of cyclists) {
+      if (person.knock && !moveFallen(figures, person, step)) {
+        if (!show(person, person.facing)) continue
+        // The bike lies next to its rider
+        const { x, z, turn, roll } = person.knock.bike
+        dummy.position.set(x, heightAt(x, z), z)
+        dummy.rotation.set(0, turn, roll, 'YXZ')
+        dummy.updateMatrix()
+        drawBike(person)
+        continue
+      }
       person.part = (person.part + ((person.length ?? 0) * 1.25) / (Math.PI * 2)) % 1
       // A cyclist who stops puts a foot on the street. The pedals stay where they are.
       const isWaiting = person.move < (person.clip === 'wait' ? 0.6 : 0.3)
@@ -733,9 +784,7 @@ export function People({ talks }) {
       if (person.clip !== clip) changeClip(figures, person, clip, person.part)
       person.lean += ((isWaiting ? FOOT_LEAN : 0) - person.lean) * Math.min(1, 6 * step)
       if (!show(person, face(person, person.turn, step))) continue
-      bikes.current.setMatrixAt(bikeCount, dummy.matrix)
-      // The pedals turn with the legs
-      bikeModel.attributes.aPhase.array[bikeCount++] = person.part * Math.PI * 2
+      drawBike(person)
     }
 
     for (const person of passengers) {
@@ -757,6 +806,48 @@ export function People({ talks }) {
       draw(figures, person, distance)
     }
 
+    // Somebody sits behind the wheel of each car that drives, and of the car of the visitor
+    const driveSeat = (person, matrix, kind, distance) => {
+      const [across, along, high] = DRIVER_SEATS[kind]
+      seat.position.set(across, high, along)
+      seat.scale.setScalar(person.size * DRIVER_SCALE)
+      seat.updateMatrix()
+      dummy.matrix.multiplyMatrices(matrix, seat.matrix)
+      draw(figures, person, distance)
+    }
+    for (const car of parking.traffic.cars) {
+      if (!car.isNear || car.kindIndex === undefined) continue
+      if (!car.driver) {
+        const person = createPerson(drivers.random, drivers.byCar.size)
+        person.figure = figureOf(person.figure, car.sex)
+        person.clip = 'sit'
+        car.driver = person
+        drivers.byCar.set(car, person)
+      }
+      const person = car.driver
+      const distance = Math.hypot(car.x - camera.position.x, car.z - camera.position.z)
+      if (distance > 1.4 * SIGHT) continue
+      Object.assign(person, { x: car.x, z: car.z })
+      if (distance < 12) person.interest = Math.max(person.interest, 0.3)
+      lookAround(person, car.turn, step)
+      person.part = (person.part + step / figures[person.figure].clips.sit.seconds) % 1
+      driveSeat(person, car.matrix, car.kindIndex, distance)
+    }
+    const own = parking.traffic.driven?.[drive.kind]
+    if (isRiding && drive.isOn && own?.isNear) {
+      drivers.own ??= {
+        ...createPerson(drivers.random, 999),
+        figure: hero.figure,
+        tint: hero.tint ?? [1, 1, 1],
+        clip: 'sit',
+        size: 1
+      }
+      const person = drivers.own
+      person.part = (person.part + step / figures[person.figure].clips.sit.seconds) % 1
+      const distance = Math.hypot(rider.x - camera.position.x, rider.z - camera.position.z)
+      driveSeat(person, own.matrix, drive.kind, distance)
+    }
+
     let closest = null
     const crowd = [...walkers, ...cyclists, ...talkers]
     for (const group of groups) {
@@ -771,35 +862,47 @@ export function People({ talks }) {
         group.language = null
         continue
       }
-      if (isRiding && step > 0 && people.some(person => isInDanger(rider, person))) {
-        if (speech.current.group === group) {
-          hushVoices()
-          finish()
-          setCaption(null)
+      const isScared = person => !person.knock && isInDanger(rider, person)
+      const interrupt = () => {
+        if (speech.current.group !== group) return
+        hushVoices()
+        finish()
+        setCaption(null)
+      }
+      for (const person of people)
+        if (isHit(person)) {
+          interrupt()
+          person.escape = null
+          shout(person, FRIGHT, FRIGHT)
+          Object.assign(group, { line: 0, quietUntil: Infinity, greetAt: now + 9 })
         }
+      if (isRiding && step > 0 && people.some(isScared)) {
+        const first = people.find(isScared)
+        interrupt()
         const taken = []
         for (const person of people) {
-          if (person.escape === 'run') continue
+          if (person.escape === 'run' || person.knock) continue
           person.goal = escapeFrom(rider, person.x, person.z, taken)
           taken.push(person.goal)
           Object.assign(person, { escape: 'run', way: person.facing ?? person.heading, tried: 0 })
           changeClip(figures, person, 'run')
         }
-        shout(
-          people.find(person => isInDanger(rider, person)),
-          FRIGHT,
-          FRIGHT
-        )
+        shout(first, FRIGHT, FRIGHT)
         Object.assign(group, { line: 0, quietUntil: Infinity, greetAt: now + 9 })
       }
-      const isAway = people.some(person => person.escape)
+      for (const person of people)
+        if (person.knock && moveFallen(figures, person, step)) {
+          Object.assign(person, { escape: 'back', goal: person.home, tried: 0 })
+          changeClip(figures, person, 'walk')
+        }
+      const isAway = people.some(({ escape, knock }) => escape || knock)
       if (isAway) {
         for (const person of people)
           if (person.escape) {
             runAway(figures, person, people.length, closeTo(person, crowd, 2), now, step)
             pushAside(person, closeTo(person, traffic, 6), isWalkable, step)
           }
-        if (people.every(person => !person.escape)) group.quietUntil = now + 3
+        if (people.every(({ escape, knock }) => !escape && !knock)) group.quietUntil = now + 3
       }
       const teller = people[group.speaker]
       const clip = figures[teller.figure].clips[teller.clip]
@@ -830,6 +933,10 @@ export function People({ talks }) {
       }
       for (const person of people) {
         const { seconds } = figures[person.figure].clips[person.clip]
+        if (person.knock) {
+          show(person, person.facing)
+          continue
+        }
         if (!person.escape) person.part = (person.part + step / seconds) % 1
         if (isOut && (distance < 4 || (isRinging && distance < 14)))
           person.interest = Math.max(person.interest, 0.6)

@@ -9,8 +9,8 @@ import { VISITOR } from '../city/replies.js'
  * a file the words still show on the screen, so the talk works before the voices are made.
  */
 
-/** The ElevenLabs voice of Jafar. `make-voices.mjs` takes another voice from JAFAR_VOICE_ID, for example a clone of yours. */
-export const JAFAR_VOICE = 'jfwdd64Nlhnj6vcFqRHZ'
+/** The ElevenLabs voice of Jafar: the clone of the voice of Jafar. */
+export const JAFAR_VOICE = '7HmyYbeoam3gpliC4xlB'
 export const VISITOR_VOICE = VISITOR
 
 /** Answers that never disappear. The hub of topics, and the way out. */
@@ -25,180 +25,147 @@ export const RETURN = 'again'
 /** Each node is { line, options: [[answer, next node]] }. An answer with `null` ends the talk. */
 export const NODES = {
   hello: {
-    line: '[cheerfully] Oh, a visitor! And you used the door. Respect. Most people fly in from space.',
+    line: '[warmly] Hi, welcome to my office. I am Jafar, a full stack software engineer. Good to meet you.',
     options: [
-      ['[amused] Space was quick. Where is your doorbell?', 'bell'],
-      ['[curious] Wait. Why did I fly in from space?', 'space'],
-      ['[relaxed] Nice office. Is the rent insane?', 'rent']
+      ['[cheerfully] Hi Jafar. What do you do?', 'work'],
+      ['[curious] Hi. What are you working on now?', 'now'],
+      ['[relaxed] Hi. I am just looking around.', 'more']
     ]
   },
   again: {
-    line: '[amused] You are back! Good. The coffee is imaginary, but the company is real.',
+    line: '[warmly] Welcome back. What would you like to know?',
     options: [
-      ['[cheerfully] I have more questions.', 'more'],
-      ['[relaxed] Just checking that the door still works.', 'bye']
-    ]
-  },
-  bell: {
-    line: '[sheepish] I know. I built a whole city with trams, rain and pigeons, and I forgot the doorbell. [deadpan] Classic developer. The big feature works and the small thing is missing.',
-    options: [
-      ['[deadpan] Ship it. Doorbell in version two.', 'more'],
-      ['[curious] Why a whole city, though?', 'space']
-    ]
-  },
-  space: {
-    line: '[laughing] A normal portfolio has a menu and a PDF. I wanted somebody to arrive. [warmly] So you fall from the sky, fly down the Damrak and land at my door. [deadpan] It started as a weekend project. That was eleven weekends ago.',
-    options: [
-      ['[impressed] Is that real Amsterdam down there?', 'real'],
-      ['[amused] Eleven weekends. Hobby or cry for help?', 'help']
-    ]
-  },
-  help: {
-    line: '[laughs] Yes. [thoughtful] But I learn the most when I build something silly with serious tools. Shaders, physics, a tram schedule. [warmly] Nobody asked for a tram. That is why it is fun.',
-    options: [
-      ['[curious] And the real day job?', 'work'],
-      ['[amused] Fair. Tell me about the city.', 'real']
-    ]
-  },
-  real: {
-    line: '[proudly] Every street from Central Station to the Dam comes from open map data. The houses, the canals, even the shops on the Damrak. [deadpan] The only things I made up are the weather, and the attitude of the pigeons.',
-    options: [
-      ['[curious] How does a city fit in a browser tab?', 'tech'],
-      ['[relaxed] Enough city. What do you do all day?', 'work']
-    ]
-  },
-  tech: {
-    line: '[thoughtful] Careful tricks. The buildings are baked into one small file. The people are drawn many at a time from a single model. And everything far away hides in the haze. [laughs] It is mostly the art of not drawing things.',
-    options: [
-      ['[impressed] Not drawing things. Is that a life lesson?', 'lesson'],
-      ['[curious] Do you talk about this stuff in public?', 'talks']
-    ]
-  },
-  lesson: {
-    line: '[deadpan] Yes. Most performance problems, and most meetings, are solved by not doing the thing.',
-    options: [
-      ['[laughs] I need that on a mug.', 'more'],
-      ['[relaxed] Okay. What else?', 'more']
-    ]
-  },
-  rent: {
-    line: '[laughs] I own this one. Pixels have no landlord. [deadpan] A real house like this in Amsterdam costs more than my first laptop, my second laptop, and the dignity I spent on both.',
-    options: [
-      ['[amused] I met Sanne outside. She cried about prices.', 'sanne'],
-      ['[curious] So what do you do for a living?', 'work']
-    ]
-  },
-  sanne: {
-    line: '[laughs] Sanne! Three years of looking for a house. If she finds one, I will build her a statue. [warmly] Out of cubes. Small budget.',
-    options: [
-      ['[curious] And what do you do for a living?', 'work'],
-      ['[relaxed] Okay. What else?', 'more']
+      ['[curious] Tell me more about your work.', 'work'],
+      ['[relaxed] Something else.', 'more'],
+      ['[relaxed] I should go.', 'bye']
     ]
   },
   work: {
-    line: '[warmly] I build web applications. More than fifteen years now. Lately I lead a squad on an e-commerce platform for Lyreco, through iO. [deadpan] Before that: a grocery site for millions of people in Iran, an AI chatbot company, trucks, and a startup with friends.',
+    line: '[warmly] I build web applications, and I have for more than fifteen years. Frontend, backend, and the cloud around them.',
     options: [
-      ['[impressed] Trucks? What did you do for trucks?', 'daf'],
-      ['[curious] A startup? Tell me.', 'startup'],
-      ['[relaxed] That is a lot. What else?', 'more']
+      ['[curious] What are you working on now?', 'now'],
+      ['[curious] What did you do before?', 'before'],
+      ['[relaxed] What else?', 'more']
     ]
   },
-  daf: {
-    line: '[amused] A parts sales app for DAF Trucks. Three months. [deadpan] I learned that a part number has more digits than my patience.',
+  now: {
+    line: '[thoughtful] Right now I work at HEMA, on the HEMA app and the services behind it. Over a million people use it, so my work covers backend, architecture, and infrastructure management around it.',
     options: [
-      ['[laughs] Relatable. What else?', 'more'],
-      ['[curious] And the startup?', 'startup']
+      ['[curious] What did you do before?', 'before'],
+      ['[relaxed] What else?', 'more']
+    ]
+  },
+  before: {
+    line: '[thoughtful] Before HEMA I spent three years at Lyreco, and I became a squad lead there. Earlier I worked on an AI chatbot product, an online grocery in Iran, and my own company.',
+    options: [
+      ['[curious] Tell me about Lyreco.', 'lyreco'],
+      ['[curious] Tell me about the chatbots.', 'hoory'],
+      ['[curious] Tell me about the grocery.', 'snapp'],
+      ['[curious] Tell me about your company.', 'startup'],
+      ['[relaxed] What else?', 'more']
+    ]
+  },
+  lyreco: {
+    line: '[thoughtful] Lyreco was a greenfield project when I joined, through iO. I helped choose the tech stack and set up the architecture. Later I led the Foundation and Marketing team, which launched the platform in 25 countries.',
+    options: [
+      ['[curious] Did you do other work through iO?', 'daf'],
+      ['[relaxed] What else?', 'more']
+    ]
+  },
+  hoory: {
+    line: '[thoughtful] At SoftConstruct I worked on Hoory, chatbots connected to AI models that users train. I designed the socket logic for the panels and widgets. I grew from frontend engineer to architect and team lead.',
+    options: [
+      ['[curious] Tell me about the grocery.', 'snapp'],
+      ['[relaxed] What else?', 'more']
+    ]
+  },
+  snapp: {
+    line: '[thoughtful] SnappMarket is an Iranian online grocery. I started as a frontend engineer, then led four senior React developers to build the new website with Node.js and server-side rendering.',
+    options: [
+      ['[curious] Tell me about your company.', 'startup'],
+      ['[relaxed] What else?', 'more']
     ]
   },
   startup: {
-    line: '[thoughtful] Citygram. A city guide that my friends and I built, in PHP, in the days of jQuery. [warmly] It taught me that building the product is the easy half. [deadpan] The other half is called users.',
+    line: '[thoughtful] I founded Idea Processors with two partners. We built Jurchin, a website maker, and Citygram, a city guide similar to Yelp. It taught me that building the product is the easy half. [deadpan] The other half is called users.',
+    options: [['[relaxed] What else?', 'more']]
+  },
+  daf: {
+    line: '[thoughtful] A short contract through iO on the parts sales app for DAF Trucks. It was a Vue app with Cordova, and I helped refactor it and add features. It took two months.',
     options: [
-      ['[amused] Honest. What else?', 'more'],
-      ['[curious] And the trucks?', 'daf']
+      ['[curious] Tell me about Lyreco.', 'lyreco'],
+      ['[relaxed] What else?', 'more']
     ]
   },
   more: {
-    line: '[curious] So. What do you want to know? I have books, talks, a bike and strong opinions.',
+    line: '[curious] What would you like to know? I wrote books, I give talks, and I built this city.',
     options: [
       ['[curious] You wrote books?', 'books'],
       ['[relaxed] You give talks?', 'talks'],
-      ['[amused] Tell me about the bike outside.', 'bike'],
       ['[thoughtful] Any advice for a developer?', 'advice'],
+      ['[curious] Tell me about this city.', 'real'],
       ['[relaxed] I should go.', 'bye']
     ]
   },
   books: {
-    line: '[proudly] A group of us wrote JavaScript books for free, on GitHub. Mariotek. [deadpan] Back when a book took months, and AI could not write one in forty seconds. [warmly] People still read them, and that makes me happy.',
+    line: '[proudly] A group of us wrote JavaScript books for free on GitHub. We called it Mariotek. [warmly] People still read them, and that makes me happy.',
     options: [
-      ['[amused] And now AI writes books?', 'ai'],
+      ['[curious] And now AI writes books?', 'ai'],
       ['[relaxed] What else?', 'more']
     ]
   },
   ai: {
-    line: '[laughs] It does. Some are even good. [thoughtful] I use it every day, like a very fast intern who never doubts itself. [deadpan] Which is also the problem.',
+    line: '[thoughtful] Yes, I use AI every day these days, and honestly, it does the job better than me doing it. [warmly] So my part is deciding what to build, and how the pieces fit together.',
     options: [
-      ['[laughs] A confident intern. Terrifying.', 'more'],
-      ['[curious] Then what is your best advice?', 'advice']
-    ]
-  },
-  talks: {
-    line: '[warmly] I like talks. React Server Components, three D in React, shipping apps with Kubernetes, internationalization, WebContainers. [deadpan] Every topic where the audience says: wait, that is possible?',
-    options: [
-      ['[curious] Internationalization? Is that why people here speak Dutch?', 'i18n'],
+      ['[curious] Then what is your best advice?', 'advice'],
       ['[relaxed] What else?', 'more']
     ]
   },
-  i18n: {
-    line: '[laughs] Exactly. This city speaks Dutch, English and Persian. [deadpan] Even the bike thieves deserve a translated user experience.',
+  talks: {
+    line: '[warmly] React Server Components, three D in React, shipping apps with Kubernetes, internationalization, and WebContainers.',
     options: [
-      ['[laughs] Even the thieves. Respect.', 'more'],
-      ['[curious] Persian too?', 'persian']
+      ['[relaxed] What else?', 'more'],
+      ['[relaxed] I should go.', 'bye']
     ]
   },
-  persian: {
-    line: '[warmly] I come from Iran. If you answer somebody on the street in Persian, they go on in Persian. [proudly] That part took me a week, and it made me very happy.',
+  advice: {
+    line: '[thoughtful] Focus on the product, the people, the architecture, and the edge cases. Write as many tests as you can, and keep your CI/CD fast. [confident] Break fast, fix faster. [warmly] And spend more time with your family, and enjoy life.',
     options: [
-      ['[impressed] A week? That is fast. Nice work.', 'more'],
+      ['[relaxed] What else?', 'more'],
+      ['[relaxed] I should go.', 'bye']
+    ]
+  },
+  real: {
+    line: '[proudly] Every street from Central Station to the Dam comes from open map data. [deadpan] I only made up the weather, and the attitude of the pigeons.',
+    options: [
+      ['[curious] How does a city fit in a browser tab?', 'tech'],
+      ['[curious] Tell me about the bike outside.', 'bike'],
+      ['[relaxed] What else?', 'more']
+    ]
+  },
+  tech: {
+    line: '[thoughtful] Careful tricks. The buildings are baked into one small file, the people are drawn many at a time from one model, and everything far away hides in the haze. [laughs] It is mostly the art of not drawing things.',
+    options: [
+      ['[curious] Tell me about the bike outside.', 'bike'],
       ['[relaxed] What else?', 'more']
     ]
   },
   bike: {
-    line: '[amused] Ah, the green one. Dutch rule number one: always use two locks. [deadpan] Rule number two: the second lock gets stolen too. [warmly] Take it for a ride. There are twelve tulips hidden in the city.',
+    line: "[amused] Take it for a ride. There are twelve tulips hidden in the city. You can also take other people's bikes and cars now, but they will not be happy about it.",
     options: [
-      ['[excited] Twelve tulips? Any hints?', 'tulips'],
-      ['[deadpan] And if the bike gets stolen?', 'stolen']
+      ['[excited] Any hints for the tulips?', 'tulips'],
+      ['[relaxed] What else?', 'more']
     ]
   },
   tulips: {
-    line: '[whispers] Look near the water. And up on the bridges. [deadpan] My inner product manager wanted thirteen. I said no.',
+    line: '[whispers] Look near the water, and up on the bridges.',
     options: [
-      ['[amused] I like twelve.', 'more'],
-      ['[excited] Fine. I will go and ride.', 'bye']
-    ]
-  },
-  stolen: {
-    line: '[laughs] Then you are officially Dutch. [warmly] It means that you lived here.',
-    options: [
-      ['[amused] Welcome to the club.', 'more'],
-      ['[excited] Okay. I will go and ride.', 'bye']
-    ]
-  },
-  advice: {
-    line: '[thoughtful] Read the error message. It usually tells the truth. Build small things that make you smile. [deadpan] And never deploy on a Friday. [laughs] Or do, and become a story.',
-    options: [
-      ['[laughs] I deployed on a Friday once.', 'friday'],
-      ['[relaxed] Wise. What else?', 'more']
-    ]
-  },
-  friday: {
-    line: '[deadpan] And how was your weekend? [laughs] Do not answer. I know.',
-    options: [
-      ['[laughs] Never again.', 'more'],
-      ['[relaxed] I should go.', 'bye']
+      ['[excited] Okay. I will go and ride.', 'bye'],
+      ['[relaxed] What else?', 'more']
     ]
   },
   bye: {
-    line: '[warmly] Thanks for stopping by. The whole city is outside, and the bike is waiting. [cheerfully] Ride safe. Use two locks!',
+    line: '[warmly] Thanks for stopping by. The whole city is outside, and the bike is waiting. [cheerfully] Ride safe!',
     options: [['[cheerfully] Thanks, Jafar. See you around!', null]]
   }
 }

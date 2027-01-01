@@ -1,7 +1,7 @@
 import { hasBodyRoom, heightAt, START, wrap } from './map.js'
 import { obstacles } from './chase.js'
 import { sampleWalk } from './walk.js'
-import { closestParked, parking } from './parking.js'
+import { closestParked, parking, traffic } from './parking.js'
 import { startSpot } from './drive.js'
 
 /**
@@ -31,6 +31,8 @@ export const DOOR_LABEL = [1.2, 1.3, 0.1]
 const NEAR_BIKE = 1.6
 /** Largest distance from the middle of a parked car at which the visitor can get in. */
 const NEAR_CAR = 3
+/** Largest distance from a cyclist at which the visitor can take the bike. */
+const NEAR_CYCLIST = 2.2
 /** Height of the label above the parked bike. */
 export const BIKE_LABEL_HEIGHT = 1.25
 /** The bike on its stand is in the way. */
@@ -45,11 +47,11 @@ const BESIDE = 1.1
  * picture. `side` is the half width of the picture at a distance of 1, so that both fit in it.
  */
 export const TALK = {
-  hero: [1.3, -1.55],
-  jafar: 0.3,
+  hero: [0.2, -2.15],
+  jafar: 0.22,
   door: [1.5, 1.65, -0.6],
-  wide: { eye: [0.12, 1.5, -0.62], look: [0.6, 1.54, -1.8], side: 0.8 },
-  tall: { eye: [-1, 1.5, -0.62], look: [0.53, 1.35, -1.9], side: 0.5 },
+  wide: { eye: [-0.4, 1.55, -0.42], look: [-0.25, 1.3, -2.9], side: 0.8 },
+  tall: { eye: [-1, 1.55, -0.42], look: [-0.22, 1.25, -2.6], side: 0.5 },
   fov: 56
 }
 /** Seconds of the camera from the street to its place in the office, and back. */
@@ -61,8 +63,8 @@ const JAFAR_PACE = 0.075
 /** Walk through the door, in metres per second. */
 const DOOR_PACE = 1.45
 
-const WALK_SPEED = 1.9
-const RUN_SPEED = 4.2
+export const WALK_SPEED = 3
+export const RUN_SPEED = 7
 const ACCELERATION = 9
 /** Distance from the middle of the visitor to an obstacle. */
 const BODY = 0.28
@@ -118,7 +120,7 @@ export const visit = {
   /** Where the label is on the screen, in pixels, and what it says. `kind` is 'door', 'bike' or null. */
   label: { kind: null, x: 0, y: 0, isOnScreen: false },
   /** What the label is at: the bike or the car that the visitor can take, as a place of the street. `slot` is -1 for the own bike. */
-  at: { x: 0, z: 0, slot: -1 },
+  at: { x: 0, z: 0, slot: -1, who: null },
   /** The answer that the visitor picked: its place in the list, or null. The director reads it and clears it. */
   pick: null,
   /** The group of the avatar of Jafar, and so of the rider on the bike: `People` draws the visitor in its place. */
@@ -160,7 +162,7 @@ export function resetVisit(place = SPAWN) {
 export function nearTarget() {
   if (visit.stage !== 'street') return null
   if (Math.hypot(hero.x - DOOR_AT.x, hero.z - DOOR_AT.z) < NEAR_DOOR) return 'door'
-  const candidates = [['bike', visit.parked.x, visit.parked.z, -1, NEAR_BIKE]]
+  const candidates = [['bike', visit.parked.x, visit.parked.z, -1, NEAR_BIKE, null]]
   for (const [kind, list, reach] of [
     ['bike', 'bikes', NEAR_BIKE],
     ['car', 'cars', NEAR_CAR]
@@ -169,15 +171,21 @@ export function nearTarget() {
     const [px, pz, turn] = parking[list][slot] ?? []
     // A car that has no place to start on the street cannot be driven
     if (slot >= 0 && (list === 'bikes' || startSpot(px, pz, turn)))
-      candidates.push([kind, parking[list][slot][0], parking[list][slot][1], slot, reach])
+      candidates.push([kind, parking[list][slot][0], parking[list][slot][1], slot, reach, null])
   }
+  // Bikes and cars that somebody uses: slot -2, and `who` is the cyclist or the car
+  for (const person of traffic.cyclists)
+    if (person.isPlaced) candidates.push(['bike', person.x, person.z, -2, NEAR_CYCLIST, person])
+  // A car on the street needs no `startSpot`: it starts where it is
+  for (const car of traffic.cars)
+    if (!car.isTaken) candidates.push(['car', car.x, car.z, -2, NEAR_CAR, car])
   let best = null
-  for (const [kind, x, z, slot, reach] of candidates) {
+  for (const [kind, x, z, slot, reach, who] of candidates) {
     const gap = Math.hypot(hero.x - x, hero.z - z)
-    if (gap < reach && (!best || gap < best.gap)) best = { kind, x, z, slot, gap }
+    if (gap < reach && (!best || gap < best.gap)) best = { kind, x, z, slot, who, gap }
   }
   if (!best) return null
-  Object.assign(visit.at, { x: best.x, z: best.z, slot: best.slot })
+  Object.assign(visit.at, { x: best.x, z: best.z, slot: best.slot, who: best.who })
   return best.kind
 }
 
@@ -293,7 +301,7 @@ function walkFree(step, { forward, right, run }) {
   hero.y = heightAt(hero.x, hero.z)
 }
 
-/** Turns the camera behind the visitor while it walks, but not when it walks toward the camera. */
+/** Turns the camera behind the visitor while it walks, faster while it runs, but not when it walks toward the camera. */
 export function followYaw(step, { forward, right }, isDragging) {
   if (isDragging || hero.speed < 0.3) return
   const length = Math.hypot(forward, right)
@@ -302,7 +310,7 @@ export function followYaw(step, { forward, right }, isDragging) {
   visit.yaw = wrapTo(
     visit.yaw,
     hero.heading,
-    1 - Math.exp(-1.6 * step * Math.min(1, hero.speed / 1.5))
+    1 - Math.exp(-2.6 * step * Math.min(2, hero.speed / 1.5))
   )
 }
 
@@ -320,7 +328,7 @@ export function jafarHeading(progress) {
   }
   const toHero = Math.atan2(hero.x - x, hero.z - z)
   // He turns to the visitor on the last part of his way
-  const share = Math.min(1, Math.max(0, (progress - 0.12) / 0.14))
+  const share = Math.min(1, Math.max(0, (progress - 0.4 * TALK.jafar) / (0.47 * TALK.jafar)))
   return wrapTo(trackTurn, toHero, share * share * (3 - 2 * share))
 }
 

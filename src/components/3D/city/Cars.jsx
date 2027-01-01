@@ -13,7 +13,10 @@ import {
 } from 'three'
 import { obstacles } from '../ride/chase'
 import { bike, isOutside, journey, shared } from '../ride/journey'
+import { MAX_DENTS, settle } from '../ride/dents'
 import { drive, MIX } from '../ride/drive'
+import { traffic } from '../ride/parking'
+import { hero } from '../ride/visit'
 import { updateCars } from '../ride/sound'
 import { heightAt } from '../ride/map'
 import { Instances } from './Instances'
@@ -146,7 +149,12 @@ function useMovingCars() {
       const paints = kind === 4 ? VAN_PAINTS : PAINTS
       const tint = new Color(paints[(i * 5) % paints.length])
       tint.r += LIGHTS_ON
-      Object.assign(car, { matrix: new Matrix4(), tint, kind: Object.values(KINDS)[kind] })
+      Object.assign(car, {
+        ...{ matrix: new Matrix4(), tint, kind: Object.values(KINDS)[kind] },
+        kindIndex: kind,
+        // The driver
+        sex: i % 2 ? 'f' : 'm'
+      })
       lists[kind].push(car)
     })
     // The car of the visitor: one copy for each model, drawn while `drive` uses that model
@@ -157,6 +165,8 @@ function useMovingCars() {
       lists[i].push(entry)
       return entry
     })
+    traffic.cars = cars
+    traffic.driven = driven
     return [cars, lists, driven]
   }, [])
   useFrame(({ camera }, delta) => {
@@ -167,7 +177,14 @@ function useMovingCars() {
     for (const car of cars) car.shown = { x: car.x, y: car.y, z: car.z, turn: car.turn }
     moveCars(
       cars,
-      [bike, ...walkers, ...cyclists, ...(talkers ?? [])],
+      // A car stops for the visitor on foot, who wants to take it
+      [
+        bike,
+        ...(journey.phase === 'street' ? [hero] : []),
+        ...walkers,
+        ...cyclists,
+        ...(talkers ?? [])
+      ],
       trams,
       journey.phase === 'ride',
       step
@@ -179,24 +196,29 @@ function useMovingCars() {
       car.isNear = away < SIGHT
       car.isClose = away < NEAR
       if (!car.isNear) continue
-      near.push(...partsOf(car))
+      near.push(...partsOf(car).map(part => ({ ...part, car })))
+      settle(car.jolt, step)
       const [dx, dz] = [Math.sin(turn) * 1.2, Math.cos(turn) * 1.2]
       const [front, back] = [heightAt(x + dx, z + dz), heightAt(x - dx, z - dz)]
       car.y = (front + back) / 2
       dummy.position.set(x, car.y, z)
-      dummy.rotation.set(-Math.atan((front - back) / 2.4), turn, 0, 'YXZ')
+      const { pitch, roll } = car.jolt
+      dummy.rotation.set(pitch - Math.atan((front - back) / 2.4), turn, roll, 'YXZ')
       dummy.updateMatrix()
       matrix.copy(dummy.matrix)
     }
     obstacles.cars = near
+    settle(drive.jolt, step)
     for (const entry of driven) {
       entry.isNear = drive.isOn && drive.kind === entry.index && journey.phase === 'ride'
       entry.shown = null
       if (!entry.isNear) continue
+      entry.dents = drive.dents
       const [dx, dz] = [Math.sin(bike.heading) * 1.2, Math.cos(bike.heading) * 1.2]
       const [front, back] = [heightAt(bike.x + dx, bike.z + dz), heightAt(bike.x - dx, bike.z - dz)]
       dummy.position.set(bike.x, (front + back) / 2, bike.z)
-      dummy.rotation.set(-Math.atan((front - back) / 2.4), bike.heading, 0, 'YXZ')
+      const { pitch, roll } = drive.jolt
+      dummy.rotation.set(pitch - Math.atan((front - back) / 2.4), bike.heading, roll, 'YXZ')
       dummy.updateMatrix()
       entry.matrix.copy(dummy.matrix)
       entry.shown = { x: bike.x, y: (front + back) / 2, z: bike.z, turn: bike.heading }
@@ -239,6 +261,43 @@ function useMovingCars() {
   return lists
 }
 
+/** Dents of a copy: [side, front, depth, height] in each column of `aDents`. The body goes in there, with folds. */
+const DENT_HEAD = `#include <common>
+  attribute mat4 aDents;
+  varying float vDent;
+  varying vec3 vSpot;`
+const DENT_BODY = `#include <begin_vertex>
+  vDent = 0.0;
+  vSpot = position;
+  for (int i = 0; i < ${MAX_DENTS}; i++) {
+    vec4 dent = aDents[i];
+    if (dent.z <= 0.0) continue;
+    vec3 away = transformed - vec3(dent.x, dent.w, dent.y);
+    // A hard hit makes a wide dent
+    float reach = 0.45 + 1.7 * dent.z;
+    float amount = 1.0 - smoothstep(0.15 * reach, reach, length(away * vec3(1.0, 0.8, 1.0)));
+    if (amount <= 0.0) continue;
+    float folds = 0.72 + 0.28 * sin(position.x * 17.0 + position.y * 23.0) * sin(position.z * 19.0 - position.y * 13.0);
+    vec2 inside = -normalize(dent.xy);
+    transformed.xz += inside * dent.z * amount * folds;
+    transformed.y += 0.22 * dent.z * amount * sin(position.x * 9.0 + position.z * 11.0);
+    vDent = max(vDent, amount * smoothstep(0.02, 0.2, dent.z));
+  }`
+/** The folds of a dent have flat sides, so they catch the light. */
+const DENT_NORMAL = `#include <normal_fragment_begin>
+  if (vDent > 0.01) {
+    vec3 fold = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+    normal = normalize(mix(normal, fold, 0.75 * min(1.0, vDent * 1.6)));
+  }`
+function addDents(shader) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', DENT_HEAD)
+    .replace('#include <begin_vertex>', DENT_BODY)
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vDent; varying vec3 vSpot;')
+    .replace('#include <normal_fragment_begin>', DENT_NORMAL)
+}
+
 /** Code of the paint, the lights and all other parts of a car, see `LOOKS`. The paint takes the colour of the copy. */
 const LOOK = `
   vec3 tone = vLook.rgb * vLook.rgb;
@@ -263,12 +322,18 @@ const LOOK = `
   float shade = min(1.0, dot(diffuseColor.rgb, vec3(0.34)) / 0.6);
   diffuseColor.rgb = mix(diffuseColor.rgb, paint * shade, isPaint);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.008, 0.01, 0.012), isPane);
+  // The paint is off on the folds, and a lamp in a dent is broken
+  float streak = sin(vSpot.x * 31.0 + 4.0 * sin(vSpot.y * 17.0)) * sin(vSpot.y * 43.0 + 3.0 * sin(vSpot.z * 13.0 + vSpot.x * 7.0));
+  float scratch = smoothstep(0.35, 0.75, vDent) * smoothstep(0.1, 0.45, streak);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.09, 0.095), isPaint * 0.55 * scratch);
+  isOn *= 1.0 - step(0.45, vDent);
   vec3 carLight = isOn * mix(0.35, 1.0, uSkyLight.w) *
     (isLamp * vec3(4.6, 4.9, 5.2) * (0.3 + 0.7 * shade) + isRed * vec3(2.6, 0.06, 0.03));`
 
 function createBody(map) {
   const material = new MeshStandardMaterial({ map, envMapIntensity: 1.5 })
   material.onBeforeCompile = shader => {
+    addDents(shader)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 look; varying vec4 vLook;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook = look;')
@@ -302,13 +367,23 @@ function createPanes() {
   })
   // The colour of a copy is only for its paint
   material.onBeforeCompile = shader => {
+    addDents(shader)
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '')
   }
   material.customProgramCacheKey = () => 'car-panes'
   return material
 }
 
-/** Parked cars and cars that drive. `places` are [x, z, turn, size]. */
+function createPlate(text) {
+  const material = new MeshStandardMaterial({ map: createPlatePicture(text), roughness: 0.5 })
+  material.onBeforeCompile = addDents
+  material.customProgramCacheKey = () => 'car-plate'
+  return material
+}
+
+const dentsOf = place => place[6]
+
+/** Parked cars and cars that drive. `places` are [x, z, turn, size, raised, model, dents]. */
 export function Cars({ places }) {
   const moving = useMovingCars()
   const { geometries } = usePack(MODELS)
@@ -323,18 +398,21 @@ export function Cars({ places }) {
     const body = createBody(picture)
     const plates = Object.values(KINDS).map(({ text, plates }) => [
       createPlates(plates),
-      new MeshStandardMaterial({ map: createPlatePicture(text), roughness: 0.5 })
+      createPlate(text)
     ])
     return [[body, createPanes()], body, plates]
   }, [picture])
   const groups = useMemo(
-    () => Object.keys(KINDS).map((_, i) => places.filter((_, k) => MIX[k % MIX.length] === i)),
+    () =>
+      Object.keys(KINDS).map((_, i) =>
+        places.filter((place, k) => (place[5] ?? MIX[k % MIX.length]) === i)
+      ),
     [places]
   )
   return Object.keys(KINDS).map((name, i) => {
     const paints = name === 'van' ? VAN_PAINTS : PAINTS
     const tints = paints.map((_, k) => paints[(k * 3 + i * 4) % paints.length])
-    const shared = { places: groups[i], moving: moving[i] }
+    const shared = { places: groups[i], moving: moving[i], dentsOf }
     const [plate, text] = plates[i]
     return (
       <group key={name}>

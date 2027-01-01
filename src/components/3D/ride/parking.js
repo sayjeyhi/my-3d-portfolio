@@ -6,8 +6,14 @@ const GONE = [1e6, 1e6, 0, 1]
 /**
  * The bikes and cars that stand on the streets, as lists of [x, z, turn, size, raised]. A bike or a car that the visitor
  * takes leaves its place in the list, so the places of the others do not change. The lists are new arrays after each change.
+ * A bike can also have the angle `roll` when it fell over, and a car its model and its dents: [..., kind, dents].
  */
 export const parking = { bikes: [], cars: [], version: 0 }
+/**
+ * The bikes and cars that move: the cyclists of `People` and the cars of `Cars`. The visitor can take them like a parked
+ * one. A taken car has `isTaken`, and a taken cyclist is put away like somebody who is not placed.
+ */
+export const traffic = { cars: [], cyclists: [] }
 const listeners = new Set()
 
 /** Takes the lists of the city. It does not draw again: call it before the first draw. */
@@ -28,6 +34,13 @@ export function moveParked(list, slot, place) {
   parking[list] = parking[list].map((entry, i) => (i === slot ? place ?? GONE : entry))
   changed()
   return old
+}
+
+/** Adds one thing to a list, for example a moving car that the visitor leaves. Returns its slot. */
+export function addParked(list, place) {
+  parking[list] = [...parking[list], place]
+  changed()
+  return parking[list].length - 1
 }
 
 /** The slot of the closest thing of a list within `reach` metres of x, z, or -1. */

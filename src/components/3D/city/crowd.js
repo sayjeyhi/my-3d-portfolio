@@ -330,7 +330,7 @@ function place(person, people, kind, eye, trams, random, isHidden) {
     ...{ street: number, at, direction, x, z },
     turn: Math.atan2(dx * direction, dz * direction),
     move: person.pace,
-    ...{ stuck: 0, waited: 0, watched: 0, from: [x, z], detour: [] },
+    ...{ stuck: 0, waited: 0, watched: 0, from: [x, z], detour: [], knock: null },
     isPlaced: true
   })
   return true
@@ -355,6 +355,8 @@ export const createWay = (kind, random, pace, isExtra = false) => ({
   /** Points of a way out of a corner. */
   detour: [],
   isPlaced: false,
+  /** The fall after a hit by a car, see `knock.js`. */
+  knock: null,
   x: 1e6,
   z: 1e6
 })
@@ -412,13 +414,14 @@ export function moveCrowd(name, people, eye, others, trams, random, step) {
     const isLost = person.stuck > STUCK && (far > HIDDEN || !eye.isVisible(person.x, person.z))
     if (person.isPlaced && far < REACH + 4 && !isLost) continue
     if (!place(person, people, kind, eye, trams, random, isHidden))
-      Object.assign(person, { x: 1e6, z: 1e6, isPlaced: false })
+      Object.assign(person, { x: 1e6, z: 1e6, isPlaced: false, knock: null })
   }
   if (!step) return
   const nearOf = createSquares([people, ...others])
   const closeTrams = trams.filter(tram => Math.hypot(tram.x - eye.x, tram.z - eye.z) < REACH + 10)
   for (const person of people) {
-    if (!person.isPlaced) continue
+    // Who fell moves in `knock.js`
+    if (!person.isPlaced || person.knock) continue
     const near = nearOf(person.x, person.z)
     const solids = closeTo(person, closeTrams, SOLID_REACH)
     if (person.flight > 0) {

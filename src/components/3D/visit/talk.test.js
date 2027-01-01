@@ -94,7 +94,7 @@ test('the second visit begins with another line, and heard topics stay hidden', 
 
 test('a line without a voice lasts as long as it takes to read', () => {
   assert.ok(secondsOf('Hi') >= 1.8)
-  assert.ok(secondsOf(NODES.work.line) > 6)
+  assert.ok(secondsOf(NODES.tech.line) > 6)
 })
 
 test('every line has a file for the voices, and the file names are unique', () => {

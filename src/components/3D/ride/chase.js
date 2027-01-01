@@ -13,9 +13,12 @@ const CART = { radius: 0.65, offsets: [-0.95, -0.35, 0.25] }
 /** Circles { x, z, radius } that the camera must not enter. `isLow` things are not higher than 2 m. The people, the trams and the cars move their own. */
 export const obstacles = { fixed: [], walkers: [], cyclists: [], trams: [], cars: [] }
 
-/** True when a move of the bike would go into a tram or a car. A move away from it is possible. */
+/**
+ * The tram or the car that a move of the bike would go into, or undefined. A move away from it is possible. For the car
+ * of the visitor see `crash.js`.
+ */
 export const hitsTram = (from, to, margin = 0.5) =>
-  [...obstacles.trams, ...obstacles.cars].some(({ x, z, radius }) => {
+  [...obstacles.trams, ...obstacles.cars].find(({ x, z, radius }) => {
     const gap = Math.hypot(to.x - x, to.z - z)
     return gap < radius + margin && gap < Math.hypot(from.x - x, from.z - z)
   })

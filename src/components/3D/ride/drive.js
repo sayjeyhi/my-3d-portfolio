@@ -1,3 +1,4 @@
+import { createJolt } from './dents.js'
 import { heightAt, isFree, placeNear, wrap } from './map.js'
 
 /** The car that the visitor drives. `slot` is its place in the list of the parked cars, and `kind` its model. */
@@ -7,7 +8,11 @@ export const drive = {
   kind: 0,
   size: 1,
   /** Where the own bike stands while the visitor drives. */
-  bike: null
+  bike: null,
+  /** The damage, see `dents.js`, the swing of the body after a hit, and seconds without a new dent. */
+  dents: [],
+  jolt: createJolt(),
+  calm: 0
 }
 
 export const CAR_TOP = 13
@@ -20,6 +25,9 @@ const POWER = 4.2
 const BRAKES = 9
 const ROLLING = 0.5
 const AIR = 0.0042
+/** Share of the speed with which the car comes back from a wall. A slower car than this, in m/s, just stops. */
+export const BOUNCE = 0.22
+const BOUNCE_FROM = 2
 const STEP = 1 / 60
 const MAX_FRAME = 0.1
 /** Distance between the axles in metres, and the largest angle of the wheels. */
@@ -41,19 +49,23 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
 const towards = (value, goal, amount) =>
   value < goal ? Math.min(goal, value + amount) : Math.max(goal, value - amount)
 
-/** True when the whole body of a car with this heading can be here. */
-export function isClear(x, z, heading) {
+/** The points of the body that are not on the street. */
+function blockedAt(x, z, heading) {
   const [sin, cos] = [Math.sin(heading), Math.cos(heading)]
-  return BODY.every(([side, front]) =>
-    isFree(x + cos * side + sin * front, z - sin * side + cos * front)
+  return BODY.filter(
+    ([side, front]) => !isFree(x + cos * side + sin * front, z - sin * side + cos * front)
   )
 }
+/** True when the whole body of a car with this heading can be here. */
+export const isClear = (x, z, heading) => !blockedAt(x, z, heading).length
 
 /**
  * Drives the car. `state` is the object of the bike: the same fields (x, z, y, heading, speed, steer) are used by the camera,
  * the people and the sound. `throttle` and `steer` go from -1 to 1, a positive `steer` is to the left.
+ * `state.impact` is the hardest hit of this move, { side, front, speed } with the point of the car, or null.
  */
 export function moveCar(state, { throttle = 0, steer = 0, brake = false, limit = CAR_TOP }, delta) {
+  state.impact = null
   let time = Math.min(delta, MAX_FRAME)
   while (time > 1e-6) {
     stepCar(state, throttle, steer, brake, limit, Math.min(time, STEP))
@@ -92,9 +104,24 @@ function stepCar(car, throttle, steer, brake, limit, dt) {
     return true
   }
   if (tryTurn(0)) return
+  const pace = Math.abs(car.speed)
+  const points = blockedAt(
+    car.x + Math.sin(car.heading) * length,
+    car.z + Math.cos(car.heading) * length,
+    car.heading
+  )
   const along = WALL_TURNS.find(turn => tryTurn(turn * Math.sign(length)))
-  // A car that rubs along a wall slows down, and a car that drives into it stops
-  car.speed *= along === undefined ? 0.2 : 1 - Math.min(0.9, 7 * Math.abs(along) * dt)
+  // Along a wall only the part of the speed to the wall hits it
+  const speed = along === undefined ? pace : pace * Math.sin(Math.abs(along))
+  if (points.length && speed > (car.impact?.speed ?? 0)) {
+    const [side, front] = [0, 1].map(
+      i => points.reduce((sum, point) => sum + point[i], 0) / points.length
+    )
+    car.impact = { side, front, speed }
+  }
+  // A car that rubs along a wall slows down, and a car that drives into it comes back a little
+  if (along !== undefined) car.speed *= 1 - Math.min(0.9, 7 * Math.abs(along) * dt)
+  else car.speed *= pace > BOUNCE_FROM ? -BOUNCE : 0.2
 }
 
 const spots = new Map()

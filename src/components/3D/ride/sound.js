@@ -407,6 +407,38 @@ function ring(tones, start, seconds) {
   }
 }
 
+/** A short noise through a filter, for a crash. */
+function burst(volume, tone, seconds) {
+  const length = Math.ceil(audio.sampleRate * seconds)
+  const buffer = audio.createBuffer(1, length, audio.sampleRate)
+  const samples = buffer.getChannelData(0)
+  for (let i = 0; i < length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3
+  const source = audio.createBufferSource()
+  source.buffer = buffer
+  const filter = audio.createBiquadFilter()
+  Object.assign(filter, { type: 'lowpass' }).frequency.value = tone
+  const gain = audio.createGain()
+  gain.gain.value = volume
+  source.connect(filter).connect(gain).connect(groups.bike)
+  source.start()
+}
+
+/** A car that hits something. `power` is 0 to 1. Without metal it is only a dull knock. */
+export function playCrash(power, isMetal = true) {
+  if (!audio) return
+  const loud = 0.25 + 0.75 * Math.min(1, power)
+  burst(0.7 * loud, 260, 0.28)
+  if (!isMetal) return
+  burst(0.32 * loud, 1400 + 3200 * power, 0.25 + 0.5 * power)
+  // The sheet metal rings
+  for (const [i, tone] of [
+    [0, 410],
+    [0.03, 690],
+    [0.07, 1130]
+  ].slice(0, power > 0.4 ? 3 : 2))
+    ring([[tone, 0.09 * loud]], i, 0.3)
+}
+
 /** Two rings of a bike bell. */
 export function playBell() {
   for (const start of [0, 0.16]) {

@@ -1,3 +1,4 @@
+import { createJolt } from '../ride/dents.js'
 import { getCity } from '../ride/map.js'
 import { createLine } from './lines.js'
 
@@ -108,7 +109,11 @@ export function createCars() {
     const line = createLine([...points, ...points.slice(0, 2)])
     return Array.from({ length: PER_ROUND }, (_, k) => {
       const at = ((k + 0.37 * round) / PER_ROUND) * line.length
-      const car = { line, round, at, speed: CAR_SPEED, move: CAR_SPEED, waited: 0, waitsFor: null }
+      const car = {
+        ...{ line, round, at, speed: CAR_SPEED, move: CAR_SPEED, waited: 0, waitsFor: null },
+        /** After a hit by the visitor: the damage, the swing, seconds without driving, and metres off the way. */
+        ...{ dents: [], jolt: createJolt(), shock: 0, shove: [0, 0], off: [0, 0] }
+      }
       return Object.assign(car, placeOnRound(car, at))
     })
   })
@@ -136,6 +141,8 @@ export const partsOf = ({ x, z, turn, move }) =>
 export function moveCars(cars, people, trams, isRiding, step) {
   if (!step) return
   cars.forEach((car, i) => {
+    // The visitor took this car
+    if (car.isTaken) return
     const { line } = car
     const isNear = ({ x, z }) => Math.abs(x - car.x) < 14 && Math.abs(z - car.z) < 14
     const ahead = CAR_FREE.map(metres => line.pointAt((car.at + metres) % line.length))
@@ -149,6 +156,7 @@ export function moveCars(cars, people, trams, isRiding, step) {
       cars.find(
         (other, k) =>
           other !== car &&
+          !other.isTaken &&
           !(other.waitsFor === car && i < k) &&
           isNear(other) &&
           (isQueue(other) ||
@@ -163,7 +171,9 @@ export function moveCars(cars, people, trams, isRiding, step) {
       !isRiding &&
       Math.hypot(ahead[3][0], ahead[3][1]) < DOOR_SPACE &&
       Math.hypot(car.x, car.z) >= DOOR_SPACE
+    car.shock = Math.max(0, car.shock - step)
     const isBlocked =
+      car.shock > 0 ||
       (car.waitsFor && isQueue(car.waitsFor)) ||
       (isAtTraffic && car.waited < PATIENCE) ||
       isAtDoor ||
@@ -172,5 +182,10 @@ export function moveCars(cars, people, trams, isRiding, step) {
       ((isBlocked ? 0 : CAR_SPEED) - car.speed) * (1 - Math.exp(-(isBlocked ? 4.5 : 1) * step))
     car.at = (car.at + car.speed * step) % line.length
     Object.assign(car, placeOnRound(car, car.at), { move: car.speed })
+    // The hit moves the car to the side, and it comes back to its way while it drives
+    if (!car.shock) car.shove = car.shove.map(value => value * Math.exp(-0.15 * car.speed * step))
+    car.off = car.off.map((value, k) => value + (car.shove[k] - value) * Math.min(1, 9 * step))
+    car.x += car.off[0]
+    car.z += car.off[1]
   })
 }

@@ -7,6 +7,7 @@ import {
   Float32BufferAttribute,
   IcosahedronGeometry,
   InstancedMesh,
+  MathUtils,
   MeshStandardMaterial,
   Object3D,
   RingGeometry,
@@ -16,7 +17,7 @@ import {
   Vector2
 } from 'three'
 import { FIELDS, GLOBE } from '../geography'
-import { isHigh } from '../ride/journey'
+import { HIGH, isHigh } from '../ride/journey'
 import { isTouchDevice } from '../../../loading'
 import { frame } from '../ride/map'
 import { useAround } from './cityData'
@@ -284,6 +285,8 @@ function createRoofs() {
 }
 
 const dummy = new Object3D()
+/** Metres above the height where the far city ends, over which the far trees fade out. */
+const TREE_FADE = 45
 
 function plantTrees(places) {
   const leaves = new MeshStandardMaterial({ color: '#5d7f3a', roughness: 1, flatShading: true })
@@ -310,6 +313,10 @@ export function FarCity() {
 
   useFrame(({ camera }) => {
     city.current.visible = isHigh(camera)
+    // The round trees are bigger than the real ones, so they thin out while the camera comes down, and do not pop away
+    const { material } = trees
+    material.opacity = MathUtils.clamp((camera.position.y - HIGH) / TREE_FADE, 0, 1)
+    material.transparent = material.opacity < 1
   })
 
   return (

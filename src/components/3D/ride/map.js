@@ -118,9 +118,61 @@ export async function readCity(file) {
     })),
     routes: new Map()
   }
-  // The real squares have far fewer benches than the baked plan: keep one in four
-  if (city.places?.benches) city.places.benches = city.places.benches.filter((_, i) => i % 4 === 0)
+  // The real squares have far fewer benches than the baked plan: keep one in four. The cells of the others are free
+  // again, or they would stop the bike and the car with nothing to see.
+  if (city.places?.benches) {
+    city.places.benches.forEach(
+      ([x, z, turn], i) => i % 4 && clearThing(city.cells, x, z, turn, HALF_SIZES.benches)
+    )
+    city.places.benches = city.places.benches.filter((_, i) => i % 4 === 0)
+  }
   return city
+}
+
+/** Half the size of the things on the street, as in `scripts/city-plan.mjs`: along them and across them. */
+const HALF_SIZES = { benches: [0.9, 0.35], bikes: [0.3, 0.9] }
+
+/**
+ * Makes the cells of a thing on the street free, like the baked plan has them before the thing. These are the cells
+ * of its middle and its corners, and the cells with their middle in it, like `put` in `scripts/city-plan.mjs` marks them.
+ */
+function clearThing(cells, x, z, turn, [wide, deep]) {
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+  const corner = (a, b) => [x + a * cos + b * sin, z - a * sin + b * cos]
+  const own = new Set(
+    [
+      [x, z],
+      corner(-wide, -deep),
+      corner(wide, -deep),
+      corner(wide, deep),
+      corner(-wide, deep)
+    ].map(point => indexAt(...point))
+  )
+  const [left, top] = frame.half.map(value => value + frame.margin)
+  const reach = Math.hypot(wide, deep) + CELL
+  for (let a = -reach; a <= reach; a += CELL / 2)
+    for (let b = -reach; b <= reach; b += CELL / 2) {
+      const i = indexAt(x + a, z + b)
+      if (i < 0) continue
+      const [cx, cz] = frame.fromFrame(
+        ((i % width) + 0.5) * CELL - left,
+        (Math.floor(i / width) + 0.5) * CELL - top
+      )
+      const [dx, dz] = [cx - x, cz - z]
+      if (Math.abs(dx * cos - dz * sin) < wide && Math.abs(dx * sin + dz * cos) < deep) own.add(i)
+    }
+  for (const i of own)
+    if (i >= 0 && (cells[i] & KIND_BITS) === KIND.object)
+      cells[i] = (cells[i] & ~KIND_BITS) | KIND.free
+}
+
+/**
+ * The visitor took a parked bike: the street under it is free, so the bike can ride away. Only a bike at its place of
+ * the baked plan has own cells. One that a crash moved stands on free cells, or on the cells of something else.
+ */
+export function clearParkedBike(x, z) {
+  const baked = city?.places?.bikes.find(([bx, bz]) => bx === x && bz === z)
+  if (baked) clearThing(city.cells, baked[0], baked[1], baked[2], HALF_SIZES.bikes)
 }
 
 const cellAt = (x, z) => city?.cells[indexAt(x, z)] ?? KIND.building

@@ -21,6 +21,7 @@ import { GLOBE } from './geography'
 import { OFFICE } from './Home'
 import { chat } from './ride/chat'
 import { createConversation } from './visit/conversation'
+import { crash } from './ride/crash'
 import { createFlight, DIVE_SECONDS, ZOOM_SECONDS } from './ride/flight'
 import { tulipAt } from './ride/game'
 import {
@@ -41,6 +42,7 @@ import { CAR_TOP, drive, moveCar } from './ride/drive'
 import {
   hushVoices,
   loadVoice,
+  playCrash,
   playTulip,
   playVoice,
   updateBikeSound,
@@ -66,7 +68,7 @@ import {
 } from './ride/visit'
 import { DOOR, sampleWalk } from './ride/walk'
 import { settings } from './ride/settings'
-import { chooseTheft, idsOf, theft } from './ride/theft'
+import { chooseAsk, chooseTheft, idsOf, theft } from './ride/theft'
 import { moveWeather } from './ride/weather'
 import { useControls } from './useControls'
 
@@ -92,8 +94,15 @@ const EYES_TURN = 0.5
 /** Largest turn of the head of the rider to somebody in a chat, and of the view from the eyes. */
 const HEAD_TURN = 1.3
 const GAZE_TURN = 2.2
-/** Seconds after which a view that the visitor turned goes back to the street, while the bike rides. */
-const LOOK_SECONDS = 2
+/** Seconds after which a view that the visitor turned goes back behind them, while they walk, ride or drive. */
+const LOOK_SECONDS = 0.8
+/** A bike faster than this, in m/s, that hits a tram or a car falls over. Seconds on the street, and the angle of the bike. */
+const FALL_FROM = 2.5
+const FALL_SECONDS = 1.8
+const FALL_ROLL = 1.3
+/** Speeds in m/s between which the view of the mouse goes back to the middle: in motion the view looks ahead. */
+const CENTER_FROM = 1
+const CENTER_AT = 3.5
 
 const fromOffice = (x, y, z) =>
   new Vector3(x, y, z).multiplyScalar(OFFICE.scale).add(new Vector3(...OFFICE.position))
@@ -123,7 +132,7 @@ const NOBODY = { forward: 0, right: 0, run: false }
 /** Turn of the head of Jafar while he speaks, in radians. */
 const NOD = 0.16
 /** Faster than this the visitor runs. */
-const RUN_CLIP_FROM = 3
+const RUN_CLIP_FROM = 4.5
 /** Metres between the camera and the ground. */
 const CAMERA_ABOVE_GROUND = 0.45
 /** The camera behind a visitor who is in the house follows this place in front of the wall. */
@@ -221,6 +230,8 @@ export function Director() {
       restarts: 0,
       slope: 0,
       lean: 0,
+      /** The fall of the visitor from the bike, see `startFall`, or null. */
+      fall: null,
       /** 0 is the view from the eyes, 1 the view from behind the bike. */
       chase: 0,
       yaw: 0,
@@ -263,23 +274,42 @@ export function Director() {
     visit.onTalk = () => conversation.start(state.clock)
     return () => Object.assign(visit, { rider: null, onEnter: () => {}, onTalk: () => {} })
   }, [conversation])
-  // The owner of a bike or a car that the visitor takes shouts, or cries, from the place where it stood
+  // The visitor asks for the bike or the car of somebody else. Then the owner shouts, or cries, from the place where
+  // it stood.
   useEffect(() => {
     const owner = { x: 0, z: 0, mouth: [0, 0] }
-    let timer
-    theft.onTake = (kind, x, z) => {
-      if (!settings.isTalkAllowed) return
-      const { id, words } = chooseTheft(kind)
-      Object.assign(owner, { x, z, mouth: [0, 0] })
+    const timers = { caption: 0, owner: 0 }
+    /** When the words of the visitor end, in ms of `performance.now`. */
+    let askEnds = 0
+    const say = (id, words, speaker) => {
       hushVoices()
-      const seconds = playVoice(id, owner)
+      const seconds = playVoice(id, speaker) ?? 0.8 + words.length * 0.06
       setCaption(words)
-      clearTimeout(timer)
-      timer = setTimeout(() => setCaption(null), (seconds ?? 3.5) * 1000 + 600)
+      clearTimeout(timers.caption)
+      timers.caption = setTimeout(() => setCaption(null), seconds * 1000 + 600)
+      return seconds
+    }
+    theft.onAsk = kind => {
+      if (!settings.isTalkAllowed) return
+      const { id, words } = chooseAsk(kind)
+      askEnds = performance.now() + say(id, words, hero) * 1000
+    }
+    theft.onTake = (kind, x, z, sex) => {
+      if (!settings.isTalkAllowed) return
+      const { id, words } = chooseTheft(kind, sex)
+      clearTimeout(timers.owner)
+      timers.owner = setTimeout(
+        () => {
+          Object.assign(owner, { x, z, mouth: [0, 0] })
+          say(id, words, owner)
+        },
+        Math.max(0, askEnds - performance.now()) + 250
+      )
     }
     return () => {
-      theft.onTake = () => {}
-      clearTimeout(timer)
+      Object.assign(theft, { onAsk: () => {}, onTake: () => {} })
+      clearTimeout(timers.caption)
+      clearTimeout(timers.owner)
     }
   }, [])
   // A key opens the door, takes the bike or leaves it
@@ -349,7 +379,10 @@ export function Director() {
     blurTo('corners', panel && panel !== 'settings' ? 1 : 0, step)
     // Fast riding softens the edges a little (a third of the first strength). It starts at two thirds of the top speed.
     const fast = next === 'ride' ? smoothstep(bike.speed / MAX_SPEED, 0.65, 1) : 0
-    blurTo('speed', fast * 0.13, step)
+    // Running on foot softens the edges as much as fast riding does
+    const running =
+      next === 'street' ? smoothstep(hero.speed, RUN_CLIP_FROM, RUN_CLIP_FROM + 1.5) : 0
+    blurTo('speed', Math.max(fast, running) * 0.13, step)
     blurTo(
       'dialogue',
       replies && (next === 'ride' || next === 'street') && !isBlocked ? 1 : 0,
@@ -427,8 +460,37 @@ export function Director() {
     }
   }
 
+  /** The bike hit a tram or a car: the visitor falls to the side away from it. */
+  function startFall(thing, speed) {
+    const [dx, dz] = [thing.x - bike.x, thing.z - bike.z]
+    // Along the bike to its left, as the lean: a positive lean tips the top to the left
+    const side = dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading)
+    state.fall = { time: 0, roll: state.lean, rate: 0, goal: side > 0 ? -FALL_ROLL : FALL_ROLL }
+    playCrash(speed / 13, true)
+  }
+
+  /** The bike and the visitor fall over and lie on the street, then the visitor stands up next to the bike. */
+  function fallStep(step) {
+    const { fall } = state
+    fall.time += step
+    fall.rate += 9 * step
+    const left = fall.goal - fall.roll
+    fall.roll += Math.sign(left) * Math.min(Math.abs(left), fall.rate * step)
+    bike.speed = 0
+    if (fall.isLeaving) {
+      // The black screen is over: the visitor stands, or rides on where there is no room to stand
+      if (!journey.travel) state.fall = null
+      return
+    }
+    if (fall.time > FALL_SECONDS) {
+      fall.isLeaving = true
+      leaveBike()
+    }
+  }
+
   function ride(step) {
     const { keys, isBlocked } = controls
+    if (state.fall) return fallStep(step)
     // Close to the house, a scroll back while the bike stands still gets the visitor off the bike
     const isAtStart = Math.hypot(bike.x - START.x, bike.z - START.z) < 1.2
     if (!drive.isOn && isAtStart && journey.push < 0 && Math.abs(bike.speed) < 0.4) {
@@ -470,7 +532,15 @@ export function Director() {
         time
       )
     journey.push = 0
-    if (hitsTram(before, bike, drive.isOn ? 1.3 : 0.5)) Object.assign(bike, before, { speed: 0 })
+    if (drive.isOn) crash(before, bike, step)
+    else {
+      const thing = hitsTram(before, bike)
+      if (thing) {
+        const speed = Math.abs(before.speed)
+        Object.assign(bike, before, { speed: 0 })
+        if (speed > FALL_FROM) startFall(thing, speed)
+      }
+    }
 
     if (state.restarts !== journey.restarts) {
       state.restarts = journey.restarts
@@ -587,7 +657,9 @@ export function Director() {
     // The bike leans on its stand until the visitor sits on it, and then on a foot when it stops.
     // On a bridge it follows the slope.
     const foot = smoothstep(bike.foot, 0, 1) * FOOT_LEAN
-    state.lean = shownLean(bike) + lerp(STAND_LEAN, foot, journey.ride)
+    state.lean = state.fall
+      ? state.fall.roll
+      : shownLean(bike) + lerp(STAND_LEAN, foot, journey.ride)
     bicycle.current.rotation.set(
       state.slope + shake * bike.pitch - bike.wheelie,
       bike.heading,
@@ -631,8 +703,8 @@ export function Director() {
       drag.x -= turns
       free.x -= turns
       if (pace > 0.5 && performance.now() - drag.time > LOOK_SECONDS * 1000) {
-        drag.x = damp(drag.x, 0, 2.5, step)
-        drag.y = damp(drag.y, 0, 2.5, step)
+        drag.x = damp(drag.x, 0, 3.5, step)
+        drag.y = damp(drag.y, 0, 3.5, step)
       }
     }
     free.x = damp(free.x, drag.x, 14, step)
@@ -671,6 +743,9 @@ export function Director() {
     const turned = drag.x - state.dragX
     state.dragX = drag.x
     if (visit.shot < 0.5) visit.yaw += turned
+    // A view that the visitor dragged up or down goes back while they walk or run
+    if (!drag.isActive && hero.speed > 0.5 && performance.now() - drag.time > LOOK_SECONDS * 1000)
+      drag.y = damp(drag.y, 0, 3.5, step)
     const [angle, wanted] = [visit.yaw, CAMERA.distance]
     // The camera stays in the street while the visitor is in the house: in the wall it would have no room
     const z = visit.stage === 'street' ? hero.z : Math.max(hero.z, STREET_FROM)
@@ -761,11 +836,14 @@ export function Director() {
     const mousePace = panel ? PANEL_MOUSE_PACE : MOUSE_PACE
     const isSeated = seat * (1 - chase)
     const turn = lerp(lerp(0.3, 1.3, seat), 2 * EYES_TURN, isSeated)
-    look.x = damp(look.x, -mouse.x * turn, mousePace, step)
+    // In motion the view goes back to the middle, and the mouse only turns it a little
+    const centered =
+      1 - 0.85 * smoothstep(Math.abs(bike.speed), CENTER_FROM, CENTER_AT) * (isRiding ? 1 : 0)
+    look.x = damp(look.x, -mouse.x * turn * centered, mousePace, step)
     // A look over the shoulder also goes up, or the own arm would fill the picture
     const lift = 0.3 * isSeated * smoothstep(Math.abs(look.x), 0.08, EYES_TURN)
     const nod = mouse.y > 0 ? lerp(0.2, 0.1, isSeated) : lerp(0.2, 0.6, seat)
-    look.y = damp(look.y, -mouse.y * nod, mousePace, step)
+    look.y = damp(look.y, -mouse.y * nod * centered, mousePace, step)
 
     // Desk
     camera.up.copy(UP)
@@ -842,6 +920,12 @@ export function Director() {
       bike.y + CHASE.target + (drive.isOn ? 0.5 : 0),
       bike.z + Math.cos(state.yaw) * 0.9
     )
+    // A crash shakes the view
+    if (drive.isOn) {
+      eye.y += 1.1 * drive.jolt.pitch
+      target.x += 1.4 * drive.jolt.roll * Math.cos(state.yaw)
+      target.z -= 1.4 * drive.jolt.roll * Math.sin(state.yaw)
+    }
     camera.position.lerp(eye, amount)
     quaternion.setFromRotationMatrix(matrix.lookAt(eye, target, UP))
     camera.quaternion.slerp(quaternion, amount)

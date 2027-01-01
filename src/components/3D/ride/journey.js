@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { START, STOPS } from './map'
+import { clearParkedBike, START, STOPS } from './map'
 import { obstacles } from './chase'
 import { createBike } from './physics'
 import { playBell } from './sound'
@@ -8,9 +8,10 @@ import { cityUniforms } from './uniforms'
 import { settings } from './settings'
 import { createWeather } from './weather'
 import { hero, nearTarget, placeBeside, resetVisit, visit } from './visit'
+import { createJolt } from './dents'
 import { CAR_BESIDE, drive, MIX, startSpot } from './drive'
-import { moveParked, parking } from './parking'
-import { reportTheft } from './theft'
+import { addParked, moveParked, parking, traffic } from './parking'
+import { askFor, reportTheft } from './theft'
 
 /**
  * State of the visit. The director writes it once per frame, all other parts read it.
@@ -133,7 +134,7 @@ export function leaveBike() {
   if (journey.phase !== 'ride' || journey.travel) return
   journey.travel = () => {
     const place = bikePlace()
-    const { slot, size, bike: own } = drive
+    const { size, bike: own } = drive
     const wasDriving = drive.isOn
     setWalk(0)
     resetBike(wasDriving ? own : place)
@@ -144,7 +145,8 @@ export function leaveBike() {
     } else {
       // No room to stand: the ride goes on
       setWalk(1)
-      if (wasDriving) seatInCar(slot, place, size, own)
+      // A car that was moving has a new slot in the list of parked cars
+      if (wasDriving) seatInCar(drive.slot, place, size, own)
       else resetBike(place)
       journey.phase = 'ride'
     }
@@ -155,16 +157,34 @@ export function leaveBike() {
 export function rideBike() {
   if (journey.phase !== 'street' || journey.travel) return
   const isNear = nearTarget() === 'bike'
-  const { slot } = visit.at
-  if (!isNear || slot < 0) return goToPlace(bikePlace())
+  const { slot, who } = visit.at
+  if (!isNear || slot === -1) return goToPlace(bikePlace())
   const { x: ownerX, z: ownerZ } = visit.at
+  askFor('bike')
+  if (who) return takeCyclist(who, ownerX, ownerZ)
+  // The street under a parked bike is not free, so it could not ride away from there
+  clearParkedBike(...parking.bikes[slot])
   // The own bike takes the place of the other bike, so the street keeps as many bikes as before
   const [x, z, turn] = moveParked('bikes', slot, [
     ...[visit.parked.x, visit.parked.z, bike.heading],
-    ...parking.bikes[slot].slice(3)
+    // Without the angle of a bike that fell over
+    ...parking.bikes[slot].slice(3, 5)
   ])
   goToPlace({ x, z, turn })
   runAlso(() => reportTheft('bike', ownerX, ownerZ))
+}
+
+/** The visitor takes the bike of a cyclist. The own bike stays parked where it is, and the cyclist is gone. */
+function takeCyclist(person, ownerX, ownerZ) {
+  const { sex } = person
+  const [x, z, turn] = [person.x, person.z, person.turn]
+  const own = [visit.parked.x, visit.parked.z, bike.heading]
+  goToPlace({ x, z, turn })
+  runAlso(() => {
+    addParked('bikes', own)
+    Object.assign(person, { x: 1e6, z: 1e6, isPlaced: false })
+    reportTheft('bike', ownerX, ownerZ, sex)
+  })
 }
 
 /** `after` runs behind the black screen, when the move to the bike or the car is done. */
@@ -179,29 +199,39 @@ function runAlso(after) {
 /** The visitor gets into the parked car in front of them, and drives it. */
 export function driveCar() {
   if (journey.phase !== 'street' || journey.travel || nearTarget() !== 'car') return
-  const { slot } = visit.at
-  const [px, pz, heading, size = 1] = parking.cars[slot]
-  const { x, z, turn } = startSpot(px, pz, heading)
+  const { slot, who } = visit.at
+  // A moving car starts where it is. A parked car pulls out to the street.
+  const [px, pz, heading, size = 1] = who ? [who.x, who.z, who.turn] : parking.cars[slot]
+  const { x, z, turn } = who ? { x: px, z: pz, turn: heading } : startSpot(px, pz, heading)
+  askFor('car')
   journey.travel = () => {
     const own = { x: bike.x, z: bike.z, turn: bike.heading }
     setWalk(1)
-    seatInCar(slot, { x, z, turn }, size, own)
-    reportTheft('car', px, pz)
+    if (who) Object.assign(who, { isTaken: true, x: 1e6, z: 1e6 })
+    seatInCar(slot, { x, z, turn }, size, own, who)
+    reportTheft('car', px, pz, who?.sex)
   }
 }
 
-/** The visitor sits in the car of the parked `slot`, at the place. The own bike waits at `own`. */
-function seatInCar(slot, place, size, own) {
-  moveParked('cars', slot, null)
+/** The visitor sits in the car of the parked `slot` or of the traffic, `who`, at the place. The own bike waits at `own`. */
+function seatInCar(slot, place, size, own, who) {
+  const [, , , , , parkedKind, parkedDents] = parking.cars[slot] ?? []
+  const kind = who?.kindIndex ?? parkedKind ?? MIX[slot % MIX.length]
+  const dents = who?.dents ?? parkedDents ?? []
+  // A moving car has no slot until the visitor leaves it
+  if (slot >= 0) moveParked('cars', slot, null)
   resetBike(place)
-  Object.assign(drive, { isOn: true, slot, size, kind: MIX[slot % MIX.length], bike: own })
+  Object.assign(drive, { isOn: true, slot, size, kind, bike: own })
+  Object.assign(drive, { dents, jolt: createJolt(), calm: 0 })
   journey.phase = 'ride'
 }
 
 /** The car stays where it is. */
 function releaseCar() {
   if (!drive.isOn) return
-  moveParked('cars', drive.slot, [bike.x, bike.z, bike.heading, drive.size])
+  const place = [bike.x, bike.z, bike.heading, drive.size, 0, drive.kind, drive.dents]
+  if (drive.slot >= 0) moveParked('cars', drive.slot, place)
+  else drive.slot = addParked('cars', place)
   drive.isOn = false
 }
 
@@ -237,9 +267,12 @@ if (import.meta.env.MODE !== 'production')
     obstacles,
     map,
     hero,
-    visit
+    visit,
+    drive,
+    traffic,
+    parking
   }
 
 /** Above this height the flight shows the globe and the city around the ride, and below it only the ride. */
-const HIGH = 88
+export const HIGH = 88
 export const isHigh = camera => journey.phase === 'dive' && camera.position.y > HIGH
