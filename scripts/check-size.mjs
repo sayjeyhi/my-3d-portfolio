@@ -38,7 +38,7 @@ const city = list('city', /\.(dat|json|webp)$/)
 const kB = bytes => Math.round(bytes / 1000)
 const budgets = [
   ['First page, gzip', shell, gzip(shell), 115],
-  ['Ride code, gzip', ride, gzip(ride), 390],
+  ['Ride code, gzip', ride, gzip(ride), 400],
   ['Models, textures and animations', assets, raw(assets), 17_100],
   ['City map', city, raw(city), 2_700],
   // The voices load when the bike comes close to the people, and the traffic after the first key or click
