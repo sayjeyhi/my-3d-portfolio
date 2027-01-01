@@ -289,10 +289,26 @@ export function Director() {
       timers.caption = setTimeout(() => setCaption(null), seconds * 1000 + 600)
       return seconds
     }
+    // The visitor sits on the bike or in the car before the words end, and `resetVisit` puts `hero` back at the house.
+    // The voice comes from where the visitor is now, or it would be too far away to hear.
+    const me = {
+      get x() {
+        return journey.phase === 'street' ? hero.x : bike.x
+      },
+      get z() {
+        return journey.phase === 'street' ? hero.z : bike.z
+      },
+      get mouth() {
+        return hero.mouth
+      },
+      set mouth(shape) {
+        hero.mouth = shape
+      }
+    }
     theft.onAsk = kind => {
       if (!settings.isTalkAllowed) return
       const { id, words } = chooseAsk(kind)
-      askEnds = performance.now() + say(id, words, hero) * 1000
+      askEnds = performance.now() + say(id, words, me) * 1000
     }
     theft.onTake = (kind, x, z, sex) => {
       if (!settings.isTalkAllowed) return

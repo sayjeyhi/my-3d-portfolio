@@ -55,6 +55,9 @@ const CLOUDS = [
   size
 ])
 
+/** Below this height of the camera, in metres, the trees, towns and landmarks of the planet are hidden. */
+const THINGS_FROM = FIELDS
+
 /** The land of the planet lies this many metres deeper under the city and its fields. */
 const LOWER = 40
 
@@ -64,11 +67,15 @@ export function Planet() {
   const material = useMemo(() => createMaterial({ vertexColors: true }), [])
   const ground = useMemo(createGround, [])
   const globe = useRef()
+  const things = useRef()
 
   // The globe never turns: it is one solid body with the city on it, and only the camera moves.
   // Hide it before the city gains enough scale for its surface to read as a map behind the streets.
+  // The trees, towns and landmarks are as large as hills, so they go earlier: low over the city they would stand
+  // like giants on the horizon.
   useFrame(({ camera }) => {
     globe.current.visible = isHigh(camera)
+    things.current.visible = camera.position.y > THINGS_FROM
   })
   const { geometry, position, scale } = nodes.Planet
   const [land, landmarks] = useMemo(() => {
@@ -93,7 +100,7 @@ export function Planet() {
     >
       <group position-y={PLANET_RADIUS}>
         <mesh geometry={land} position={position} scale={scale} material={ground} />
-        <mesh geometry={landmarks} material={material} />
+        <mesh ref={things} geometry={landmarks} material={material} />
         <Clouds places={CLOUDS} />
         <Pin name="Amsterdam" position={onPlanet([0, 0], 14)} color="#c8402f" />
         {/* The model is only the upper part of the globe */}
