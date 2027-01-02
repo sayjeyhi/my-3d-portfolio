@@ -1,5 +1,7 @@
 // Keeps the mouth and eye shapes of a Ready Player Me avatar and drops the other morph targets, which are most of
-// its size. Run: node scripts/slim-avatar.mjs in.glb out.glb
+// its size. It also stores the PNG pictures as lossless WebP: the same pixels in less than half of the size.
+// It needs `cwebp` (brew install webp). Run: node scripts/slim-avatar.mjs in.glb out.glb
+import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const KEEP = new Set([
@@ -67,7 +69,33 @@ for (const index of [...usedAccessors].sort((a, b) => a - b)) {
   if (accessor.bufferView !== undefined) accessor.bufferView = viewOf(accessor.bufferView)
   accessorMap.set(index, accessors.push(accessor) - 1)
 }
-for (const image of json.images ?? []) image.bufferView = viewOf(image.bufferView)
+for (const image of json.images ?? []) {
+  image.bufferView = viewOf(image.bufferView)
+  if (image.mimeType !== 'image/png') continue
+  // Each view has its data and its padding in `chunks`
+  const at = image.bufferView * 2
+  chunks[at] = execFileSync(
+    'cwebp',
+    ['-quiet', '-lossless', '-exact', '-z', '9', '-o', '-', '--', '-'],
+    { input: chunks[at], maxBuffer: 2 ** 26 }
+  )
+  image.mimeType = 'image/webp'
+}
+for (const texture of json.textures ?? []) {
+  if (json.images[texture.source]?.mimeType !== 'image/webp') continue
+  texture.extensions = { ...texture.extensions, EXT_texture_webp: { source: texture.source } }
+  delete texture.source
+  for (const list of ['extensionsUsed', 'extensionsRequired'])
+    json[list] = [...new Set([...(json[list] ?? []), 'EXT_texture_webp'])]
+}
+// The pictures have another length now, so all views get their places again
+offset = 0
+views.forEach((view, i) => {
+  const data = chunks[i * 2]
+  chunks[i * 2 + 1] = Buffer.alloc((4 - (data.length % 4)) % 4)
+  Object.assign(view, { byteOffset: offset, byteLength: data.length })
+  offset += data.length + chunks[i * 2 + 1].length
+})
 const remap = object => {
   for (const key of Object.keys(object)) object[key] = accessorMap.get(object[key])
 }
