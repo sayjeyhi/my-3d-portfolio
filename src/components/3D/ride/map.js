@@ -130,11 +130,13 @@ export async function readCity(file) {
 }
 
 /** Half the size of the things on the street, as in `scripts/city-plan.mjs`: along them and across them. */
-const HALF_SIZES = { benches: [0.9, 0.35], bikes: [0.3, 0.9] }
+const HALF_SIZES = { benches: [0.9, 0.35], bikes: [0.3, 0.9], cars: [0.95, 2.2] }
 
 /**
  * Makes the cells of a thing on the street free, like the baked plan has them before the thing. These are the cells
  * of its middle and its corners, and the cells with their middle in it, like `put` in `scripts/city-plan.mjs` marks them.
+ * The plan also puts an `edge` around each thing, where people walk and the bike does not go: a cell next to it. That
+ * edge goes too, unless the cell is still next to something else.
  */
 function clearThing(cells, x, z, turn, [wide, deep]) {
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
@@ -161,18 +163,26 @@ function clearThing(cells, x, z, turn, [wide, deep]) {
       const [dx, dz] = [cx - x, cz - z]
       if (Math.abs(dx * cos - dz * sin) < wide && Math.abs(dx * sin + dz * cos) < deep) own.add(i)
     }
-  for (const i of own)
-    if (i >= 0 && (cells[i] & KIND_BITS) === KIND.object)
-      cells[i] = (cells[i] & ~KIND_BITS) | KIND.free
+  const kindOf = i => cells[i] & KIND_BITS
+  const setKind = (i, kind) => (cells[i] = (cells[i] & ~KIND_BITS) | kind)
+  const sides = i => [i - 1, i + 1, i - width, i + width]
+  const isSolid = i => [KIND.building, KIND.water, KIND.object].includes(kindOf(i))
+  const cleared = [...own].filter(i => i >= 0 && kindOf(i) === KIND.object)
+  for (const i of cleared) setKind(i, KIND.free)
+  const around = new Set(cleared.flatMap(i => [i, ...sides(i)]))
+  for (const i of around)
+    if (i >= 0 && [KIND.free, KIND.edge].includes(kindOf(i)))
+      setKind(i, sides(i).some(isSolid) ? KIND.edge : KIND.free)
 }
 
 /**
- * The visitor took a parked bike: the street under it is free, so the bike can ride away. Only a bike at its place of
- * the baked plan has own cells. One that a crash moved stands on free cells, or on the cells of something else.
+ * The visitor took a parked bike or car (`list` is 'bikes' or 'cars'): the street under it is free, so the bike can
+ * ride away, and nothing that nobody sees stays there. Only a thing at its place of the baked plan has own cells. A bike
+ * that a crash moved, or a car that the visitor parked, stands on free cells, or on the cells of something else.
  */
-export function clearParkedBike(x, z) {
-  const baked = city?.places?.bikes.find(([bx, bz]) => bx === x && bz === z)
-  if (baked) clearThing(city.cells, baked[0], baked[1], baked[2], HALF_SIZES.bikes)
+export function clearParked(list, x, z) {
+  const baked = city?.places?.[list].find(([bx, bz]) => bx === x && bz === z)
+  if (baked) clearThing(city.cells, baked[0], baked[1], baked[2], HALF_SIZES[list])
 }
 
 const cellAt = (x, z) => city?.cells[indexAt(x, z)] ?? KIND.building

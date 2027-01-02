@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { clearParkedBike, START, STOPS } from './map'
+import { clearParked, START, STOPS } from './map'
 import { obstacles } from './chase'
 import { createBike } from './physics'
 import { playBell } from './sound'
@@ -163,7 +163,7 @@ export function rideBike() {
   askFor('bike')
   if (who) return takeCyclist(who, ownerX, ownerZ)
   // The street under a parked bike is not free, so it could not ride away from there
-  clearParkedBike(...parking.bikes[slot])
+  clearParked('bikes', ...parking.bikes[slot].slice(0, 2))
   // The own bike takes the place of the other bike, so the street keeps as many bikes as before
   const [x, z, turn] = moveParked('bikes', slot, [
     ...[visit.parked.x, visit.parked.z, bike.heading],
@@ -218,8 +218,11 @@ function seatInCar(slot, place, size, own, who) {
   const [, , , , , parkedKind, parkedDents] = parking.cars[slot] ?? []
   const kind = who?.kindIndex ?? parkedKind ?? MIX[slot % MIX.length]
   const dents = who?.dents ?? parkedDents ?? []
-  // A moving car has no slot until the visitor leaves it
-  if (slot >= 0) moveParked('cars', slot, null)
+  // A moving car has no slot until the visitor leaves it. The street under a parked car is free again.
+  if (slot >= 0) {
+    clearParked('cars', ...parking.cars[slot].slice(0, 2))
+    moveParked('cars', slot, null)
+  }
   resetBike(place)
   Object.assign(drive, { isOn: true, slot, size, kind, bike: own })
   Object.assign(drive, { dents, jolt: createJolt(), calm: 0 })
